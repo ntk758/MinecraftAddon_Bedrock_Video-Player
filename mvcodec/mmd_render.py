@@ -6,7 +6,8 @@ numpy だけのソフトウェアラスタライザー (docs/research/mmd_dual_p
 描くもの: 頂点の変形 (BDEF1・BDEF2・BDEF4。SDEF は BDEF2、QDEF は BDEF4 として読まれる)、頂点モーフ、材質の色・テクスチャ・
 透明 (はっきりした透明は捨て、半透明は奥から順に重ねる)、両面の印、トゥーン (モデルのトゥーンの画像。共有トゥーンは 2 段の陰で近づける)、
 スフィア (乗算・加算)、鏡面、輪郭線 (エッジの印・太さ・色。裏返した殻)、背景 (色・画像・透明)、アンチエイリアス (縦横 N 倍で描いて縮める)。
-描かないもの: セルフシャドウと地面の影、UV モーフ・材質モーフ、MME のエフェクト、追加 UV、サブテクスチャのスフィア。
+影: セルフシャドウ (ライトから見た深さの地図。材質の印で影を落とす・受ける) と地面の影 (モデルを y=0 へ光の向きに押しつぶす)。
+描かないもの: UV モーフ・材質モーフ、MME のエフェクト、追加 UV、サブテクスチャのスフィア。
 
 座標は MMD のまま (左手系、y が上、モデルの正面は -Z)。カメラの空間は x が右・y が上・z が奥。画面は y が下。
 """
@@ -25,6 +26,9 @@ from mvcodec import mmd
 LIGHT_DIRECTION = (-0.5, -1.0, 0.5)
 LIGHT_COLOUR = 154 / 255
 FLAG_DOUBLE_SIDED = 0x01
+FLAG_GROUND_SHADOW = 0x02     # 地面の影を落とす
+FLAG_SHADOW_CASTER = 0x04     # セルフシャドウの地図に描く (影を落とす)
+FLAG_SHADOW_RECEIVER = 0x08   # セルフシャドウを受ける
 FLAG_EDGE = 0x10
 SPHERE_MULTIPLY, SPHERE_ADD = 1, 2
 # これより不透明な画素は不透明として深さを書き、これより透明な画素は捨てる。間は半透明として重ねる
@@ -39,6 +43,19 @@ MAX_CANDIDATES = 2_000_000
 # 共有トゥーン (MMD 本体の toon01〜10.bmp) は配れないので、陰の色を近い灰色にする
 SHARED_TOON_SHADOW = (0.80, 0.80, 0.84)
 TOON_SOFTNESS = 0.08
+# 影 (docs/research/mmd_render_shadows_2026-11.md)
+GROUND_SHADOW_OPACITY = 0.5        # 地面の影: 黒、この濃さ
+GROUND_SHADOW_TOLERANCE = 0.05     # 地面の影が、同じ高さの床 (ステージ) に隠れないための深さの許し (MMD の単位)
+GROUND_MIN_LIGHT_Y = 0.05          # 光の向きの y がこれより水平に近いと、地面に影が落ちない
+# 影の品質: 名前 → (影の地図の細かさ (画面の 1 画素あたりの地図の画素数), PCF の格子 (1 辺の点の数))
+SHADOW_QUALITIES = {"low": (1.0, 2), "standard": (1.5, 3), "high": (2.5, 5)}
+SHADOW_MAP_MIN, SHADOW_MAP_MAX = 32, 4096   # 影の地図の長いほうの辺の画素数の下限・上限
+SHADOW_PCF_PIXELS = 1.0            # 影の縁のぼかしの半径 (描く画素。アンチエイリアスの縮める前)
+SHADOW_NORMAL_OFFSET = 1.5         # 法線の向きへずらす量 (地図の画素。光に斜めの面ほど大きい)
+SHADOW_MAX_BIAS = 16.0             # 深さのバイアスの上限 (地図の画素)
+SHADOW_BACK_RAMP = 0.1             # 光に背を向ける面 (n·l がこれ以下) は影の中として扱う
+SHADOW_ALPHA = 0.5                 # 影を落とす材質のアルファがこれ未満の画素は影を落とさない
+SHADOW_LOOKUP_CHUNK = 1_000_000    # 影を引く画素を一度に処理する数 (メモリを抑える)
 
 
 @dataclass
@@ -99,6 +116,9 @@ class RenderSettings:
     edges: bool = True
     light_direction: tuple = LIGHT_DIRECTION
     light_colour: float = LIGHT_COLOUR
+    self_shadow: bool = True        # セルフシャドウ (MMD の既定は入)
+    ground_shadow: bool = True      # 地面の影 (MMD の既定は入)
+    shadow_quality: str = "standard"  # "low" | "standard" | "high" (SHADOW_QUALITIES)
 
 
 def _load_texture(path: Path):
@@ -223,6 +243,7 @@ class _Mesh:
     depth: np.ndarray      # (N, 3) カメラの空間の z
     cam_vertices: np.ndarray
     cam_normals: np.ndarray
+    shadow: object = None  # セルフシャドウを引く _ShadowView (無ければ影なし)
 
 
 def _project(points: np.ndarray, width: int, height: int, focal: float) -> np.ndarray:
@@ -381,6 +402,9 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
     to_light = -light_cam
     lit = np.clip(normal @ to_light, -1.0, 1.0)
     mat = material[body]
+    occ = None
+    if mesh.shadow is not None:
+        occ = mesh.shadow.occlusion(position, normal, lit, (scene.flags[mat] & FLAG_SHADOW_RECEIVER) != 0)
     light = settings.light_colour
     base = np.clip(scene.diffuse[mat, :3] * light + scene.ambient[mat], 0.0, 1.0)
     a = scene.diffuse[mat, 3].copy()
@@ -400,6 +424,8 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
         toon = scene.toon[m]
         if toon is not None:
             v = np.clip(0.5 - lit[sel] * 0.5, 0.0, 1.0)
+            if occ is not None:
+                v = v + (1.0 - v) * occ[sel]   # 影の中はトゥーンの陰の側へ
             if isinstance(toon, str):
                 t = np.clip((0.5 - v) / TOON_SOFTNESS + 0.5, 0.0, 1.0)[:, None]
                 shade = t + (1 - t) * np.asarray(SHARED_TOON_SHADOW, np.float32)
@@ -407,10 +433,14 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
                 rows = np.clip((v * (len(toon) - 1)).astype(np.int64), 0, len(toon) - 1)
                 shade = toon[rows]
             base[sel] *= shade
+        elif occ is not None:
+            base[sel] *= 1.0 - occ[sel, None] * (1.0 - np.asarray(SHARED_TOON_SHADOW, np.float32))
         if scene.shininess[m] > 0 and scene.specular[m].any():
             half = to_light + to_eye[sel]
             half /= np.maximum(np.linalg.norm(half, axis=1, keepdims=True), 1e-9)
             power = np.maximum(np.einsum("ij,ij->i", normal[sel], half), 0.0) ** scene.shininess[m]
+            if occ is not None:
+                power = power * (1.0 - occ[sel])
             base[sel] += (scene.specular[m] * light)[None, :] * power[:, None]
     colour[body] = np.clip(base, 0.0, 1.0)
     alpha[body] = np.clip(a, 0.0, 1.0)
@@ -428,6 +458,12 @@ def render(meshes: list[tuple[Scene, np.ndarray, np.ndarray]], camera: Camera, s
     light_cam = (light / np.linalg.norm(light)) @ basis.T
     built = [_build_mesh(scene, v, n, camera, width, height, focal, settings.edges, edge_pixels)
              for scene, v, n in meshes]
+    _shadow_quality(settings.shadow_quality)   # 知らない名前は描く前に断る
+    shadow = build_shadow_map(meshes, camera, settings, width, height) if settings.self_shadow else None
+    if shadow is not None:
+        view = _ShadowView(shadow, basis, np.asarray(camera.eye, np.float64))
+        for mesh in built:
+            mesh.shadow = view
     pixels = width * height
     zbuf = np.full(pixels, np.inf)
     owner = np.full(pixels, -1, np.int64)        # 一番手前の不透明な画素のメッシュ
@@ -484,6 +520,8 @@ def render(meshes: list[tuple[Scene, np.ndarray, np.ndarray]], camera: Camera, s
         colour, _ = _shade(mesh, owner_tri[sel], owner_bary[sel].astype(np.float64), settings, light_cam)
         out[sel, :3] = colour
         out[sel, 3] = 1.0
+    if settings.ground_shadow:
+        _apply_ground_shadow(out, meshes, camera, settings, width, height, focal, zbuf)
     if clear:
         _composite(out, built, clear, zbuf, settings, light_cam)
     image = out.reshape(height, width, 4)
@@ -524,3 +562,193 @@ def _composite(out: np.ndarray, built: list[_Mesh], clear: list, zbuf: np.ndarra
         a = alpha[sel, None]
         out[p, :3] = out[p, :3] * (1 - a) + colour[sel] * a
         out[p, 3] = out[p, 3] * (1 - a[:, 0]) + a[:, 0]
+
+
+# --- 影 (セルフシャドウと地面の影) ---
+
+def _shadow_quality(name: str) -> tuple[float, int]:
+    if name not in SHADOW_QUALITIES:
+        raise ValueError(f"影の品質は {', '.join(SHADOW_QUALITIES)} のどれか: {name}")
+    return SHADOW_QUALITIES[name]
+
+
+def _unit(vector) -> np.ndarray:
+    vector = np.asarray(vector, np.float64)
+    return vector / np.linalg.norm(vector)
+
+
+@dataclass
+class ShadowMap:
+    """ライトから見た (平行投影の) 深さの地図。q = world @ basis.T の (x, y) が地図の位置、z がライトの向きの深さ。"""
+    basis: np.ndarray      # (3, 3) 行は ライトの右・上・向き
+    lo: np.ndarray         # (2,) 地図の左上の q (x, y)
+    texel: float           # 地図の 1 画素の大きさ (MMD の単位)
+    depth: np.ndarray      # (ny, nx) 一番手前の深さ (影を落とすものが無ければ inf)
+    radius: int            # PCF の半径 (地図の画素)
+    grid: int              # PCF の格子の 1 辺の点の数
+
+
+def build_shadow_map(meshes, camera: Camera, settings: RenderSettings, width: int, height: int) -> ShadowMap | None:
+    """meshes ([(Scene, 頂点, 法線)…]) の、影を落とす材質 (FLAG_SHADOW_CASTER) を、光の向きから見た深さの地図にする。
+
+    地図はモデル (1 つ目) の影を落とす頂点の範囲に合わせ、細かさは画面の 1 画素の大きさに合わせる
+    (近づいても遠くても、解像度を変えても、影の縁の細かさが同じ)。width・height は描く大きさ (縮める前)。
+    影を落とすものが無ければ None。
+    """
+    factor, grid = _shadow_quality(settings.shadow_quality)
+    light = _unit(settings.light_direction)
+    right = np.cross([0.0, 1.0, 0.0], light)
+    if np.linalg.norm(right) < 1e-6:   # 真上・真下からの光
+        right = np.cross([0.0, 0.0, 1.0], light)
+    right /= np.linalg.norm(right)
+    basis = np.stack([right, np.cross(light, right), light])
+    casters = []
+    for index, (scene, vertices, _normals) in enumerate(meshes):
+        material = scene.face_material
+        ok = ((scene.flags[material] & FLAG_SHADOW_CASTER) != 0) & (scene.diffuse[material, 3] > ALPHA_DISCARD)
+        faces = np.nonzero(ok)[0]
+        if len(faces):
+            casters.append((index, faces, vertices @ basis.T))
+    if not casters:
+        return None
+    fit = [c for c in casters if c[0] == 0] or casters
+    used = np.concatenate([q[np.unique(meshes[i][0].model.faces[f])] for i, f, q in fit])
+    lo, hi = used.min(axis=0), used.max(axis=0)
+    # 描く画素の 1 つが、モデルの所で MMD の単位でどれだけか
+    centre = (lo + hi) / 2 @ basis
+    forward = camera.basis()[2]
+    distance = max(float((centre - np.asarray(camera.eye, np.float64)) @ forward), 1.0)
+    pixel_world = distance * 2 * math.tan(math.radians(camera.fov) / 2) / height
+    longest = max(float(hi[0] - lo[0]), float(hi[1] - lo[1]), 1e-6)
+    texel = pixel_world / factor
+    texel = min(max(texel, longest / SHADOW_MAP_MAX), longest / SHADOW_MAP_MIN)
+    # 動画で影の縁がちらつかないよう、画素の大きさは 1/8 オクターブの段に丸め、原点は格子の上に置く (モデルが動いても格子は世界に固定)
+    texel = 2.0 ** (round(math.log2(texel) * 8) / 8)
+    radius = max(1, int(SHADOW_PCF_PIXELS * pixel_world / texel + 0.5))
+    pad = radius + 3
+    origin = np.floor(lo[:2] / texel) * texel - pad * texel
+    nx = int(math.ceil((hi[0] - origin[0]) / texel)) + pad + 1
+    ny = int(math.ceil((hi[1] - origin[1]) / texel)) + pad + 1
+    zmap = np.full(nx * ny, np.inf, np.float32)
+    for index, faces, q in casters:
+        scene = meshes[index][0]
+        tri_q = q[scene.model.faces[faces]]                      # (F, 3, 3)
+        screen = (tri_q[..., :2] - origin) / texel
+        area = ((screen[:, 1, 0] - screen[:, 0, 0]) * (screen[:, 2, 1] - screen[:, 0, 1])
+                - (screen[:, 2, 0] - screen[:, 0, 0]) * (screen[:, 1, 1] - screen[:, 0, 1]))
+        keep = np.abs(area) > 1e-12
+        if not keep.any():
+            continue
+        zeros = np.zeros(int(keep.sum()), bool)
+        mesh = _Mesh(scene, faces[keep], zeros, zeros, screen[keep], tri_q[keep, :, 2], None, None)
+        for tri, pix, w0, w1, w2 in _rasterize(mesh.screen, nx, ny):
+            z = mesh.depth[tri]
+            depth = (w0 * z[:, 0] + w1 * z[:, 1] + w2 * z[:, 2]).astype(np.float32)
+            near = depth < zmap[pix]
+            if not near.any():
+                continue
+            tri, pix, depth = tri[near], pix[near], depth[near]
+            bary = np.stack([w0[near], w1[near], w2[near]], axis=1)
+            alpha = _fragment_alpha(mesh, tri, bary)
+            solid = alpha >= SHADOW_ALPHA
+            if not solid.any():
+                continue
+            pix, depth = pix[solid], depth[solid]
+            order = np.argsort(-depth, kind="stable")           # 遠いものから書き、同じ画素は手前が残る
+            zmap[pix[order]] = depth[order]
+    return ShadowMap(basis, origin, texel, zmap.reshape(ny, nx), radius, grid)
+
+
+class _ShadowView:
+    """カメラから見た画素 (カメラの空間の位置・法線) が、影の中にどれだけ入るかを引く。"""
+
+    def __init__(self, shadow: ShadowMap, camera_basis: np.ndarray, eye: np.ndarray):
+        self.shadow = shadow
+        self.camera_basis = camera_basis
+        self.eye = eye
+        r = shadow.radius
+        steps = np.rint(np.linspace(-r, r, shadow.grid)).astype(np.int64)
+        self.offsets = [(int(dx), int(dy)) for dy in steps for dx in steps]
+
+    def occlusion(self, position: np.ndarray, normal: np.ndarray, lit: np.ndarray, receive: np.ndarray) -> np.ndarray:
+        """画素ごとの影の濃さ (N,) 0 (光が当たる)〜1 (影の中)。影を受けない材質 (receive が偽) は 0。"""
+        out = np.zeros(len(lit), np.float32)
+        todo = np.nonzero(receive)[0]
+        for start in range(0, len(todo), SHADOW_LOOKUP_CHUNK):
+            sel = todo[start:start + SHADOW_LOOKUP_CHUNK]
+            out[sel] = self._lookup(position[sel], normal[sel], lit[sel])
+        return out
+
+    def _lookup(self, position, normal, lit) -> np.ndarray:
+        sm = self.shadow
+        ny, nx = sm.depth.shape
+        world = position @ self.camera_basis + self.eye
+        n_world = normal @ self.camera_basis
+        sin = np.sqrt(np.clip(1.0 - lit * lit, 0.0, 1.0))
+        # 法線の向きへずらし (影の縞を防ぐ)、深さのバイアスは光に斜めなほど大きく、PCF の半径の分も足す
+        world = world + n_world * (sm.texel * SHADOW_NORMAL_OFFSET * sin)[:, None]
+        bias = sm.texel * np.minimum(1.0 + (sm.radius + 1) * sin / np.maximum(lit, 0.2), SHADOW_MAX_BIAS)
+        q = world @ sm.basis.T
+        depth = q[:, 2] - bias
+        ix = np.floor((q[:, 0] - sm.lo[0]) / sm.texel).astype(np.int64)
+        iy = np.floor((q[:, 1] - sm.lo[1]) / sm.texel).astype(np.int64)
+        flat = sm.depth.reshape(-1)
+        shadowed = np.zeros(len(lit), np.float32)
+        for dx, dy in self.offsets:
+            x, y = ix + dx, iy + dy
+            inside = (x >= 0) & (x < nx) & (y >= 0) & (y < ny)
+            tap = flat[np.where(inside, y * nx + x, 0)]
+            shadowed += inside & (tap < depth)
+        occ = shadowed / len(self.offsets)
+        # 光に背を向ける面は、地図の誤差で縞にならないよう、影の中として扱う (トゥーンの陰と同じ向き)
+        return np.maximum(occ, np.clip(1.0 - lit / SHADOW_BACK_RAMP, 0.0, 1.0)).astype(np.float32)
+
+
+def _apply_ground_shadow(out: np.ndarray, meshes, camera: Camera, settings: RenderSettings, width: int, height: int,
+                         focal: float, zbuf: np.ndarray) -> None:
+    """1 つ目のモデルの地面影の印 (FLAG_GROUND_SHADOW) の面を、光の向きに y=0 へ押しつぶして、黒の半透明で重ねる。
+
+    同じ画素に何枚重なっても 1 回だけ (濃くならない)。手前に不透明なもの (モデル・ステージ) があれば隠れる。
+    out は乗算済みアルファの (画素, 4)。
+    """
+    scene, vertices, _normals = meshes[0]
+    light = _unit(settings.light_direction)
+    if light[1] > -GROUND_MIN_LIGHT_Y:
+        return
+    material = scene.face_material
+    ok = ((scene.flags[material] & FLAG_GROUND_SHADOW) != 0) & (scene.diffuse[material, 3] > ALPHA_DISCARD)
+    faces = np.nonzero(ok)[0]
+    if not len(faces):
+        return
+    drop = np.maximum(vertices[:, 1], 0.0)                       # 地面より下は動かさない
+    flat = vertices + light * (-drop / light[1])[:, None]
+    flat[:, 1] = 0.0
+    basis = camera.basis()
+    cam = (flat - np.asarray(camera.eye, np.float64)) @ basis.T
+    corners = cam[scene.model.faces[faces]]
+    screen = _project(corners, width, height, focal)
+    area = ((screen[:, 1, 0] - screen[:, 0, 0]) * (screen[:, 2, 1] - screen[:, 0, 1])
+            - (screen[:, 2, 0] - screen[:, 0, 0]) * (screen[:, 1, 1] - screen[:, 0, 1]))
+    xs, ys = screen[..., 0], screen[..., 1]
+    keep = ((corners[:, :, 2] > NEAR).all(axis=1) & (np.abs(area) > 1e-12)
+            & (xs.max(axis=1) >= 0) & (xs.min(axis=1) < width) & (ys.max(axis=1) >= 0) & (ys.min(axis=1) < height))
+    if not keep.any():
+        return
+    zeros = np.zeros(int(keep.sum()), bool)
+    mesh = _Mesh(scene, faces[keep], zeros, zeros, screen[keep], corners[keep, :, 2], None, None)
+    cover = np.zeros(width * height, bool)
+    for tri, pix, w0, w1, w2 in _rasterize(mesh.screen, width, height):
+        z = mesh.depth[tri]
+        inv = w0 / z[:, 0] + w1 / z[:, 1] + w2 / z[:, 2]
+        depth = 1.0 / inv
+        visible = depth <= zbuf[pix] + GROUND_SHADOW_TOLERANCE
+        if not visible.any():
+            continue
+        tri, pix = tri[visible], pix[visible]
+        bary = np.stack([w0[visible] / z[visible, 0], w1[visible] / z[visible, 1], w2[visible] / z[visible, 2]],
+                        axis=1) / inv[visible, None]
+        cover[pix[_fragment_alpha(mesh, tri, bary) >= SHADOW_ALPHA]] = True
+    hit = np.nonzero(cover)[0]
+    a = GROUND_SHADOW_OPACITY
+    out[hit, :3] *= 1.0 - a
+    out[hit, 3] = out[hit, 3] + a * (1.0 - out[hit, 3])
