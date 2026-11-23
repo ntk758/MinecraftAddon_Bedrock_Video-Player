@@ -184,3 +184,11 @@ def test_cli_prints_the_report_and_writes_json(tone, tmp_path, capsys):
 def test_cli_missing_file_is_an_error(tmp_path, capsys):
     assert ar.main([str(tmp_path / "none.mkv")]) == 1
     assert "見つかりません" in capsys.readouterr().err
+
+
+def test_help_prints_without_error(capsys):
+    # "10 %" in a help string made argparse fail on --help (it formats % itself).
+    with pytest.raises(SystemExit) as exit_info:
+        ar.main(["--help"])
+    assert exit_info.value.code == 0
+    assert "--border" in capsys.readouterr().out

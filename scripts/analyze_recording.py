@@ -376,7 +376,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="OBS の録画から、スクリーンの更新・止まり・音・目印を数える")
     parser.add_argument("video", help="録画のファイル")
     parser.add_argument("--region", default=None, help="スクリーンの領域 x,y,w,h (画素。既定は真ん中の縦横それぞれ半分)")
-    parser.add_argument("--border", default=None, help="周りの外側の長方形 x,y,w,h (画面の領域を含むこと。既定は領域を 10 % 広げたもの)")
+    parser.add_argument("--border", default=None, help="周りの外側の長方形 x,y,w,h (画面の領域を含むこと。既定は領域を 10 %% 広げたもの)")
     parser.add_argument("--threshold", type=float, default=1.0, help="更新とみなす平均の絶対差 (0〜255、既定 1.0)")
     parser.add_argument("--border-threshold", type=float, default=0.5, help="周りが止まっているとみなす平均の絶対差 (既定 0.5)")
     parser.add_argument("--start", type=float, default=0.0, help="調べ始める秒")
