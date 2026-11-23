@@ -23,6 +23,13 @@ SHADE = {(0, 1): 0.6, (0, -1): 0.6, (1, 1): 0.8, (1, -1): 0.8, (2, 1): 1.0, (2, 
 FACE_OF_AXIS = {0: "east", 1: "north", 2: "up"}
 # 板の上の 2 つの軸 (ボクセルの軸)。画像の列が 1 つ目、行が 2 つ目
 PLANE_AXES = {0: (1, 2), 1: (0, 2), 2: (0, 1)}
+# ボクセルの 6 つの面 (軸, 外向きの符号) の順。面ごとの色 (faces (N, 6, 3)) はこの順に並べる
+SIDES = [(axis, step) for axis in range(3) for step in (1, -1)]
+
+
+def side_index(axis: int, step: int) -> int:
+    """面 (軸, 外向きの符号) の SIDES の中の番号。"""
+    return 2 * axis + (0 if step > 0 else 1)
 
 
 @dataclass(frozen=True)
@@ -126,11 +133,13 @@ def _rects(mask: np.ndarray, split: str) -> list[tuple[int, int, int, int]]:
 
 
 def frame_quads(volume: np.ndarray, rgb: np.ndarray, split: str = DEFAULT_PLANE_SPLIT,
-                shade: bool = True) -> list[Quad]:
-    """1 コマの立体 (x, y, z の色番号。0 は空) の板。rgb はパレット (色番号 1 が rgb[0])。"""
+                shade: bool = True, faces: np.ndarray | None = None) -> list[Quad]:
+    """1 コマの立体 (x, y, z の色番号。0 は空) の板。rgb はパレット (色番号 1 が rgb[0])。
+    faces (色番号の数, 6, 3) があれば、板の画素はその面の向き (SIDES の順) の色にする (面ごとに違う色を持てる)。"""
     if split not in PLANE_SPLITS:
         raise ValueError(f"split は {', '.join(PLANE_SPLITS)} のどれか: {split}")
     palette = np.asarray(rgb, np.float32)[:, :3]
+    sides = None if faces is None else np.asarray(faces, np.float32)[:, :, :3]
     quads = []
     for axis in range(3):
         colour, positive = face_masks(volume, axis)
@@ -140,7 +149,11 @@ def frame_quads(volume: np.ndarray, rgb: np.ndarray, split: str = DEFAULT_PLANE_
             for a0, b0, wa, hb in _rects(mask, split):
                 part = plane[a0:a0 + wa, b0:b0 + hb]
                 facing = positive[k][a0:a0 + wa, b0:b0 + hb]
-                rgb_part = palette[np.clip(part.astype(np.int64) - 1, 0, len(palette) - 1)]
+                index = np.clip(part.astype(np.int64) - 1, 0, len(palette) - 1)
+                if sides is None:
+                    rgb_part = palette[index]
+                else:
+                    rgb_part = sides[index, np.where(facing, side_index(axis, 1), side_index(axis, -1))]
                 if shade:
                     factor = np.where(facing, SHADE[(axis, 1)], SHADE[(axis, -1)]).astype(np.float32)
                     rgb_part = rgb_part * factor[..., None]

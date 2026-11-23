@@ -31,7 +31,7 @@ KMEANS_ROUNDS = 12
 @dataclass
 class FacePatch:
     """顔の場所 1 つの差し替え。bone は載せる部品のボーン (PMX の番号。Rig.bones の 1 つ)。states は状態ごとの
-    (cells (M, 3) 格子の位置, rgb (M, 3), fine (細かい表面の色か None))。weights は状態ごとのモーフの重み (S, m)。
+    (cells (M, 3) 格子の位置, rgb (M, 3), fine (細かい表面の色か None), faces (M, 6, 3) 面ごとの色)。weights は状態ごとのモーフの重み (S, m)。
     labels はアニメーションのコマごとの状態の番号。removed は部品から抜いた初期姿勢のボクセルの番号。"""
     bone: int
     morphs: list[str]
@@ -188,12 +188,12 @@ def build_patches(built: rigmod.Rig, model, materials, morph_tracks: dict, frame
             try:
                 surface = rigmod.surface_voxels(model, materials, grid, vertices=vertices, face_mask=face_mask)
             except ValueError:
-                state_data.append((np.zeros((0, 3), np.int64), np.zeros((0, 3)), None))
+                state_data.append((np.zeros((0, 3), np.int64), np.zeros((0, 3)), None, np.zeros((0, 6, 3))))
                 continue
             keep = _cells_in(surface.cells, box)
-            cells, rgb = surface.cells[keep], surface.rgb[keep]
+            cells, rgb, faces = surface.cells[keep], surface.rgb[keep], surface.faces[keep]
             fine = rigmod.fine_surface(model, materials, grid, texels, vertices=vertices, face_mask=face_mask)
-            state_data.append((cells, rgb, fine))
+            state_data.append((cells, rgb, fine, faces))
             union.append(cells)
         if not union:
             continue
