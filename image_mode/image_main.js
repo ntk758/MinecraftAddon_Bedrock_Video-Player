@@ -106,6 +106,19 @@ function notify(key, ...args) {
   world.sendMessage(tr(key, ...args));
 }
 
+/**
+ * 再生の出来事 (置く・始める・止める・シーク・音声のチャンク・終わり・スクリーンが書けない…) を 1 行ずつ記録する。
+ * 実機の確認で、録画の時刻や Content Log の時刻と合わせるためのもの (docs/research/rendered_mmd_runtime_2026-11.md)。
+ * console.log なので、設定 > クリエイター > Content Log の「ファイル」を Info 以上にしたときだけ出る (画面の警告には出ない)。
+ * now は Date.now() (ms)。再生位置 playMs と並べると、サーバーの時計の進みが分かる。記録で動作を変えない (例外は握りつぶす)。
+ */
+function trace(event, extra = "") {
+  try {
+    console.log(`[${NAMESPACE}] ${event} video=${state.videoId} frame=${currentFrame()} playMs=${Math.round(state.playMs)} `
+                + `now=${Date.now()}${extra}`);
+  } catch (e) { /* 記録できなくても再生は続ける */ }
+}
+
 function currentVideo() {
   return VIDEOS.get(state.videoId);
 }
@@ -158,6 +171,7 @@ function syncScreen() {
   const video = currentVideo();
   const entity = screenEntity();
   if (!video || !entity) {
+    if (!dirty) trace("entity_unavailable", " reason=not_loaded");
     dirty = true;
     return false;
   }
@@ -170,9 +184,11 @@ function syncScreen() {
     entity.setProperty(PROPERTY.seq, seq);
   } catch (e) {
     console.warn(`[${NAMESPACE}] could not update the screen: ${e}`);
+    if (!dirty) trace("entity_unavailable", " reason=write_failed");
     dirty = true;
     return false;
   }
+  if (dirty) trace("entity_available");
   dirty = false;
   ticksSinceSync = 0;
   return true;
@@ -353,6 +369,7 @@ function updateAudio(video) {
   stopAudio(video);
   for (const player of world.getAllPlayers()) playChunkFor(player, video, chunk);
   playedChunk = chunk;
+  trace("audio_chunk", ` chunk=${chunk} of=${video.audio_chunks}`);
 }
 
 function playChunkFor(player, video, chunk) {
@@ -441,7 +458,10 @@ function setup(player, args) {
   state.mode = PAUSED;
   state.pausedFrame = 0;
   stopAudio();
-  if (spawnScreen()) notify("setup_done", video.id, state.method.toUpperCase(), NAMESPACE);
+  if (spawnScreen()) {
+    trace("setup", ` method=${state.method} frames=${video.frame_count} sheets=${video.sheets ?? "?"}`);
+    notify("setup_done", video.id, state.method.toUpperCase(), NAMESPACE);
+  }
 }
 
 function start() {
@@ -455,6 +475,7 @@ function start() {
   state.playMs = 0;
   uncountedMs = 0;
   saveState();
+  trace("start");
   syncScreen();
   updateAudio(video);
   notify("playing", video.id);
@@ -466,6 +487,7 @@ function pause() {
   state.mode = PAUSED;
   stopAudio();
   saveState();
+  trace("pause");
   syncScreen();
   notify("paused", state.pausedFrame);
 }
@@ -479,6 +501,7 @@ function resume() {
   state.mode = PLAYING;
   uncountedMs = 0;
   saveState();
+  trace("resume");
   syncScreen();
   updateAudio(video);
   notify("resumed");
@@ -489,6 +512,7 @@ function stop() {
   state.mode = STOPPED;
   state.pausedFrame = 0;
   saveState();
+  trace("stop");
   syncScreen();
   notify("stopped");
 }
@@ -513,6 +537,7 @@ function seek(args) {
   }
   uncountedMs = 0;
   saveState();
+  trace("seek", ` to=${frame}`);
   syncScreen();
   if (state.mode === PLAYING) updateAudio(video);
   notify("seek_done", (frame / video.fps).toFixed(1));
@@ -805,6 +830,7 @@ system.runInterval(() => {
     state.mode = PAUSED;
     stopAudio(video);
     saveState();
+    trace("end", ` uncountedMs=${Math.round(uncountedMs)}`);
     syncScreen();
     return;
   }
@@ -818,6 +844,7 @@ system.runInterval(() => {
 world.afterEvents.worldLoad.subscribe(() => {
   state = loadState();
   loaded = true;
+  trace("world_load", ` mode=${state.mode}`);
   if (state.mode === PLAYING && currentVideo()) {
     system.runTimeout(() => {
       syncScreen();

@@ -22,7 +22,7 @@ from image_mode.dedup import DEFAULT_NEAR_THRESHOLD, MODES as DEDUP_MODES, Frame
 from mvcodec.fileio import work_dir
 from mvcodec.limits import MAX_ID_LENGTH, clean_title, pack_name_problem, shorten_id
 from mvcodec.resources import use_utf8_for_pipes
-from image_mode import atlas, budget, impostor
+from image_mode import atlas, budget, impostor, pack_check
 from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, rp_files
 from pack_builder import build_manifest_version, write_file_atomic
@@ -1234,6 +1234,11 @@ def _plan_wall_video(args: argparse.Namespace, wall_path: Path, figure: dict, ca
 
 
 def _write_output(args: argparse.Namespace, files: dict, report: dict, log=print) -> dict:
+    # client entity が名指すテクスチャ・geometry などが無いアドオンは、実機でピンクや見えない画面になる。書く前に止める
+    # (一辺の上限は、この CLI で選べる一番大きいシート MAX_SHEET_SIDE。大きさの警告は atlas.memory_report が出す)
+    problems = pack_check.check_files(files, max_side=MAX_SHEET_SIDE)
+    if problems:
+        raise ConvertError("アドオンの中身がそろっていないので書きません:" + "".join(f"\n  {p}" for p in problems[:10]))
     output = Path(args.output)
     write_file_atomic(output, zip_bytes(files))
     report = {"namespace": report["namespace"], "pack_name": report["pack_name"], "output": str(output),
