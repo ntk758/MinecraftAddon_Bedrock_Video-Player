@@ -98,9 +98,10 @@ def _file_identity(path) -> dict | None:
 
 def job_fingerprint(job: VideoJob) -> dict:
     """作業フォルダーのコマを使い回してよいかを決める、描き方の設定 (出力先・並べる数・エンコードは入れない)。"""
+    from mvcodec import mmd_render
     width, height, fps = job.size()
     return {
-        "version": 1, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
+        "version": 1, "renderer": mmd_render.RENDERER_VERSION, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
         "faces": [_file_identity(f) for f in job.face_motions], "camera": _file_identity(job.camera_motion),
         "stage": _file_identity(job.stage), "audio": _file_identity(job.audio), "width": width, "height": height,
         "fps": fps, "seconds": job.seconds, "supersample": job.resolved_supersample(), "physics": job.physics,

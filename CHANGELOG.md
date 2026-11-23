@@ -4,6 +4,21 @@
 
 v5.1.0 以前の 15 版 (v2.0.0〜v5.1.0) は、GitHub のリリースがありません (タグは v3.1.0 だけ)。リポジトリの中で付けていた版番号の記録として残しています。
 
+## Unreleased
+
+ブロックモードのデータ形式と変換の出力は変えていません。Block Mode の人物の色の決め方と、Rendered Mode の描き方は変わります。
+
+- **MMD の人物が作れなかったのを直しました**: 表面の多いモデルを「細かさ: 最高」にすると、「1 コマの板がシート (4096x4096) に入りません」で作れませんでした (v6.42.0)。入らないときは、形の細かさはそのままで板の画素を 1×1 にし、それでも入らなければボクセルを 512・384・320・256・192・128・96・64 の順に下げて作り直し、処理ログに「注意」と出します (姿勢と物理の計算は 1 回だけ)。
+- **前髪に奥の髪の色が混ざらないようにしました** (Block Mode の人物): ボクセルの色を、そのボクセルに入った三角形の点の平均ではなく、面ごとに、その面の外を向く三角形の色にしました。前髪の正面に、髪の裏のテクスチャの輪の模様が出ていました (256×2 でも)。テクスチャの大きさと板の数は変わりません (docs/research/mmd_hair_layers_2026-11.md)。
+- **Rendered Mode の材質モーフと UV モーフ**: 材質の色・鏡面・環境色・輪郭線・テクスチャ/スフィア/トゥーンの色付け (乗算・加算) と、UV のずらしを、表情の VMD の重みで毎コマ変えます。グループモーフからも効きます (docs/research/mmd_render_fidelity_2026-11.md)。
+- **Rendered Mode のセルフシャドウと地面の影**: ライトから見た深さの地図で影を落とし (材質の印に従う)、モデルを床へ押しつぶした影を描きます。既定は両方あり (`--no-self-shadow`・`--no-ground-shadow`・`--shadow-quality`)。1 コマの時間は 720p で約 1.3〜2.3 倍です (docs/research/mmd_render_shadows_2026-11.md)。顔に落ちる影が灰色に見える所があります。
+- **描き直しの判定**: 描き方の版 (`RENDERER_VERSION`) を再開の目印に入れました。前の版で描いたコマを、新しい描き方の動画に混ぜません。
+- **`--subpack-tiers`**: MMD の人物・ガラスケース・立体 (.vox) に付けたときは、黙って無視せず止めます。
+- **アドオンの中身の確かめ**: client entity が名指すテクスチャ・geometry・render controller が無いアドオンは書きません (実機でピンクや見えない画面になるため)。
+- **実機の確認の道具**: 再生の出来事を Content Log に 1 行ずつ書く (`[名前空間] start video=… frame=…`)、録画を調べる `scripts/analyze_recording.py`、テクスチャがいつ読み込まれるかを確かめる `scripts/make_texture_probe_pack.py`、手順書 docs/research/rendered_mmd_runtime_2026-11.md。
+- **見た目を比べるしくみ**: `scripts/compare_mmd_quality.py` で、同じ姿勢・カメラの Block の段と Rendered の大きさを並べた絵・差の絵・数値 (PSNR・SSIM・輪郭・シルエット・欠け・にじみ・ちらつき) と、環境・時間・ピーク RAM を記録します (docs/research/mmd_quality_compare_2026-11.md)。
+- **資料**: 2 つの経路の監査 (docs/research/mmd_dual_track_audit_2026-11.md)、描き手の選び方 (numpy・Blender + MMD Tools・saba など。docs/research/mmd_renderer_options_2026-11.md)。
+
 ## v6.42.0
 
 ブロックモードのデータ形式と変換の出力は変えていません。モックで確かめました (実機では未確認)。

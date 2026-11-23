@@ -702,6 +702,11 @@ def build(args: argparse.Namespace, log=print, figures: list[dict] | None = None
         used.add(video_id)
         ids.append(video_id)
     titles = [clean_title(title) for title in (args.titles or [p.stem for p in inputs])]
+    # サブパック (Tier ごとの大きさ) は普通の動画と描いた動画だけ。人物・ガラスケース・立体に付けても黙って無視していた
+    if getattr(args, "subpack_tiers", None) and (figures or wants_glass(args)
+                                                   or any(p.suffix.lower() == ".vox" for p in inputs)):
+        raise ConvertError("--subpack-tiers は普通の動画と描いた動画 (scripts/render_mmd.py の MP4) だけに使えます "
+                           "(MMD の人物・ガラスケース・立体 (.vox) には使えません)")
     if figures:
         return _build_with_figures(args, inputs, ids, titles, figures, log)
     if wants_glass(args):

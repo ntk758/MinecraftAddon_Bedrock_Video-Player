@@ -371,3 +371,21 @@ def test_split_subpacks_puts_only_differences_in_subpacks():
     assert entries == [{"folder_name": "tier2", "name": "Tier 2: 400x200", "memory_tier": 0},
                        {"folder_name": "tier5", "name": "Tier 5: 800x400", "memory_tier": 32}]
     assert [e["tier"] for e in subpacks] == [2, 5]
+
+
+def test_a_new_renderer_version_does_not_reuse_old_frames(tmp_path, monkeypatch):
+    """描き方を変えた版 (材質モーフ・影など) では、前の版が描いたコマを使い回さない (2026-11-23 の監査)。"""
+    job = _job(tmp_path)
+    before = mmd_video.job_fingerprint(job)
+    assert before["renderer"] == mmd_render.RENDERER_VERSION
+    monkeypatch.setattr(mmd_render, "RENDERER_VERSION", mmd_render.RENDERER_VERSION + 1)
+    assert mmd_video.job_fingerprint(job) != before
+
+
+def test_subpacks_are_refused_for_figures_and_voxels(tmp_path):
+    """サブパックは普通の動画と描いた動画だけ。MMD の人物・ガラスケース・立体 (.vox) に付けたら黙って無視せず止める (2026-11-23 の監査)。"""
+    import convert_image_mode
+    pmx, vmd = fixture.write_doll(tmp_path, STILL)
+    code = convert_image_mode.main([str(pmx), "--motion", str(vmd), "-o", str(tmp_path / "a.mcaddon"),
+                                    "--subpack-tiers", "2,5", "--figure-voxels", "32"])
+    assert code != 0 and not (tmp_path / "a.mcaddon").exists()

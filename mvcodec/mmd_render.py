@@ -23,6 +23,9 @@ from PIL import Image
 
 from mvcodec import mmd
 
+# 描き方の版。同じ設定でも絵が変わる直しをしたら上げる (mmd_video の再開で、前の版のコマを使い回さない)。
+# 2: 材質モーフ・UV モーフ・セルフシャドウ・地面の影 (2026-11-23)
+RENDERER_VERSION = 2
 # MMD の既定の照明: 光の進む向きと色 (MMD の「照明」の初期値 154/255)
 LIGHT_DIRECTION = (-0.5, -1.0, 0.5)
 LIGHT_COLOUR = 154 / 255
