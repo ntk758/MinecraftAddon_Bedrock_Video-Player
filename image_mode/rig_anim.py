@@ -25,6 +25,8 @@ from image_mode import planes, rig as rigmod
 from mvcodec.mmd import MAX_MOTION_SECONDS
 
 ANIMATION_RATE = 30          # 踊りを並べる間隔 (1 秒あたり)。MMD のフレームと同じ
+# 人物が 1 枚のシートに入らないときに下げていくボクセルの段 (板の画素は先に 1×1 にする)。64 は --figure-preset の mobile
+FALLBACK_VOXELS = (512, 384, 320, 256, 192, 128, 96, 64)
 CAMERA_RATE = 20             # カメラの点の間隔 (1 秒あたり。ゲームの tick と同じ。間はスクリプトが直線で補間する)
 ROTATION_TOLERANCE = 0.25    # キーを落としてよい、部品の点のずれ (ボクセル)
 POSITION_TOLERANCE = 0.1     # 移動のキーを落としてよいずれ (ボクセル)
@@ -603,4 +605,34 @@ def mmd_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: float
     踊りが短ければ最後の姿勢で止まり、長ければそこで切る。options は figure_from_dance のもの。"""
     dance = PosedDance(pmx_path, vmd_path, seconds=seconds, rate=rate, log=log, face_vmds=face_vmds,
                        expressions=expressions, physics=physics, camera_vmd=camera_vmd)
-    return figure_from_dance(dance, identifier=identifier, figure_blocks=figure_blocks, log=log, **options)
+    # 表面の多いモデルを細かくすると、板が 1 枚のシート (4096 まで) に入らない (v6.42.0 の Windows 版で「最高」が
+    # 作れなかった)。姿勢と物理は 1 回だけ計算し、板の画素 → ボクセルの順に下げて、入る細かさで作り直す
+    voxels = options.pop("voxels", rigmod.DEFAULT_VOXELS)
+    texels = options.pop("texels", 1)
+    tries = fallback_resolutions(voxels, texels)
+    for number, (try_voxels, try_texels) in enumerate(tries):
+        try:
+            figure = figure_from_dance(dance, identifier=identifier, figure_blocks=figure_blocks, log=log,
+                                       voxels=try_voxels, texels=try_texels, **options)
+        except planes.SheetOverflow:
+            if number == len(tries) - 1:
+                raise
+            next_voxels, next_texels = tries[number + 1]
+            sheet = options.get("max_sheet", 2048)
+            log(f"注意: 人物の板が 1 枚のシート ({sheet}x{sheet}) に入らないので、高さ {next_voxels} ボクセル・"
+                f"板の画素 {next_texels}×{next_texels} で作り直します (選んだのは {voxels} ボクセル・"
+                f"{texels}×{texels})")
+            continue
+        figure["resolution"] = {"voxels": try_voxels, "texels": try_texels, "requested": [voxels, texels]}
+        return figure
+    raise AssertionError("fallback_resolutions は空にならない")
+
+
+def fallback_resolutions(voxels: int, texels: int) -> list[tuple[int, int]]:
+    """人物がシートに入らないときに試す (ボクセル, 板の画素) の順。最初は選んだもの、次に板の画素だけ 1×1
+    (形の細かさはそのまま、テクスチャは 1/4)、それでも入らなければ FALLBACK_VOXELS の小さい段へ。"""
+    tries = [(voxels, texels)]
+    if texels > 1:
+        tries.append((voxels, 1))
+    tries += [(step, 1) for step in FALLBACK_VOXELS if step < voxels]
+    return tries

@@ -163,6 +163,10 @@ def oriented_image(quad: Quad, mapping: FaceMapping = DEFAULT_MAPPING) -> np.nda
     return np.ascontiguousarray(image)
 
 
+class SheetOverflow(ValueError):
+    """1 コマの板が 1 枚のシートに入らない (人物の細かさを下げれば入ることがある。rig_anim.mmd_figure が受けて作り直す)。"""
+
+
 @dataclass
 class Placement:
     """シートの上の板の画像の位置 (gutter を除いた左上)。"""
@@ -213,8 +217,9 @@ def pack_frames(frames: list[list[np.ndarray]], max_sheet: int = 2048, gutter: i
         else:
             break
         if per_sheet == 1:
-            raise ValueError(f"1 コマの板がシート ({max_sheet}x{max_sheet}) に入りません。"
-                             "--max-sheet を大きくするか、立体を小さくしてください")
+            raise SheetOverflow(f"1 コマの板がシート ({max_sheet}x{max_sheet}) に入りません。細かさを下げるか"
+                                "(Windows 版は MMD の画面の「細かさ」、コマンドは --figure-detail・--figure-voxels)、"
+                                "--max-sheet を大きくするか、立体を小さくしてください")
         per_sheet = max(1, int(per_sheet * 0.85)) if per_sheet > 8 else per_sheet - 1
     sheet_w = max(1, max(size[0] for _pos, size in groups))
     sheet_h = max(1, max(size[1] for _pos, size in groups))
