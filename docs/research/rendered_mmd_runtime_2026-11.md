@@ -80,7 +80,7 @@ python scripts/make_texture_probe_pack.py --check out/alicia_720p_7s_full.mcaddo
 
 ### 3.2 パックの場所と大きさ (PC の中の確認。7 章の検査を通ったもの)
 
-`D:\bvp_work\wt_dt_probe\out\` (`.gitignore` の `out/` で除外。`git status` に出ない)。
+`D:\bvp_work\wt_dt_probe\out\` (`.gitignore` には入っていないので、`git add` しないこと)。
 
 | ファイル | 中身 | テクスチャ | メモリの見積もり | ファイルの大きさ |
 |---|---|---|---|---|
