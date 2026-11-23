@@ -61,6 +61,9 @@ class VideoJob:
     physics: str | None = "standard"
     expressions: bool = True
     edges: bool = True
+    self_shadow: bool = True          # セルフシャドウ (MMD の既定は入)
+    ground_shadow: bool = True        # 地面の影 (MMD の既定は入)
+    shadow_quality: str = "standard"  # low | standard | high
     background: tuple = (32, 36, 48)
     background_image: str | None = None
     jobs: int | None = None
@@ -102,6 +105,7 @@ def job_fingerprint(job: VideoJob) -> dict:
         "stage": _file_identity(job.stage), "audio": _file_identity(job.audio), "width": width, "height": height,
         "fps": fps, "seconds": job.seconds, "supersample": job.resolved_supersample(), "physics": job.physics,
         "expressions": job.expressions, "edges": job.edges, "background": list(job.background),
+        "self_shadow": job.self_shadow, "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality,
         "background_image": _file_identity(job.background_image),
     }
 
@@ -280,6 +284,8 @@ def render_video(job: VideoJob, log=print) -> dict:
             raise RenderError(f"{label}のファイルがありません: {path}")
     if job.preset not in RENDER_PRESETS:
         raise RenderError(f"段は {', '.join(RENDER_PRESETS)} のどれか: {job.preset}")
+    if job.shadow_quality not in mmd_render.SHADOW_QUALITIES:
+        raise RenderError(f"影の品質は {', '.join(mmd_render.SHADOW_QUALITIES)} のどれか: {job.shadow_quality}")
     width, height, fps = job.size()
     supersample = job.resolved_supersample()
     output = Path(job.output)
@@ -349,7 +355,8 @@ def render_video(job: VideoJob, log=print) -> dict:
         return (i, str(frames[i]), dance.skins[min(i, len(dance.skins) - 1)], weights_at(i), cameras[i])
 
     settings = {"width": width, "height": height, "supersample": supersample,
-                "background": (*job.background[:3], 255), "edges": job.edges}
+                "background": (*job.background[:3], 255), "edges": job.edges, "self_shadow": job.self_shadow,
+                "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality}
     jobs = job.jobs or default_jobs(width, height, supersample)
     report["jobs"] = jobs
     frame_times = []
