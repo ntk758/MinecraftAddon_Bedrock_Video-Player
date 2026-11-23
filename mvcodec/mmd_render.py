@@ -6,7 +6,8 @@ numpy だけのソフトウェアラスタライザー (docs/research/mmd_dual_p
 描くもの: 頂点の変形 (BDEF1・BDEF2・BDEF4。SDEF は BDEF2、QDEF は BDEF4 として読まれる)、頂点モーフ、材質の色・テクスチャ・
 透明 (はっきりした透明は捨て、半透明は奥から順に重ねる)、両面の印、トゥーン (モデルのトゥーンの画像。共有トゥーンは 2 段の陰で近づける)、
 スフィア (乗算・加算)、鏡面、輪郭線 (エッジの印・太さ・色。裏返した殻)、背景 (色・画像・透明)、アンチエイリアス (縦横 N 倍で描いて縮める)。
-描かないもの: セルフシャドウと地面の影、UV モーフ・材質モーフ、MME のエフェクト、追加 UV、サブテクスチャのスフィア。
+材質モーフ (色・鏡面・環境色・輪郭線・テクスチャ/スフィア/トゥーンの色付け) と UV モーフは、Scene.posed が毎コマの重みで材質と UV を作り直す。
+描かないもの: セルフシャドウと地面の影、MME のエフェクト、追加 UV (とそのモーフ)、サブテクスチャのスフィア。
 
 座標は MMD のまま (左手系、y が上、モデルの正面は -Z)。カメラの空間は x が右・y が上・z が奥。画面は y が下。
 """
@@ -39,6 +40,8 @@ MAX_CANDIDATES = 2_000_000
 # 共有トゥーン (MMD 本体の toon01〜10.bmp) は配れないので、陰の色を近い灰色にする
 SHARED_TOON_SHADOW = (0.80, 0.80, 0.84)
 TOON_SOFTNESS = 0.08
+# 材質モーフが作り直す Scene の配列 (名前は mmd.MATERIAL_MORPH_LAYOUT と同じ)
+MORPH_ARRAYS = ("diffuse", "specular", "shininess", "ambient", "edge_colour", "edge_size")
 
 
 @dataclass
@@ -127,6 +130,14 @@ def _sample(texture: np.ndarray, uv: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bottom * fy
 
 
+def _tint(values: np.ndarray, mul: np.ndarray, add: np.ndarray) -> np.ndarray:
+    """テクスチャ・スフィア・トゥーンの色 values (N, C) へ、材質モーフの色付け (値 × 乗算 + 加算。C 個) を掛ける。変えない値なら
+    そのまま返す。"""
+    if np.all(mul == 1.0) and not np.any(add):
+        return values
+    return np.clip(values * mul + add, 0.0, 1.0)
+
+
 class Scene:
     """描くモデル 1 つ (材質・テクスチャ・面) の準備。姿勢は毎コマ渡す。"""
 
@@ -177,9 +188,17 @@ class Scene:
             else:
                 self.toon.append(None)
         # 透けるかもしれない材質 (色のアルファか、テクスチャのアルファ)
-        self.may_be_transparent = np.array([
-            self.diffuse[i, 3] < ALPHA_OPAQUE or (tex is not None and float(tex[..., 3].min()) < ALPHA_OPAQUE)
-            for i, tex in enumerate(self.material_texture)], bool)
+        self.texture_clear = np.array([tex is not None and float(tex[..., 3].min()) < ALPHA_OPAQUE
+                                       for tex in self.material_texture], bool)
+        self.may_be_transparent = (self.diffuse[:, 3] < ALPHA_OPAQUE) | self.texture_clear
+        # 材質モーフ・UV モーフ: posed が毎コマ作り直す。モーフの無いモデルは何もしない (配列はそのまま)
+        self.uvs = model.uvs
+        self.has_texture = np.array([tex is not None for tex in self.material_texture], bool)
+        self.texture_mul, self.sphere_mul, self.toon_mul = (np.ones((count, 4), np.float32) for _ in range(3))
+        self.texture_add, self.sphere_add, self.toon_add = (np.zeros((count, 4), np.float32) for _ in range(3))
+        self._material_morphs = any(m["kind"] == mmd.MORPH_MATERIAL for m in model.morphs)
+        self._uv_morphs = any(m["kind"] == mmd.MORPH_UV for m in model.morphs)
+        self._plain = {name: getattr(self, name).copy() for name in MORPH_ARRAYS} if self._material_morphs else {}
         self.winding = self._winding()
         if log:
             for message in self.warnings:
@@ -197,9 +216,44 @@ class Scene:
         agree = np.einsum("ij,ij->i", geometric, vertex)
         return 1.0 if (agree > 0).sum() >= (agree < 0).sum() else -1.0
 
+    def apply_morphs(self, morph_weights: dict | None) -> None:
+        """材質モーフ (色・鏡面・輪郭線・色付け) と UV モーフを、重み {モーフ名: 重み} で作り直す。重みが無ければ元に戻す。
+        MMD と同じ: 値 = 元の値 × 乗算 + 加算 (mmd.morph_material_effect)。結果は範囲 (色 0 以上・アルファ 0〜1) に収める。"""
+        weights = morph_weights or {}
+        if self._material_morphs:
+            effect = mmd.morph_material_effect(self.model, weights)
+            for name, plain in self._plain.items():
+                getattr(self, name)[...] = plain
+            for name in ("texture", "sphere", "toon"):
+                getattr(self, name + "_mul")[...] = 1.0
+                getattr(self, name + "_add")[...] = 0.0
+            if effect is not None:
+                mul, add = effect
+                layout = mmd.MATERIAL_MORPH_LAYOUT
+                for name, plain in self._plain.items():
+                    key = layout[name]
+                    flat = plain.reshape(len(plain), -1).astype(np.float64)
+                    getattr(self, name)[...] = (flat * mul[:, key] + add[:, key]).reshape(plain.shape)
+                self.diffuse[:, :3] = np.maximum(self.diffuse[:, :3], 0.0)
+                self.diffuse[:, 3] = np.clip(self.diffuse[:, 3], 0.0, 1.0)
+                for name in ("specular", "shininess", "ambient", "edge_size"):
+                    np.maximum(getattr(self, name), 0.0, out=getattr(self, name))
+                np.clip(self.edge_colour, 0.0, 1.0, out=self.edge_colour)
+                for name in ("texture", "sphere", "toon"):
+                    getattr(self, name + "_mul")[...] = mul[:, layout[name]]
+                    getattr(self, name + "_add")[...] = add[:, layout[name]]
+            tinted = ((self.texture_mul != 1.0).any(axis=1) | self.texture_add.any(axis=1)) & self.has_texture
+            self.may_be_transparent[...] = (self.diffuse[:, 3] < ALPHA_OPAQUE) | self.texture_clear | tinted
+        if self._uv_morphs:
+            offsets = mmd.morph_uv_offsets(self.model, weights)[:, :2]
+            self.uvs = (self.model.uvs + offsets).astype(np.float32) if offsets.any() else self.model.uvs
+
     def posed(self, skin: np.ndarray, morph_weights: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """姿勢 skin (B, 4, 4) と表情の重みで、頂点と法線 (V, 3) を変形する (線形ブレンドスキニング)。"""
+        """姿勢 skin (B, 4, 4) と表情の重みで、頂点と法線 (V, 3) を変形する (線形ブレンドスキニング)。材質モーフと UV モーフも
+        この重みで作り直す (apply_morphs): 続く render はこの 1 コマの材質・UV で描く。"""
         model = self.model
+        if self._material_morphs or self._uv_morphs:
+            self.apply_morphs(morph_weights)
         positions = model.positions.astype(np.float64)
         if morph_weights:
             positions = positions + mmd.morph_vertex_offsets(model, morph_weights)
@@ -344,14 +398,14 @@ def _fragment_alpha(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray) -> np.ndarra
     alpha = np.where(mesh.edge[tri], scene.edge_colour[material, 3], scene.diffuse[material, 3]).astype(np.float32)
     check = np.nonzero(~mesh.edge[tri] & scene.may_be_transparent[material])[0]
     if len(check):
-        uv = np.einsum("nk,nkj->nj", bary[check], scene.model.uvs[scene.model.faces[face[check]]].astype(np.float64))
+        uv = np.einsum("nk,nkj->nj", bary[check], scene.uvs[scene.model.faces[face[check]]].astype(np.float64))
         for m in np.unique(material[check]):
             texture = scene.material_texture[m]
             if texture is None:
                 continue
             sel = check[material[check] == m]
             local = np.nonzero(material[check] == m)[0]
-            alpha[sel] *= _sample(texture[..., 3:4], uv[local])[:, 0]
+            alpha[sel] *= _tint(_sample(texture[..., 3:4], uv[local]), scene.texture_mul[m, 3:4], scene.texture_add[m, 3:4])[:, 0]
     return alpha
 
 
@@ -377,7 +431,7 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
     normal[mesh.back[tri[body]]] *= -1
     position = np.einsum("nk,nkj->nj", b, mesh.cam_vertices[f])
     to_eye = -position / np.maximum(np.linalg.norm(position, axis=1, keepdims=True), 1e-9)
-    uv = np.einsum("nk,nkj->nj", b, scene.model.uvs[f].astype(np.float64))
+    uv = np.einsum("nk,nkj->nj", b, scene.uvs[f].astype(np.float64))
     to_light = -light_cam
     lit = np.clip(normal @ to_light, -1.0, 1.0)
     mat = material[body]
@@ -388,14 +442,14 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
         sel = np.nonzero(mat == m)[0]
         texture = scene.material_texture[m]
         if texture is not None:
-            texel = _sample(texture, uv[sel])
+            texel = _tint(_sample(texture, uv[sel]), scene.texture_mul[m], scene.texture_add[m])
             base[sel] *= texel[:, :3]
             a[sel] *= texel[:, 3]
         sphere = scene.material_sphere[m]
         if sphere is not None:
             n = normal[sel]
             suv = np.stack([n[:, 0] * 0.5 + 0.5, -n[:, 1] * 0.5 + 0.5], axis=1)
-            s = _sample(sphere, suv)[:, :3]
+            s = _tint(_sample(sphere, suv)[:, :3], scene.sphere_mul[m, :3], scene.sphere_add[m, :3])
             base[sel] = base[sel] * s if scene.sphere_mode[m] == SPHERE_MULTIPLY else base[sel] + s
         toon = scene.toon[m]
         if toon is not None:
@@ -406,7 +460,7 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
             else:
                 rows = np.clip((v * (len(toon) - 1)).astype(np.int64), 0, len(toon) - 1)
                 shade = toon[rows]
-            base[sel] *= shade
+            base[sel] *= _tint(shade, scene.toon_mul[m, :3], scene.toon_add[m, :3])
         if scene.shininess[m] > 0 and scene.specular[m].any():
             half = to_light + to_eye[sel]
             half /= np.maximum(np.linalg.norm(half, axis=1, keepdims=True), 1e-9)
