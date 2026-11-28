@@ -43,6 +43,10 @@ class RenderError(RuntimeError):
     pass
 
 
+class RenderCancelled(RenderError):
+    """cancel が真を返したので止めた。描けたコマは作業フォルダーに残る (次は続きから描く)。"""
+
+
 @dataclass
 class VideoJob:
     pmx: str
@@ -57,6 +61,7 @@ class VideoJob:
     height: int | None = None
     fps: float | None = None
     seconds: float | None = None
+    start: float = 0.0                # 曲と踊りの何秒目から描くか (見せ場だけを描く。seconds はその長さ)
     supersample: int | None = None
     physics: str | None = "standard"
     expressions: bool = True
@@ -104,7 +109,7 @@ def job_fingerprint(job: VideoJob) -> dict:
         "version": 1, "renderer": mmd_render.RENDERER_VERSION, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
         "faces": [_file_identity(f) for f in job.face_motions], "camera": _file_identity(job.camera_motion),
         "stage": _file_identity(job.stage), "audio": _file_identity(job.audio), "width": width, "height": height,
-        "fps": fps, "seconds": job.seconds, "supersample": job.resolved_supersample(), "physics": job.physics,
+        "fps": fps, "seconds": job.seconds, "start": job.start, "supersample": job.resolved_supersample(), "physics": job.physics,
         "expressions": job.expressions, "edges": job.edges, "background": list(job.background),
         "self_shadow": job.self_shadow, "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality,
         "background_image": _file_identity(job.background_image),
@@ -244,7 +249,7 @@ def encode(frames_dir: Path, fps: float, output: Path, job: VideoJob, seconds: f
     for encoder in _choose_encoder(job):
         cmd = [job.ffmpeg, "-y", "-v", "error", "-framerate", f"{fps:g}", "-i", str(frames_dir / FRAME_PATTERN)]
         if job.audio:
-            cmd += ["-i", str(job.audio), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "44100"]
+            cmd += [*(["-ss", f"{job.start:.6f}"] if job.start else []), "-i", str(job.audio), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "44100"]
         cmd += [*_encode_args(encoder, job.crf), "-pix_fmt", "yuv420p", "-r", f"{fps:g}", "-t", f"{seconds:.6f}",
                 "-movflags", "+faststart", str(temp)]
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -273,8 +278,16 @@ def encode(frames_dir: Path, fps: float, output: Path, job: VideoJob, seconds: f
     return info
 
 
-def render_video(job: VideoJob, log=print) -> dict:
-    """VideoJob どおりに MP4 を作り、計測と確かめの結果 (dict) を返す。"""
+def render_video(job: VideoJob, log=print, cancel=None) -> dict:
+    """VideoJob どおりに MP4 を作り、計測と確かめの結果 (dict) を返す。
+
+    job.start があれば、曲と踊りのその秒から job.seconds (無ければ終わりまで) だけを描く。cancel (引数なしで真偽を返す関数) が
+    真になったら RenderCancelled を投げる。描けたコマは作業フォルダーに残すので、同じ設定でもう一度呼ぶと続きから描く。
+    """
+    def check_cancel():
+        if cancel is not None and cancel():
+            raise RenderCancelled("描くのを中止しました")
+
     from image_mode import rig_anim
     from mvcodec import mmd, mmd_render
 
@@ -293,7 +306,10 @@ def render_video(job: VideoJob, log=print) -> dict:
     output.parent.mkdir(parents=True, exist_ok=True)
     work = Path(job.work_dir) if job.work_dir else output.with_name(output.stem + ".frames")
     work.mkdir(parents=True, exist_ok=True)
-    report = {"preset": job.preset, "width": width, "height": height, "fps": fps, "supersample": supersample}
+    report = {"preset": job.preset, "width": width, "height": height, "fps": fps, "supersample": supersample,
+              "start": job.start}
+    if job.start < 0:
+        raise RenderError(f"始まりの秒は 0 以上: {job.start}")
     timings = {}
 
     seconds = job.seconds
@@ -302,7 +318,12 @@ def render_video(job: VideoJob, log=print) -> dict:
         audio_seconds = atlas.probe_duration(job.audio, job.ffmpeg)
         if audio_seconds is None:
             raise RenderError(f"曲の長さを読めませんでした: {job.audio}")
-        seconds = min(seconds, audio_seconds) if seconds else audio_seconds
+        if job.start >= audio_seconds:
+            raise RenderError(f"始まり ({job.start:g} 秒) が曲の長さ ({audio_seconds:.2f} 秒) を超えています")
+        left = audio_seconds - job.start
+        if seconds and seconds > left:
+            log(f"区間が曲の終わりを超えるので、曲の終わりまで ({left:.2f} 秒) を描きます")
+        seconds = min(seconds, left) if seconds else left
     start = time.perf_counter()
     motion = job.motion
     temp_motion = None
@@ -310,12 +331,15 @@ def render_video(job: VideoJob, log=print) -> dict:
         from mvcodec import bvh
         temp_motion = work / "motion_from_bvh.vmd"
         motion = str(bvh.ensure_vmd(motion, job.pmx, work, log=log))
-    dance = rig_anim.PosedDance(job.pmx, motion, seconds=seconds, rate=fps, log=log, face_vmds=job.face_motions,
+    dance = rig_anim.PosedDance(job.pmx, motion, seconds=None if seconds is None else job.start + seconds, rate=fps, log=log, face_vmds=job.face_motions,
                                 expressions=job.expressions, physics=None if job.physics == "off" else job.physics,
                                 camera_vmd=job.camera_motion)
     timings["pose_s"] = round(time.perf_counter() - start, 2)
+    offset = int(round(job.start * fps))
     if seconds is None:
-        seconds = (len(dance.frames) - 1) / fps
+        seconds = (len(dance.frames) - 1) / fps - job.start
+        if seconds <= 0:
+            raise RenderError(f"始まり ({job.start:g} 秒) が踊りの長さを超えています")
     count = max(1, int(math.ceil(seconds * fps - 1e-9)))
     report.update(seconds=round(seconds, 4), frames=count)
 
@@ -345,15 +369,15 @@ def render_video(job: VideoJob, log=print) -> dict:
     report["frames_reused"] = reused
     model_scene = mmd_render.Scene(dance.model, Path(job.pmx).parent, log=log)
     report["warnings"] = list(model_scene.warnings)
-    cameras = _cameras(dance, count, fps, width / height, model_scene, log)
+    cameras = _cameras(dance, offset + count, fps, width / height, model_scene, log)[offset:]
     morph_names = list(dance.morph_tracks)
 
     def weights_at(i):
-        frame = float(dance.frames[min(i, len(dance.frames) - 1)])
+        frame = float(dance.frames[min(offset + i, len(dance.frames) - 1)])
         return {name: mmd.sample_morph(dance.morph_tracks[name], frame) for name in morph_names}
 
     def task(i):
-        return (i, str(frames[i]), dance.skins[min(i, len(dance.skins) - 1)], weights_at(i), cameras[i])
+        return (i, str(frames[i]), dance.skins[min(offset + i, len(dance.skins) - 1)], weights_at(i), cameras[i])
 
     settings = {"width": width, "height": height, "supersample": supersample,
                 "background": (*job.background[:3], 255), "edges": job.edges, "self_shadow": job.self_shadow,
@@ -373,6 +397,7 @@ def render_video(job: VideoJob, log=print) -> dict:
         log(f"コマを描きます: {len(todo)} 枚、{width}x{height} (縦横 {supersample} 倍で描いて縮める)、{jobs} プロセス")
         step = max(1, len(todo) // 20)
         done = 0
+        check_cancel()
         if jobs == 1:
             _worker_init(job.pmx, job.stage, settings, job.background_image)
             results = (_render_one(task(i)) for i in todo)
@@ -383,7 +408,10 @@ def render_video(job: VideoJob, log=print) -> dict:
                 os.environ.setdefault(name, "1")
             executor = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
                                            initargs=(job.pmx, job.stage, settings, job.background_image))
-            results = executor.map(_render_one, (task(i) for i in todo), chunksize=1)
+            # map ではなく submit: 中止のとき、まだ始まっていないコマを捨てられるように
+            futures = [executor.submit(_render_one, task(i)) for i in todo]
+            results = (future.result() for future in futures)
+        cancelled = False
         try:
             for _, took, peak in results:
                 frame_times.append(took)
@@ -391,9 +419,14 @@ def render_video(job: VideoJob, log=print) -> dict:
                 done += 1
                 if done % step == 0 or done == len(todo):
                     log(f"  {done}/{len(todo)} 枚")
+                if done < len(todo):
+                    check_cancel()
+        except RenderCancelled:
+            cancelled = True
+            raise
         finally:
             if executor is not None:
-                executor.shutdown(cancel_futures=True)
+                executor.shutdown(wait=not cancelled, cancel_futures=True)
         if psutil:
             cpu = psutil.cpu_percent(None)
     timings["render_s"] = round(time.perf_counter() - start, 2)

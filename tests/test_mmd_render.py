@@ -389,3 +389,65 @@ def test_subpacks_are_refused_for_figures_and_voxels(tmp_path):
     code = convert_image_mode.main([str(pmx), "--motion", str(vmd), "-o", str(tmp_path / "a.mcaddon"),
                                     "--subpack-tiers", "2,5", "--figure-voxels", "32"])
     assert code != 0 and not (tmp_path / "a.mcaddon").exists()
+
+
+# --- 区間 (見せ場だけを描く) と中止 (Windows 版の画面から描くとき) ---
+
+@needs_ffmpeg
+def test_start_renders_only_the_clip_and_cuts_the_song(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 2.0)
+    job = _job(tmp_path, audio=str(song), start=1.0, seconds=0.5)
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["frames"] == 5 and report["start"] == 1.0
+    assert abs(report["probe"]["audio_duration"] - 0.5) < 0.05
+
+
+@needs_ffmpeg
+def test_start_past_the_song_is_refused(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    with pytest.raises(mmd_video.RenderError):
+        mmd_video.render_video(_job(tmp_path, audio=str(song), start=1.5, seconds=1.0), log=lambda *_: None)
+
+
+@needs_ffmpeg
+def test_clip_longer_than_the_song_stops_at_the_song(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    report = mmd_video.render_video(_job(tmp_path, audio=str(song), start=0.5, seconds=3.0), log=lambda *_: None)
+    assert report["frames"] == 5
+
+
+@needs_ffmpeg
+def test_cancel_stops_and_keeps_the_frames_for_next_time(tmp_path):
+    calls = iter([False, False, True])
+    job = _job(tmp_path, seconds=1.0, keep_frames=True)
+    with pytest.raises(mmd_video.RenderCancelled):
+        mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
+    kept = list((tmp_path / "doll.frames").glob("frame_*.png"))
+    assert 1 <= len(kept) < 10 and not Path(job.output).exists()
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["frames_reused"] == len(kept)
+
+
+def test_start_is_part_of_the_resume_fingerprint(tmp_path):
+    a = mmd_video.job_fingerprint(_job(tmp_path, start=0.0))
+    b = mmd_video.job_fingerprint(_job(tmp_path, start=2.0))
+    assert a != b
+
+
+@needs_ffmpeg
+def test_cancel_also_stops_parallel_workers(tmp_path):
+    calls = iter([False, False])
+    job = _job(tmp_path, seconds=1.0, jobs=2)
+    with pytest.raises(mmd_video.RenderCancelled):
+        mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
+    assert not Path(job.output).exists()
+
+
+def test_render_mmd_cli_takes_a_start():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import render_mmd
+    args = render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4", "--start", "12.5", "--seconds", "15"])
+    assert args.start == 12.5 and args.seconds == 15
