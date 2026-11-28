@@ -30,6 +30,8 @@ from pack_metadata import version_text
 
 APP_DIR = Path(__file__).resolve().parent
 IMAGE_MAIN_SCRIPT = APP_DIR / "image_mode" / "image_main.js"
+# 撮影用のカメラ (/<ns>:film) のショットの計算。image_main.js が import する (ブロックモードと同じファイル)
+FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
 
 DEFAULT_NAMESPACE = "bvpimg"
 # 立体 (.vox) の既定の fps (ブロックモードの立体と同じ 10)
@@ -421,6 +423,7 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     # 文字として読んで LF にそろえる (ブロックモードの main.js と同じ)。バイトのまま入れると、Windows の
     # core.autocrlf で取り出した場所では CRLF になり、同じ版でもアドオンの中身が違っていた (2026-11-19 の監査 AUD2-10)
     put("BP/scripts/image_main.js", IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8"))
+    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)

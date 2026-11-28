@@ -14,6 +14,8 @@
 import { world, system, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IMAGE_VIDEOS, NAMESPACE } from "./image_videos.js";
+// 撮影用のカメラのショットの計算 (Minecraft の API を使わない。ブロックモードのパックと同じファイル)
+import { filmDuration, filmPose } from "./film_shots.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -323,6 +325,8 @@ function updateCameras() {
 function toggleCamera(player) {
   if (!player) return;
   const video = currentVideo();
+  // 撮影用のカメラ (film) と取り合わない: MMD のカメラを始めるなら、その人の撮影を止める
+  if (!cameraViewers.has(player.id) && filmViewers.has(player.id) && cameraOf(video) && screenEntity()) endFilm(player.id, null);
   if (cameraViewers.has(player.id)) {
     cameraViewers.delete(player.id);
     clearCamera(player);
@@ -340,6 +344,90 @@ function toggleCamera(player) {
   cameraViewers.add(player.id);
   player.sendMessage(tr(state.mode === STOPPED ? "camera_waiting" : "camera_on", NAMESPACE));
   updateCameras();
+}
+
+// --- 撮影用のカメラ (/<ns>:film [速さ] [秒]) ---
+// 打った人の視点だけを、画面 (水槽ならケースの外の箱) のまわりで決まったカメラワーク (film_shots.js) で動かす。
+// もう一度打つ・stop・世界を出た・生き返った・時間が過ぎたときに元に戻す。MMD のカメラ (mmdcamera) とは同時に使わない。
+// 時間は tick で数える (TPS が下がると、その分ゆっくり動く。飛ばない)。ワールドを開き直したら元の視点 (保存しない)。
+const filmViewers = new Map(); // プレイヤーの ID -> { box, ticks, total }
+
+/** 今の画面の箱: 中心・大きさ・見る人の側の向き。エンティティの位置は下端の中心、向き (state.rotation) の -z が正面。 */
+function filmBoxOfScreen() {
+  const video = currentVideo();
+  if (!video || !state.location) return null;
+  const yaw = (state.rotation * Math.PI) / 180;
+  const front = { x: -Math.sin(yaw), y: 0, z: Math.cos(yaw) };
+  // glass.box は [幅, 奥行き, 高さ] (ブロック)
+  const box = video.glass?.box;
+  const [width, height, depth] = box ? [box[0], box[2], box[1]] : [video.screen_blocks[0], video.screen_blocks[1], 0];
+  const at = state.location;
+  return { center: { x: at.x, y: at.y + height / 2, z: at.z }, size: { x: width, y: height, z: depth }, front };
+}
+
+function endFilm(id, messageKey) {
+  filmViewers.delete(id);
+  const player = playerById(id);
+  if (!player) return;
+  clearCamera(player);
+  if (messageKey) player.sendMessage(tr(messageKey, NAMESPACE));
+}
+
+/** stop・生き返ったとき (id が無ければ全員)。 */
+function endFilms(id) {
+  for (const viewer of [...filmViewers.keys()]) if (id === undefined || viewer === id) endFilm(viewer, "film_off");
+}
+
+/** 撮っている人ごとに、今の tick のカメラの位置を置く。 */
+function updateFilm() {
+  if (filmViewers.size === 0) return;
+  if (!screenEntity()) {
+    endFilms();
+    return;
+  }
+  for (const [id, shot] of [...filmViewers]) {
+    const player = playerById(id);
+    if (!player) {
+      filmViewers.delete(id); // 世界を出た (戻す視点は無い)
+      continue;
+    }
+    if (player.dimension?.id !== state.dimension) {
+      endFilm(id, "film_off"); // 別のディメンションへ行った
+      continue;
+    }
+    const pose = filmPose(shot.box, shot.ticks / TICKS_PER_SECOND, shot.total);
+    shot.ticks++;
+    if (!pose) {
+      endFilm(id, "film_done");
+      continue;
+    }
+    try {
+      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+    } catch (e) {
+      console.warn(`[${NAMESPACE}] could not move the camera: ${e}`);
+      filmViewers.delete(id);
+    }
+  }
+}
+
+/** /<ns>:film [速さ] [秒]: 撮り始める / 撮っていれば止める (打った人だけ)。 */
+function toggleFilm(player, args) {
+  if (!player) return;
+  if (filmViewers.has(player.id)) {
+    endFilm(player.id, "film_off");
+    return;
+  }
+  const box = screenEntity() ? filmBoxOfScreen() : null;
+  if (!box) {
+    player.sendMessage(tr("film_none", NAMESPACE));
+    return;
+  }
+  // MMD のカメラの視点で見ていたら、そちらを止める (戻す視点は撮影が終わったときに戻す)
+  cameraViewers.delete(player.id);
+  const total = filmDuration(String(args ?? "").trim().split(/\s+/).filter(Boolean));
+  filmViewers.set(player.id, { box, ticks: 0, total });
+  player.sendMessage(tr("film_on", Math.round(total), NAMESPACE));
+  updateFilm();
 }
 
 // --- 音声 ---
@@ -648,7 +736,7 @@ function runAction(action, args, player) {
     case "start": start(); break;
     case "pause": pause(); break;
     case "resume": resume(); break;
-    case "stop": stop(); break;
+    case "stop": stop(); endFilms(); break;
     case "seek": seek(args); break;
     case "method": setMethod(args); break;
     case "list": list(); break;
@@ -657,6 +745,7 @@ function runAction(action, args, player) {
     case "stats": showStats(); break;
     case "remote": showRemote(player); break;
     case "mmdcamera": toggleCamera(player); break;
+    case "film": toggleFilm(player, args); break;
     default: break;
   }
 }
@@ -811,6 +900,7 @@ system.runInterval(() => {
   const video = currentVideo();
   if (dirty && state.mode !== PLAYING) syncScreen();
   updateCameras();
+  updateFilm();
   if (!video || state.mode !== PLAYING) return;
   state.playMs += elapsed;
   uncountedMs += passed - elapsed;
@@ -868,6 +958,8 @@ world.afterEvents.entityLoad.subscribe((event) => {
 
 // 途中で入ってきた人には、間に合えば今の音を鳴らす
 world.afterEvents.playerSpawn?.subscribe((event) => {
+  // 死んで生き返った: 撮影を止めて元の視点に戻す
+  if (loaded && !event.initialSpawn) endFilms(event.player.id);
   if (!loaded || !event.initialSpawn) return;
   playForLateJoiner(event.player);
   // 入ってきた人のクライアントは、プロパティを見た時刻を起点に進めるので、書いてから見るまでの分だけ遅れる。
@@ -902,6 +994,7 @@ const COMMANDS = [
   // Minecraft に /camera があるので、camera という名前だと短い呼び名が作れず、ワールドを開くたびに警告が出た
   // (実機 2026-11-23。/list も同じ警告が出るが、v6.33.0 から公開しているので名前は変えない)
   ["mmdcamera", "Watch from the MMD camera (run again to stop)", null],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
 ];
 
 // String の引数は 1 語だけなので、setup face align のように並べられるよう、文字の引数は TEXT_WORDS 個まで受ける

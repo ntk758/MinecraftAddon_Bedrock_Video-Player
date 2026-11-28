@@ -66,7 +66,9 @@ const player = {
 export const world = {
   getAbsoluteTime: () => globalThis.__time,
   getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => dynamic.set(k, v),
-  getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension, getAllPlayers: () => [player],
+  getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension,
+  // globalThis.__gone: プレイヤーがワールドを出た (撮影用のカメラの後片付けの確かめ)
+  getAllPlayers: () => (globalThis.__gone ? [] : [player]),
   sendMessage: (m) => log.messages.push(m.rawtext[0].translate + " " + JSON.stringify(m.rawtext[0].with ?? {})),
   afterEvents: { worldLoad: { subscribe: (h) => { worldLoad = h; } }, entityLoad: { subscribe: (h) => { entityLoad = h; } },
                  playerSpawn: { subscribe: (h) => { playerSpawn = h; } },
@@ -85,6 +87,8 @@ export const CustomCommandParamType = { String: "String", Float: "Float", Intege
 export const CustomCommandStatus = { Success: 0 };
 export function loadWorld() { worldLoad?.(); }
 export function join() { playerSpawn?.({ player, initialSpawn: true }); }
+// 死んで生き返った (initialSpawn: false)
+export function respawn() { playerSpawn?.({ player, initialSpawn: false }); }
 export const playerEntity = player;
 // ワールドを開き直したときのように、スクリプトの登録を消す (dynamic property・時計・エンティティは残す)
 export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad = null; }
@@ -158,6 +162,9 @@ for (const step of steps) {
   if (step.unload) mock.unloadAll();
   if (step.load) mock.loadAll();
   if (step.join) mock.join();
+  if (step.respawn) mock.respawn();
+  if ("gone" in step) globalThis.__gone = step.gone;
+  if (step.dim) mock.playerEntity.dimension = { ...mock.playerEntity.dimension, id: step.dim };
   if (step.answers) globalThis.__answers = [...step.answers];
   if (step.use) { globalThis.__itemUse?.({ itemStack: { typeId: step.use }, source: mock.playerEntity }); await new Promise((r) => setTimeout(r, 0)); }
   if (step.forms) out.push({ label: "forms", forms: globalThis.__forms ?? [] });
@@ -186,6 +193,8 @@ def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.j
     work = tmp_path / "work"
     (work / "node_modules" / "@minecraft" / "server").mkdir(parents=True)
     shutil.copy(main, work / "image_main.js")
+    # image_main.js が import する撮影用のカメラの計算 (パックでも BP_image/scripts に並べて入れる)
+    shutil.copy(ROOT / "film_shots.js", work / "film_shots.js")
     (work / "image_videos.js").write_text(
         f'export const NAMESPACE = "bvpimg";\nexport const IMAGE_VIDEOS = {json.dumps(videos)};\n', encoding="utf-8")
     (work / "node_modules" / "@minecraft" / "server" / "index.js").write_text(MOCK, encoding="utf-8")
