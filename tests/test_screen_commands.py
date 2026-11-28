@@ -132,3 +132,56 @@ def test_the_screen_command_is_registered(scene, tmp_path):
     assert [p["type"] for p in screen["optionalParameters"]] == ["String", "Enum", "String"]
     assert out["customEnums"]["badapple:screen_action"] == [
         "play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info"]
+
+
+# --- スコアボードと、終わったときのコマンド (動画は 7.5 秒 = 150 tick) ---
+
+def score(out, objective, name="screen1"):
+    return out["scores"].get(objective, {}).get(name)
+
+
+def test_the_state_is_written_to_the_scoreboard(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [{"run": 2}, {"mark": "x"}]
+    playing = drive(tmp_path / "a", {"a": path}, steps)
+    assert playing["errors"] == []
+    assert score(playing, "badapple_screen") == 1
+    paused = drive(tmp_path / "b", {"a": path}, READY + [cmd("1", "pause"), {"run": 2}])
+    assert score(paused, "badapple_screen") == 2
+    stopped = drive(tmp_path / "c", {"a": path}, READY + [cmd("1", "stop"), {"run": 2}])
+    assert score(stopped, "badapple_screen") == 3
+
+
+def test_every_end_is_counted_and_runs_the_on_end_command(scene, tmp_path):
+    path, _ = scene
+    setblock = "setblock 5 64 95 minecraft:redstone_block"
+    once = drive(tmp_path / "a", {"a": path}, READY + [cmd("1", "onend", setblock),
+                                                      {"runUntil": "bvp.screen.finished", "max": 600}, {"run": 3}])
+    assert once["errors"] == []
+    assert score(once, "badapple_ends") == 1
+    assert once["commands"].count(setblock) == 1
+    looped = drive(tmp_path / "b", {"a": path}, READY + [cmd("1", "onend", setblock), cmd("1", "loop", "on"), {"run": 400}])
+    assert looped["errors"] == []
+    assert score(looped, "badapple_ends") == 2
+    assert looped["commands"].count(setblock) == 2
+    assert score(looped, "badapple_screen") == 1
+
+
+def test_a_failing_on_end_command_keeps_playing_and_is_told_once(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [{"failCommands": ["nonsense"]}, cmd("1", "onend", "nonsense here"), cmd("1", "loop", "on"), {"run": 400}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert score(out, "badapple_ends") == 2
+    assert len(messages_with(out, "bvp.screen.onend_failed")) == 1
+    assert any("nonsense" in w for w in out["warnings"])
+
+
+def test_removing_the_screen_clears_its_scores(scene, tmp_path):
+    path, _ = scene
+    finished = READY + [{"runUntil": "bvp.screen.finished", "max": 600}, {"run": 5}]
+    kept = drive(tmp_path / "kept", {"a": path}, finished)
+    assert score(kept, "badapple_screen") == 2 and score(kept, "badapple_ends") == 1
+    out = drive(tmp_path / "addon", {"a": path}, finished + [{"breakScreen": BLOCK}, {"run": 5}])
+    assert out["errors"] == []
+    assert score(out, "badapple_screen") is None and score(out, "badapple_ends") is None

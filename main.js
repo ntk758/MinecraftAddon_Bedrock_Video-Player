@@ -4033,6 +4033,81 @@ const screenManager = new ScreenManager({
   onDropped: (dimensionId, boxes) => addScreenOrphans(dimensionId, boxes),
 });
 
+// ---- 地図に知らせる: スコアボード (状態と終わった回数) と、終わったときのコマンド (onEnd) ----
+// 参加者は偽のプレイヤー名 screen<番号>。<接頭辞>_screen は 0 何も無い・1 再生中・2 一時停止・3 停止、<接頭辞>_ends は最後まで
+// 再生した回数 (ループなら 1 周ごとに +1)。スコアボードは restricted-execution mode では書けないので system.run で書く。
+const SCREEN_STATE_OBJECTIVE = `${EVENT_NAMESPACE}_screen`;
+const SCREEN_ENDS_OBJECTIVE = `${EVENT_NAMESPACE}_ends`;
+const SCREEN_STATE_SCORES = { idle: 0, playing: 1, paused: 2, stopped: 3 };
+// 書いた状態の値 (同じ値を何度も書かない。保存のたびに知らせが来るため)
+const writtenScreenScores = new Map();
+// 終わったときのコマンドの失敗を、持ち主にもう知らせたスクリーン (登録し直すと、また知らせる)
+const onEndFailuresTold = new Set();
+
+function screenParticipant(screenId) {
+  return `screen${screenNumber(screenId)}`;
+}
+
+function scoreObjective(id) {
+  return world.scoreboard.getObjective(id) ?? world.scoreboard.addObjective(id, id);
+}
+
+/** スコアボードを書く (次の tick で。失敗しても再生は止めない)。 */
+function writeScores(work) {
+  system.run(() => {
+    try {
+      work();
+    } catch (e) {
+      console.warn(`[${EVENT_NAMESPACE}] could not write the screen scores: ${e}`);
+    }
+  });
+}
+
+/** 終わったときのコマンドを、そのスクリーンのディメンションで実行する。失敗はログに出し、持ち主に 1 回だけ知らせる。 */
+function runOnEnd(session, command) {
+  const n = screenNumber(session.screenId);
+  try {
+    world.getDimension(session.dimensionId).runCommand(command);
+  } catch (e) {
+    const reason = String(e?.message ?? e).slice(0, 120);
+    console.warn(`[${EVENT_NAMESPACE}] the on-end command of screen ${n} failed (${command}): ${reason}`);
+    if (onEndFailuresTold.has(session.screenId)) return;
+    onEndFailuresTold.add(session.screenId);
+    const owner = session.ownerId ? world.getAllPlayers().find((p) => p.id === session.ownerId) : null;
+    if (owner) notifyPlayer(owner, "screen.onend_failed", n, reason);
+  }
+}
+
+screenManager.onChange = (event) => {
+  if (event.type === "removed") {
+    const name = screenParticipant(event.screenId);
+    writtenScreenScores.delete(name);
+    onEndFailuresTold.delete(event.screenId);
+    writeScores(() => {
+      for (const id of [SCREEN_STATE_OBJECTIVE, SCREEN_ENDS_OBJECTIVE]) world.scoreboard.getObjective(id)?.removeParticipant(name);
+    });
+    return;
+  }
+  const session = event.session;
+  const name = screenParticipant(session.screenId);
+  if (event.type === "state") {
+    const value = SCREEN_STATE_SCORES[session.playbackState] ?? 0;
+    if (writtenScreenScores.get(name) === value) return;
+    writtenScreenScores.set(name, value);
+    writeScores(() => scoreObjective(SCREEN_STATE_OBJECTIVE).setScore(name, value));
+    return;
+  }
+  if (event.type === "ended") {
+    writeScores(() => {
+      const objective = scoreObjective(SCREEN_ENDS_OBJECTIVE);
+      objective.setScore(name, (objective.getScore(name) ?? 0) + 1);
+    });
+    // 次の tick で (コマンドがこのスクリーンをまた操作しても、入れ子にならない)
+    const command = session.onEnd;
+    if (command) system.run(() => runOnEnd(session, command));
+  }
+};
+
 /** ブロックの向き (minecraft:cardinal_direction。置いた人が見ていた方向) を 0 北・1 東・2 南・3 西 にする。 */
 function screenFacingOf(permutation) {
   try {
@@ -4322,6 +4397,7 @@ function screenCommandOn(ui, screenId, action, value) {
       if (!value) return null;
       const clear = value.toLowerCase() === "clear";
       const result = screenManager.setOnEnd(screenId, clear ? null : value);
+      if (result.ok) onEndFailuresTold.delete(screenId);
       return result.ok ? { ...result, notice: clear ? "screen.onend_cleared" : "screen.onend_set", noticeArgs: [n] } : result;
     }
     case "info": {

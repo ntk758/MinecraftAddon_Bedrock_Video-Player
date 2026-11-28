@@ -40,7 +40,7 @@ import {
   secondPlayer, setBlockSilently, world,
 } from "@minecraft/server";
 
-import { droppedItems, particles, runCustomCommandFrom } from "@minecraft/server";
+import { droppedItems, particles, runCustomCommandFrom, scores } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
 // console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
@@ -163,6 +163,7 @@ for (const step of steps) {
     else if ("unloadedZ" in step) options.unloadedZ = step.unloadedZ ?? undefined;
     else if ("tickingOnly" in step) options.tickingOnly = step.tickingOnly;
     else if ("inventoryFull" in step) options.inventoryFull = step.inventoryFull;
+    else if ("failCommands" in step) options.failCommands = step.failCommands;
     else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;
     // 1 人目が別のディメンションへ行った (id だけ変える)
     else if (step.dimensionId) player.dimension = { ...player.dimension, id: step.dimensionId };
@@ -180,6 +181,7 @@ const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
   dps, intervalCounts, tickMarks, warnings,
+  scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),
   commandResults,
   sounds,
   forms,

@@ -161,6 +161,7 @@ export const dimension = {
   },
   runCommand(command) {
     commands.push(command);
+    if ((options.failCommands ?? []).some((word) => command.startsWith(word))) throw new Error(`Syntax error: ${command}`);
     // tickingarea add は 100 チャンクを超えると失敗する (実際の Minecraft と同じ制限)
     const m = /^tickingarea add (-?\d+) -?\d+ (-?\d+) (-?\d+) -?\d+ (-?\d+)/.exec(command);
     if (m) {
@@ -309,7 +310,34 @@ function blockAt(location) {
   };
 }
 
+// スコアボード: 目的の ID -> Map(参加者の名前 -> 値)。drive の結果の scores に出す
+export const scores = new Map();
+function objectiveOf(id) {
+  return {
+    id,
+    setScore(participant, value) {
+      if (restricted) throw new Error("setScore can't be called in restricted-execution mode");
+      scores.get(id).set(String(participant), value);
+    },
+    getScore(participant) { return scores.get(id).get(String(participant)); },
+    removeParticipant(participant) {
+      if (restricted) throw new Error("removeParticipant can't be called in restricted-execution mode");
+      return scores.get(id).delete(String(participant));
+    },
+  };
+}
+const scoreboard = {
+  getObjective(id) { return scores.has(id) ? objectiveOf(id) : undefined; },
+  addObjective(id) {
+    if (restricted) throw new Error("addObjective can't be called in restricted-execution mode");
+    if (scores.has(id)) throw new Error(`objective ${id} exists`);
+    scores.set(id, new Map());
+    return objectiveOf(id);
+  },
+};
+
 export const world = {
+  scoreboard,
   get structureManager() {
     return structureManager;
   },
