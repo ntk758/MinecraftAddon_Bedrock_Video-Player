@@ -699,6 +699,7 @@
   "addon.screen.error.no_videos": "§cこのアドオンには動画がありません",
   "addon.screen.error.too_many_screens": "§cビデオスクリーンは %1 個までです。使っていないものを壊してください",
   "addon.screen.error.too_many_playing": "§c同時に再生できるスクリーンは %1 個までです。ほかのスクリーンを一時停止してください",
+  "addon.screen.error.on_end_too_long": "§c終わったときのコマンドは %1 文字までです",
   "addon.screen.error.blocked": "§c画面を置く場所にブロックがあります (%1, %2, %3 など %4 個)。場所を空けてから、もう一度動画を選んでください",
   "addon.screen.error.not_loaded": "§c画面を置く場所の一部が読み込まれていません (%1, %2, %3)。近づいてからもう一度",
   "addon.screen.error.too_tall": "§c画面の高さは %1 ブロックで、ここでは世界の高さに入りません。スクリーンのブロックを低い所に置くか、小さい大きさを選んでください",

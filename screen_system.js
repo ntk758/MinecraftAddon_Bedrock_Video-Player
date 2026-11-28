@@ -97,6 +97,8 @@ function boxFromArray(value) {
 // 保存から読み戻せる動画 ID の長さ。変換器は 64 文字までしか作らない (mvcodec/limits.py) が、前の版で作った長い ID の
 // アドオンも読み戻せるように、余裕を持たせる (128 文字では開き直したときにスクリーンが消えていた。#199)
 export const MAX_MEDIA_LENGTH = 256;
+// 終わったときのコマンド (/<接頭辞>:screen <番号> onend) の長さの上限
+export const MAX_ON_END_LENGTH = 256;
 
 export class ScreenSession {
   constructor(fields) {
@@ -119,6 +121,8 @@ export class ScreenSession {
     // v6.41.0 で置いたスクリーンには無い (null)
     this.ownerId = fields.ownerId ?? null;
     this.ownerName = fields.ownerName ?? null;
+    // 最後まで再生したとき (ループなら 1 周ごと) に実行するコマンド (地図の仕掛け用)。無ければ null
+    this.onEnd = fields.onEnd ?? null;
     // 今の画面の範囲 (無ければ null) と、前の画面のうち片付け終わっていない範囲
     this.box = fields.box ?? null;
     this.pendingClear = fields.pendingClear ?? [];
@@ -156,6 +160,7 @@ export class ScreenSession {
       box: this.box ? boxToArray(this.box) : null,
       pending: this.pendingClear.map(boxToArray),
       owner: this.ownerId ? [this.ownerId, this.ownerName ?? ""] : null,
+      onend: this.onEnd,
     };
   }
 
@@ -190,6 +195,9 @@ export class ScreenSession {
     const owner = value.owner ?? null;
     if (owner !== null && !(Array.isArray(owner) && owner.length === 2 && owner.every((s) => typeof s === "string" && s.length <= 64)
                             && owner[0].length > 0)) return null;
+    // 終わったときのコマンドは v6.42 までの保存には無い (undefined)
+    const onEnd = value.onend ?? null;
+    if (onEnd !== null && !(typeof onEnd === "string" && onEnd.length > 0 && onEnd.length <= MAX_ON_END_LENGTH)) return null;
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
@@ -198,7 +206,7 @@ export class ScreenSession {
       position: { x: value.pos[0], y: value.pos[1], z: value.pos[2] }, facing: value.facing, playbackState: state,
       playbackPosition: value.at, volume: value.volume, loop: value.loop, scale: value.scale, screenWidth: value.w,
       screenHeight: value.h, creationTime: value.created, box, pendingClear,
-      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null,
+      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd,
     });
   }
 }
@@ -390,6 +398,19 @@ export class ScreenManager {
     this.nextId = 1;
     this.restored = false;
     this.housekeepingTicks = 0;
+    // 状態の変化・終わり・削除を外 (main.js のスコアボードと、終わったときのコマンド) へ知らせる。
+    // event: { type: "state", session } (保存するたび) / { type: "ended", session } / { type: "removed", screenId }
+    this.onChange = null;
+  }
+
+  /** onChange へ知らせる (知らせた先の失敗で、スクリーンの操作は止めない)。 */
+  emit(event) {
+    if (!this.onChange) return;
+    try {
+      this.onChange(event);
+    } catch (e) {
+      this.log(`screen onChange failed: ${e}`);
+    }
   }
 
   // --- 保存と復元 ---
@@ -473,6 +494,7 @@ export class ScreenManager {
   save(session) {
     if (this.registry.get(session.screenId) !== session) return;
     this.storage.write(this.sessionKey(session.screenId), JSON.stringify(session.toJSON()));
+    this.emit({ type: "state", session });
   }
 
   // --- 登録と削除 ---
@@ -574,6 +596,7 @@ export class ScreenManager {
     this.renderers.delete(screenId);
     this.registry.unregister(screenId);
     this.storage.write(this.sessionKey(screenId), undefined);
+    this.emit({ type: "removed", screenId });
     this.saveIndex();
     session.busy = null;
     session.playbackState = PLAYBACK_STATES.IDLE;
@@ -737,10 +760,23 @@ export class ScreenManager {
     return { ok: true, session };
   }
 
+  /** 終わったときのコマンドを登録する (null なら消す)。 */
+  setOnEnd(screenId, command) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    const text = command === null || command === undefined ? null : String(command).trim() || null;
+    if (text !== null && text.length > MAX_ON_END_LENGTH) return fail("on_end_too_long", [MAX_ON_END_LENGTH]);
+    session.onEnd = text;
+    this.save(session);
+    return { ok: true, session };
+  }
+
   /** レンダラーが「最後まで再生した」と知らせたとき。ループなら先頭から、そうでなければ止めた状態にする。 */
   handleFinished(screenId) {
     const session = this.registry.get(screenId);
     if (!session) return;
+    this.emit({ type: "ended", session });
     const renderer = this.renderers.get(screenId);
     if (session.loop && renderer) {
       renderer.play({ fromStart: true, position: 0 });

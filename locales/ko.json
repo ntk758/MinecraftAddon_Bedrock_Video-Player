@@ -699,6 +699,7 @@
   "addon.screen.error.no_videos": "§c이 애드온에는 동영상이 없습니다",
   "addon.screen.error.too_many_screens": "§c비디오 스크린은 %1개까지입니다. 쓰지 않는 것을 부수세요",
   "addon.screen.error.too_many_playing": "§c동시에 재생할 수 있는 스크린은 %1개까지입니다. 다른 스크린을 먼저 일시 정지하세요",
+  "addon.screen.error.on_end_too_long": "§c끝날 때의 명령어는 %1자까지입니다",
   "addon.screen.error.blocked": "§c화면을 놓을 곳에 블록이 있습니다 (%1, %2, %3 등 %4개). 공간을 비운 뒤 동영상을 다시 선택하세요",
   "addon.screen.error.not_loaded": "§c화면을 놓을 곳의 일부를 불러오지 않았습니다 (%1, %2, %3). 가까이 가서 다시 시도하세요",
   "addon.screen.error.too_tall": "§c화면 높이가 %1블록이라 이곳의 세계 높이에 들어가지 않습니다. 스크린 블록을 낮은 곳에 놓거나 더 작은 크기를 고르세요",

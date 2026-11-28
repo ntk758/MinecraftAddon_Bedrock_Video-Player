@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_LIMITS, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
+  DEFAULT_LIMITS, MAX_ON_END_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
   boxesIntersect, locationKey, makeBox,
 } from "../../screen_system.js";
 
@@ -628,4 +628,64 @@ test("a record that cannot be restored hands its areas to onDropped", () => {
   assert.equal(dropped.length, 1);
   assert.equal(dropped[0][0], OVERWORLD);
   assert.deepEqual(dropped[0][1].map((b) => [b.x0, b.x1]), [[0, 3], [10, 12]]);
+});
+
+test("the on-end command is saved, restored and limited, and older records load without one", () => {
+  const session = new ScreenSession({ screenId: "s1", dimensionId: OVERWORLD, position: at(0), mediaId: "v" });
+  assert.equal(session.onEnd, null);
+  session.onEnd = "say done";
+  const json = JSON.parse(JSON.stringify(session.toJSON()));
+  assert.equal(json.onend, "say done");
+  assert.equal(ScreenSession.fromJSON(json).onEnd, "say done");
+  const older = { ...json };
+  delete older.onend;
+  assert.equal(ScreenSession.fromJSON(older).onEnd, null);
+  assert.equal(MAX_ON_END_LENGTH, 256);
+  assert.equal(ScreenSession.fromJSON({ ...json, onend: "x".repeat(257) }), null);
+  assert.equal(ScreenSession.fromJSON({ ...json, onend: 5 }), null);
+});
+
+test("setOnEnd stores, clears and refuses long commands", async () => {
+  const { m, storage } = manager();
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  assert.equal(m.setOnEnd(id, "say done").ok, true);
+  assert.equal(JSON.parse(storage.data[m.sessionKey(id)]).onend, "say done");
+  assert.deepEqual(m.setOnEnd(id, "x".repeat(257)), { ok: false, reason: "on_end_too_long", detail: [256] });
+  assert.equal(m.get(id).onEnd, "say done");
+  assert.equal(m.setOnEnd(id, null).ok, true);
+  assert.equal(m.get(id).onEnd, null);
+  assert.equal(m.setOnEnd("s99", "say x").reason, "no_screen");
+});
+
+test("the manager tells onChange about state changes, every end (also when looping) and removals", async () => {
+  const { m } = manager();
+  const events = [];
+  m.onChange = (event) => events.push([event.type, event.session?.playbackState ?? event.screenId]);
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  await m.setMedia(id, "v");
+  m.play(id);
+  m.pause(id);
+  m.stop(id);
+  assert.deepEqual(events.filter(([type]) => type === "state").map(([, s]) => s).slice(-3), ["playing", "paused", "stopped"]);
+  m.play(id);
+  m.setLoop(id, true);
+  events.length = 0;
+  m.renderers.get(id).onFinished();
+  m.renderers.get(id).onFinished();
+  assert.equal(events.filter(([type]) => type === "ended").length, 2);
+  m.setLoop(id, false);
+  m.renderers.get(id).onFinished();
+  assert.equal(events.filter(([type]) => type === "ended").length, 3);
+  await m.remove(id);
+  assert.deepEqual(events.at(-1), ["removed", id]);
+});
+
+test("a throwing onChange does not break the manager", async () => {
+  const { m } = manager();
+  m.onChange = () => { throw new Error("listener"); };
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  await m.setMedia(id, "v");
+  assert.equal(m.play(id).ok, true);
+  m.renderers.get(id).onFinished();
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PAUSED);
 });

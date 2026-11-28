@@ -699,6 +699,7 @@
   "addon.screen.error.no_videos": "§cDieses Add-on enthält keine Videos",
   "addon.screen.error.too_many_screens": "§cEine Welt kann bis zu %1 Videobildschirme haben. Baue einen ungenutzten ab",
   "addon.screen.error.too_many_playing": "§cEs können höchstens %1 Bildschirme gleichzeitig abspielen. Pausiere zuerst einen anderen",
+  "addon.screen.error.on_end_too_long": "§cDer Befehl am Ende darf höchstens %1 Zeichen lang sein",
   "addon.screen.error.blocked": "§cAn der Stelle des Bildschirms ist ein Block (%1, %2, %3; insgesamt %4). Mache den Platz frei und wähle das Video erneut",
   "addon.screen.error.not_loaded": "§cEin Teil des Bildschirmbereichs ist nicht geladen (%1, %2, %3). Komm näher und versuche es erneut",
   "addon.screen.error.too_tall": "§cDer Bildschirm ist %1 Blöcke hoch und passt hier nicht in die Welthöhe. Setze den Bildschirmblock tiefer oder wähle eine kleinere Größe",

@@ -699,6 +699,7 @@
   "addon.screen.error.no_videos": "§c這個附加元件裡沒有影片",
   "addon.screen.error.too_many_screens": "§c影片螢幕最多 %1 個。請拆掉不用的螢幕",
   "addon.screen.error.too_many_playing": "§c最多同時播放 %1 個螢幕。請先暫停其他螢幕",
+  "addon.screen.error.on_end_too_long": "§c結束時的指令最多 %1 個字元",
   "addon.screen.error.blocked": "§c放置畫面的地方有方塊（%1, %2, %3 等共 %4 個）。請空出空間後重新選擇影片",
   "addon.screen.error.not_loaded": "§c放置畫面的區域有一部分尚未載入（%1, %2, %3）。請靠近後再試",
   "addon.screen.error.too_tall": "§c畫面高 %1 格，這裡放不進世界高度。請把螢幕方塊放低一些，或選擇更小的大小",
