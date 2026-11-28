@@ -146,7 +146,7 @@ def test_the_manual_names_only_functions_and_commands_that_exist(small):
         assert command in commands, command
 
 
-def test_the_manual_result_tables_are_all_unconfirmed():
+def test_the_manual_result_tables_have_no_unsourced_results():
     text = DOC.read_text(encoding="utf-8")
     results = text.split("## 8. 結果の表", 1)[1].split("## 9.", 1)[0]
     rows = [line for line in results.splitlines() if line.startswith("| ") and not line.startswith("| ---")]
@@ -154,5 +154,6 @@ def test_the_manual_result_tables_are_all_unconfirmed():
     for row in rows:
         # 結果の欄に数字だけを書いてしまわない (人が実機で測るまで、未確認)。予想の列の数 (+192 など) だけは書いてある
         cells = [c.strip() for c in row.strip("|").split("|")]
+        # 実機の結果を書いた行は、その録画のファイルを名指す (2026-11-23 の C1・C2)
         assert "未確認" in row or all(not c for c in cells[1:]) or cells[0].startswith(("番号", "行")) \
-            or "—" in cells, row
+            or "—" in cells or ".mp4" in row, row
