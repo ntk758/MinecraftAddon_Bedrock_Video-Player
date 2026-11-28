@@ -97,10 +97,12 @@ def glass_settings(settings: dict) -> dict:
 class MmdDialog(tk.Toplevel):
     """「MMD のダンスを追加」の画面。閉じた後の result が選んだ設定 (やめたら None)。"""
 
-    def __init__(self, parent, tr, initial: dict | None = None):
+    def __init__(self, parent, tr, initial: dict | None = None, tier: int = 2, priority: str = "smooth"):
         super().__init__(parent)
         self.tr = tr
         self.result = None
+        # 見込みに使う、親の画面の Tier と優先 (MMD の画面には別の Tier を置かない)
+        self.tier, self.priority = int(tier), priority
         settings = {**default_settings(), **(initial or {})}
         self.title(tr("mmd.title"))
         self.transient(parent)
@@ -112,7 +114,18 @@ class MmdDialog(tk.Toplevel):
         self.camera = tk.StringVar(value=settings["camera_motion"] or "")
         self.case_image = tk.StringVar(value=settings["case_image"] or "")
         self.face_motions = list(settings["face_motions"])
+        self.figure = tk.BooleanVar(value=settings["figure"])
+        self.rendered = tk.BooleanVar(value=settings["rendered"])
         self.block = tk.BooleanVar(value=settings["block"])
+        self.render_labels = [tr(f"mmd.render.{key}") for key in RENDER_CHOICES]
+        preset = settings["render_preset"] if settings["render_preset"] in RENDER_CHOICES else DEFAULT_RENDER
+        self.render_size = tk.StringVar(value=self.render_labels[RENDER_CHOICES.index(preset)])
+        self.clip_start = tk.StringVar(value=f"{float(settings['clip_start']):g}")
+        self.clip_seconds = tk.StringVar(value=f"{float(settings['clip_seconds']):g}")
+        self.edges = tk.BooleanVar(value=settings["edges"])
+        self.shadows = tk.BooleanVar(value=settings["shadows"])
+        self.background = settings["background"] or DEFAULT_BACKGROUND
+        self.estimate_text = tk.StringVar(value="")
         self.expressions = tk.BooleanVar(value=settings["expressions"])
         self.detail_labels = [tr(f"mmd.detail.{key}") for key in DETAILS]
         self.physics_labels = [tr(f"mmd.physics.{key}") for key in PHYSICS]
@@ -142,10 +155,42 @@ class MmdDialog(tk.Toplevel):
         for key, variable, types in files[2:]:
             row = self._file_row(row, key, variable, types, clearable=True)
 
-        make = ttk.LabelFrame(self, text=tr("mmd.make"))
-        make.grid(row=row, column=0, columnspan=3, sticky="ew", padx=8, pady=(8, 4))
-        ttk.Label(make, text=tr("mmd.image_always")).grid(row=0, column=0, sticky="w", padx=6, pady=2)
-        ttk.Checkbutton(make, text=tr("mmd.block"), variable=self.block).grid(row=1, column=0, sticky="w", padx=6, pady=2)
+        show = ttk.LabelFrame(self, text=tr("mmd.show"))
+        show.grid(row=row, column=0, columnspan=3, sticky="ew", padx=8, pady=(8, 4))
+        show.columnconfigure(1, weight=1)
+        ttk.Checkbutton(show, text=tr("mmd.show_figure"), variable=self.figure).grid(row=0, column=0, columnspan=4, sticky="w", padx=6, pady=2)
+        ttk.Checkbutton(show, text=tr("mmd.show_video"), variable=self.rendered).grid(row=1, column=0, columnspan=4, sticky="w", padx=6, pady=2)
+        # 「動画に描く」の設定 (選んだときだけ使える)
+        video = ttk.Frame(show)
+        video.grid(row=2, column=0, columnspan=4, sticky="ew", padx=(28, 6), pady=(0, 4))
+        size_box = ttk.Combobox(video, textvariable=self.render_size, values=self.render_labels, state="readonly",
+                                width=18)
+        start_entry = ttk.Entry(video, textvariable=self.clip_start, width=7)
+        length_entry = ttk.Entry(video, textvariable=self.clip_seconds, width=7)
+        fit_button = ttk.Button(video, text=tr("mmd.clip_fit"), command=self.fit_clip)
+        edges_check = ttk.Checkbutton(video, text=tr("mmd.edges"), variable=self.edges)
+        shadows_check = ttk.Checkbutton(video, text=tr("mmd.shadows"), variable=self.shadows)
+        background_button = ttk.Button(video, text=tr("mmd.background"), command=self._choose_background)
+        ttk.Label(video, text=tr("mmd.render_size")).grid(row=0, column=0, sticky="w")
+        size_box.grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Label(video, text=tr("mmd.clip_start")).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        start_entry.grid(row=1, column=1, sticky="w", padx=4, pady=(4, 0))
+        ttk.Label(video, text=tr("mmd.clip_seconds")).grid(row=1, column=2, sticky="w", pady=(4, 0))
+        length_entry.grid(row=1, column=3, sticky="w", padx=4, pady=(4, 0))
+        fit_button.grid(row=1, column=4, sticky="w", padx=4, pady=(4, 0))
+        ttk.Label(video, textvariable=self.estimate_text, wraplength=480, foreground="#555").grid(
+            row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        edges_check.grid(row=3, column=0, sticky="w", pady=(4, 0))
+        shadows_check.grid(row=3, column=1, sticky="w", pady=(4, 0))
+        background_button.grid(row=3, column=2, columnspan=2, sticky="w", pady=(4, 0))
+        self.render_widgets = [size_box, start_entry, length_entry, fit_button, edges_check, shadows_check,
+                               background_button]
+        ttk.Checkbutton(show, text=tr("mmd.show_block"), variable=self.block).grid(
+            row=3, column=0, columnspan=4, sticky="w", padx=6, pady=2)
+        self.rendered.trace_add("write", lambda *_: self._show_changed())
+        self.figure.trace_add("write", lambda *_: self.refresh_estimate())
+        for variable in (self.render_size, self.clip_seconds):
+            variable.trace_add("write", lambda *_: self.refresh_estimate())
         row += 1
         options = ttk.Frame(self)
         options.grid(row=row, column=0, columnspan=3, sticky="ew", padx=8, pady=4)
@@ -166,6 +211,7 @@ class MmdDialog(tk.Toplevel):
         ttk.Button(buttons, text=tr("mmd.add"), command=self._accept).pack(side="left", padx=4)
         ttk.Button(buttons, text=tr("mmd.cancel"), command=self.destroy).pack(side="left")
         self.bind("<Escape>", lambda _e: self.destroy())
+        self._show_changed()
         self.grab_set()
 
     def _file_row(self, row, key, variable, types, clearable=False):
@@ -200,11 +246,65 @@ class MmdDialog(tk.Toplevel):
         names = [Path(p).name for p in self.face_motions]
         self.face_label.configure(text=", ".join(names) if names else "—")
 
+    def _show_changed(self):
+        on = bool(self.rendered.get())
+        for widget in self.render_widgets:
+            if isinstance(widget, ttk.Combobox):
+                widget.configure(state="readonly" if on else "disabled")
+            else:
+                widget.configure(state="normal" if on else "disabled")
+        self.refresh_estimate()
+
+    def _choose_background(self):
+        from tkinter import colorchooser
+        _, colour = colorchooser.askcolor(color=self.background, parent=self, title=self.tr("mmd.background"))
+        if colour:
+            self.background = colour
+
+    def _preset(self) -> str:
+        return RENDER_CHOICES[self.render_labels.index(self.render_size.get())]
+
+    def _figure_detail(self) -> str | None:
+        return DETAILS[self.detail_labels.index(self.detail.get())] if self.figure.get() else None
+
+    @staticmethod
+    def _number(variable, default: float) -> float:
+        try:
+            return float(variable.get())
+        except (TypeError, ValueError):
+            return default
+
+    def refresh_estimate(self):
+        """見込みの 1 行を書き直す (動画に描くときだけ)。"""
+        seconds = self._number(self.clip_seconds, 0.0)
+        if not self.rendered.get() or seconds <= 0:
+            self.estimate_text.set("")
+            return
+        estimate = clip_estimate(seconds, self._preset(), self.tier, self.priority, self._figure_detail())
+        key = "mmd.estimate_fits" if estimate["fits_as_rendered"] else "mmd.estimate_shrinks"
+        self.estimate_text.set(self.tr(key, w=estimate["width"], h=estimate["height"], fps=f"{estimate['fps']:g}",
+                                       seconds=f"{estimate['seconds']:.1f}"))
+
+    def fit_clip(self):
+        """長さを、描いた大きさ・fps のまま入る一番長い値にする (0.5 秒きざみで切り捨て)。"""
+        preset, detail = self._preset(), self._figure_detail()
+        best, step = 0.0, 0.5
+        seconds = step
+        while seconds <= 600 and clip_estimate(seconds, preset, self.tier, self.priority, detail)["fits_as_rendered"]:
+            best = seconds
+            seconds += step
+        if best > 0:
+            self.clip_seconds.set(f"{best:g}")
+
     def settings(self) -> dict:
         return {"pmx": self.pmx.get().strip(), "motion": self.motion.get().strip(),
                 "face_motions": list(self.face_motions), "audio": self.audio.get().strip() or None,
                 "camera_motion": self.camera.get().strip() or None,
                 "case_image": self.case_image.get().strip() or None, "block": bool(self.block.get()),
+                "figure": bool(self.figure.get()), "rendered": bool(self.rendered.get()),
+                "render_preset": self._preset(), "clip_start": self._number(self.clip_start, -1.0),
+                "clip_seconds": self._number(self.clip_seconds, 0.0), "edges": bool(self.edges.get()),
+                "shadows": bool(self.shadows.get()), "background": self.background,
                 "detail": DETAILS[self.detail_labels.index(self.detail.get())],
                 "expressions": bool(self.expressions.get()),
                 "physics": PHYSICS[self.physics_labels.index(self.physics.get())]}

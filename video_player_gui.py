@@ -1084,7 +1084,7 @@ class PackBuilderApp(tk.Tk):
     def _add_mmd(self, initial: dict | None = None, iid: str | None = None) -> None:
         """「MMD のダンスを追加」の画面を開き、選んだものを動画リストに足す (iid があれば、その行を選び直す)。"""
         from gui_mmd import MmdDialog
-        dialog = MmdDialog(self, self.tr, initial)
+        dialog = MmdDialog(self, self.tr, initial, tier=int(self.image_tier_key), priority=self.image_priority_key)
         self.wait_window(dialog)
         if dialog.result is not None:
             self.apply_mmd_settings(dialog.result, iid)
@@ -1108,16 +1108,18 @@ class PackBuilderApp(tk.Tk):
         path = self._row(iid)[1]
         if Path(path).suffix.lower() != PMX_SUFFIX:
             return
-        glass = self.mmd_glass.get(path, {})
+        from gui_mmd import normalize_show
+        glass = normalize_show(self.mmd_glass.get(path))
         initial = {"pmx": path, "motion": self.mmd_motions.get(path, ""), **glass}
         self._add_mmd(initial, iid)
 
     def _kind_label(self, path) -> str:
-        """動画リストの「種類」の欄 (動画・画像・立体・MMD (画像モード / 画像モード + ブロック))。"""
+        """動画リストの「種類」の欄 (動画・画像・立体・MMD: 選んだ見せ方 (水槽・動画・ブロック))。"""
         suffix = Path(path).suffix.lower()
         if suffix == PMX_SUFFIX:
+            from gui_mmd import kind_key
             glass = getattr(self, "mmd_glass", {}).get(str(Path(path)))
-            return self.tr("kind.mmd_both" if glass is None or glass.get("block", True) else "kind.mmd_image")
+            return "MMD: " + " + ".join(self.tr(key) for key in kind_key(glass))
         if suffix == VOX_SUFFIX:
             return self.tr("kind.vox")
         if suffix in IMAGE_SUFFIXES:
