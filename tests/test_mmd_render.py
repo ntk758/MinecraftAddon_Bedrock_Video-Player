@@ -451,3 +451,15 @@ def test_render_mmd_cli_takes_a_start():
     import render_mmd
     args = render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4", "--start", "12.5", "--seconds", "15"])
     assert args.start == 12.5 and args.seconds == 15
+
+
+@needs_ffmpeg
+def test_without_ffprobe_the_check_uses_ffmpeg(tmp_path):
+    """Windows 版 (EXE) には ffprobe が無い。ffmpeg だけでも、できた動画を確かめられる。"""
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    job = _job(tmp_path, audio=str(song), ffprobe=str(tmp_path / "no-ffprobe.exe"))
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    probe = report["probe"]
+    assert probe["frames"] == 10 and (probe["width"], probe["height"]) == (96, 64)
+    assert abs(probe["video_duration"] - 1.0) < 0.15 and abs(probe["audio_duration"] - 1.0) < 0.1

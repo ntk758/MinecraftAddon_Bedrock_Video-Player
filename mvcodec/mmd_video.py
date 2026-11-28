@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -116,12 +117,54 @@ def job_fingerprint(job: VideoJob) -> dict:
     }
 
 
-def probe_media(path, ffprobe: str = "ffprobe") -> dict:
-    """ffprobe で、動画の長さ・コマ数・大きさと、音声の長さを読む。"""
+_TIME_PATTERN = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
+_FRAME_PATTERN = re.compile(r"frame=\s*(\d+)")
+_DURATION_PATTERN = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")
+_VIDEO_STREAM = re.compile(r"Stream #\S+.*?Video: (\w+).*?[ ,](\d{2,5})x(\d{2,5})[ ,\[]")
+_AUDIO_STREAM = re.compile(r"Stream #\S+.*?Audio: (\w+).*?, (\d+) Hz")
+
+
+def _seconds(match) -> float:
+    return int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3))
+
+
+def _probe_with_ffmpeg(path, ffmpeg: str) -> dict:
+    """ffprobe が無いとき (Windows 版の EXE には同梱していない) に、ffmpeg で最後まで読んで同じ値を出す。"""
+    def run(stream: str):
+        result = subprocess.run([ffmpeg, "-hide_banner", "-i", str(path), "-map", stream, "-f", "null", "-"],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return result.returncode, result.stderr or ""
+
+    code, text = run("0:v:0")
+    if code != 0:
+        raise RenderError(f"できた動画を読めませんでした ({path}): {text.strip()[-500:]}")
+    duration = _DURATION_PATTERN.search(text)
+    out = {"duration": _seconds(duration) if duration else 0.0}
+    video = _VIDEO_STREAM.search(text)
+    if video:
+        frames = _FRAME_PATTERN.findall(text)
+        times = list(_TIME_PATTERN.finditer(text))
+        out.update({"video_codec": video.group(1), "width": int(video.group(2)), "height": int(video.group(3)),
+                    "frames": int(frames[-1]) if frames else 0,
+                    "video_duration": _seconds(times[-1]) if times else 0.0})
+    audio = _AUDIO_STREAM.search(text)
+    if audio:
+        code, audio_text = run("0:a:0")
+        times = list(_TIME_PATTERN.finditer(audio_text)) if code == 0 else []
+        out.update({"audio_codec": audio.group(1), "audio_duration": _seconds(times[-1]) if times else 0.0,
+                    "sample_rate": int(audio.group(2))})
+    return out
+
+
+def probe_media(path, ffprobe: str = "ffprobe", ffmpeg: str = "ffmpeg") -> dict:
+    """ffprobe で、動画の長さ・コマ数・大きさと、音声の長さを読む。ffprobe が無ければ ffmpeg で読む。"""
     cmd = [ffprobe, "-v", "error", "-count_frames", "-show_entries",
            "stream=codec_type,codec_name,width,height,nb_read_frames,duration,r_frame_rate,sample_rate:format=duration",
            "-of", "json", str(path)]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError:
+        return _probe_with_ffmpeg(path, ffmpeg)
     if result.returncode != 0:
         raise RenderError(f"できた動画を読めませんでした ({path}): {result.stderr.strip()[-500:]}")
     data = json.loads(result.stdout or "{}")
@@ -260,7 +303,7 @@ def encode(frames_dir: Path, fps: float, output: Path, job: VideoJob, seconds: f
         temp.unlink(missing_ok=True)
     else:
         raise RenderError("FFmpeg で動画にできませんでした: " + " / ".join(errors))
-    info = probe_media(temp, job.ffprobe)
+    info = probe_media(temp, job.ffprobe, job.ffmpeg)
     expected = int(round(seconds * fps))
     problems = []
     width, height, _ = job.size()
