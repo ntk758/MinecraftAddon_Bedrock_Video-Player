@@ -12,7 +12,10 @@
  *   media(screenId)         [{ id, title, width, height, seconds, supported, reason }] (選べる動画)
  *   scaleOptions(screenId, mediaId)  [{ scale, width, height }] (その動画をこのスクリーンに置ける大きさ)
  *   renderers()             [{ type, label }] (このパックで使える描画方式)
- *   act(screenId, action, ...args)   操作 (play・pause・stop・seek・volume・loop・select・remove)。結果か結果の Promise
+ *   act(screenId, action, ...args)   操作 (play・pause・stop・seek・volume・loop・select・remove、プレイリストの list_add(ID)・
+ *                           list_remove(i)・list_move(i, ±1)・list_clear()・list_play(i)・next()・prev()。i は 0 から)。
+ *                           結果か結果の Promise
+ *   status() の playlist は [{ id, title }]、playlistIndex は今の位置 (並びから再生していなければ -1)
  *   tell(player, result)    失敗なら理由を、成功なら短い知らせをその人だけに出す
  *   later(callback, ticks)  ticks 後に callback を呼ぶ (プレイヤーが別の画面を開いていて、フォームを出せなかったとき)
  */
@@ -26,6 +29,8 @@ const ICONS = {
   library: "textures/items/book_portfolio",
   settings: "textures/items/repeater",
   remove: "textures/blocks/barrier",
+  playlist: "textures/items/book_writable",
+  next: "textures/items/arrow",
 };
 // 別の画面 (チャット・インベントリ) を開いていてフォームを出せなかったときに、出し直す回数と間隔
 const BUSY_RETRIES = 3;
@@ -102,9 +107,15 @@ export function showScreenMenu(player, screenId, ui) {
   } else {
     add(playing ? "pause" : "play", playing ? "screen.pause" : "screen.play", playing ? ICONS.pause : ICONS.play);
     add("stop", "screen.stop", ICONS.stop);
+    // プレイリストから再生していて 2 本以上なら、前へ・次へ
+    if (s.playlistIndex >= 0 && s.playlist.length >= 2) {
+      add("prev", "screen.prev", ICONS.next);
+      add("next", "screen.next", ICONS.next);
+    }
     add("seek", "screen.seek", ICONS.seek);
     add("library", "screen.choose_video", ICONS.library);
   }
+  add("playlist", "screen.playlist", ICONS.playlist);
   add("settings", "screen.settings", ICONS.settings);
   add("remove", "screen.remove", ICONS.remove);
 
@@ -118,6 +129,13 @@ export function showScreenMenu(player, screenId, ui) {
         break;
       case "stop":
         report(player, ui, ui.act(screenId, "stop"));
+        break;
+      case "prev":
+      case "next":
+        report(player, ui, ui.act(screenId, actions[response.selection]));
+        break;
+      case "playlist":
+        showPlaylist(player, screenId, ui);
         break;
       case "seek":
         showSeekForm(player, screenId, ui);
@@ -137,8 +155,8 @@ export function showScreenMenu(player, screenId, ui) {
   });
 }
 
-/** 動画の一覧。選ぶと画面を用意して、そのまま再生する。 */
-export function showLibrary(player, screenId, ui) {
+/** 動画の一覧。選ぶと画面を用意して、そのまま再生する。mode が "add" なら、選んだ動画をプレイリストの最後に足す。 */
+export function showLibrary(player, screenId, ui, mode = "play") {
   const s = ui.status(screenId);
   if (!s) {
     ui.tell(player, { ok: false, reason: "no_screen" });
@@ -149,7 +167,8 @@ export function showLibrary(player, screenId, ui) {
     ui.tell(player, { ok: false, reason: "no_videos" });
     return;
   }
-  const form = new ActionFormData().title(ui.tr("screen.library.title")).body(ui.tr("screen.library.body"));
+  const form = new ActionFormData().title(ui.tr("screen.library.title"))
+    .body(ui.tr(mode === "add" ? "screen.playlist.add_body" : "screen.library.body"));
   for (const item of items) {
     const rawtext = [{ text: item.title }];
     if (item.id === s.mediaId) rawtext.push({ text: " " }, ui.tr("screen.library.current"));
@@ -165,8 +184,109 @@ export function showLibrary(player, screenId, ui) {
       ui.tell(player, { ok: false, reason: item.reason ?? "unsupported_video" });
       return;
     }
+    if (mode === "add") {
+      report(player, ui, ui.act(screenId, "list_add", item.id), () => showPlaylist(player, screenId, ui));
+      return;
+    }
     ui.tell(player, { ok: true, notice: "screen.preparing" });
     report(player, ui, ui.act(screenId, "select", item.id), () => report(player, ui, ui.act(screenId, "play")));
+  });
+}
+
+/** プレイリスト: 最初から再生・動画を足す・1 本ずつ・全部消す。 */
+export function showPlaylist(player, screenId, ui) {
+  const s = ui.status(screenId);
+  if (!s) {
+    ui.tell(player, { ok: false, reason: "no_screen" });
+    return;
+  }
+  const form = new ActionFormData().title(ui.tr("screen.playlist.title", s.screenNumber))
+    .body(ui.tr("screen.playlist.body", s.playlist.length));
+  const actions = [];
+  if (s.playlist.length > 0) {
+    form.button(ui.tr("screen.playlist.play_all"), ICONS.play);
+    actions.push(["play_all"]);
+  }
+  form.button(ui.tr("screen.playlist.add"), ICONS.library);
+  actions.push(["add"]);
+  s.playlist.forEach((item, i) => {
+    const rawtext = [{ text: `${i + 1}. ${item.title}` }];
+    if (i === s.playlistIndex) rawtext.push({ text: " " }, ui.tr("screen.playlist.current"));
+    form.button({ rawtext });
+    actions.push(["item", i]);
+  });
+  if (s.playlist.length > 0) {
+    form.button(ui.tr("screen.playlist.clear"), ICONS.remove);
+    actions.push(["clear"]);
+  }
+  showForm(form, player, ui, (response) => {
+    const [action, index] = actions[response.selection] ?? [];
+    if (action === "play_all") {
+      ui.tell(player, { ok: true, notice: "screen.preparing" });
+      report(player, ui, ui.act(screenId, "list_play", 0));
+    } else if (action === "add") {
+      showLibrary(player, screenId, ui, "add");
+    } else if (action === "item") {
+      showPlaylistItem(player, screenId, ui, index);
+    } else if (action === "clear") {
+      showPlaylistClearConfirm(player, screenId, ui);
+    }
+  });
+}
+
+/** プレイリストの 1 本: ここから再生・上へ・下へ・外す。 */
+export function showPlaylistItem(player, screenId, ui, index) {
+  const s = ui.status(screenId);
+  const item = s?.playlist[index];
+  if (!item) {
+    ui.tell(player, { ok: false, reason: s ? "playlist_bad_index" : "no_screen", detail: [index + 1] });
+    return;
+  }
+  const form = new ActionFormData().title(ui.tr("screen.playlist.item_title", index + 1)).body({ rawtext: [{ text: item.title }] });
+  const actions = [];
+  const add = (action, label, icon) => {
+    form.button(ui.tr(label), icon);
+    actions.push(action);
+  };
+  add("play", "screen.playlist.play_here", ICONS.play);
+  if (index > 0) add("up", "screen.playlist.up", ICONS.next);
+  if (index < s.playlist.length - 1) add("down", "screen.playlist.down", ICONS.next);
+  add("remove", "screen.playlist.remove", ICONS.remove);
+  const back = () => showPlaylist(player, screenId, ui);
+  showForm(form, player, ui, (response) => {
+    switch (actions[response.selection]) {
+      case "play":
+        ui.tell(player, { ok: true, notice: "screen.preparing" });
+        report(player, ui, ui.act(screenId, "list_play", index));
+        break;
+      case "up":
+        report(player, ui, ui.act(screenId, "list_move", index, -1), back);
+        break;
+      case "down":
+        report(player, ui, ui.act(screenId, "list_move", index, 1), back);
+        break;
+      case "remove":
+        report(player, ui, ui.act(screenId, "list_remove", index), back);
+        break;
+      default:
+        break;
+    }
+  });
+}
+
+/** プレイリストを全部消す前の確かめ。 */
+export function showPlaylistClearConfirm(player, screenId, ui) {
+  const s = ui.status(screenId);
+  if (!s) {
+    ui.tell(player, { ok: false, reason: "no_screen" });
+    return;
+  }
+  const form = new ActionFormData().title(ui.tr("screen.playlist.clear_title", s.screenNumber))
+    .body(ui.tr("screen.playlist.clear_body", s.playlist.length))
+    .button(ui.tr("screen.playlist.clear_confirm"), ICONS.remove)
+    .button(ui.tr("screen.playlist.clear_cancel"));
+  showForm(form, player, ui, (response) => {
+    if (response.selection === 0) report(player, ui, ui.act(screenId, "list_clear"));
   });
 }
 
