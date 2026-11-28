@@ -458,6 +458,18 @@ export function fireScriptEvent(id, message = "") {
 }
 
 /** プレイヤーが独自のコマンドを実行する (/badapple:setup face など)。登録されていなければ例外。結果を返す。 */
+/** コマンドブロックなど、決めた origin から独自のコマンドを実行する (/badapple:screen near play をブロックから)。 */
+export function runCustomCommandFrom(origin, name, ...args) {
+  const entry = customCommands.get(name);
+  if (!entry) throw new Error(`unknown command /${name}`);
+  restricted = true;
+  try {
+    return entry.callback(origin, ...args);
+  } finally {
+    restricted = false;
+  }
+}
+
 export function runCustomCommand(name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);

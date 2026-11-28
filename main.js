@@ -147,6 +147,8 @@ const BLOCK_ID_ALIASES = {
 //   overlapsScreen(dimensionId, box)  コマンドで置く画面の箱と重なるスクリーンブロックの ID (無ければ null)
 //   onPlayerSpawn(player)  途中で入ってきた人に、スクリーンブロックの今の音を鳴らす
 let screenHooks = null;
+// /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
+const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info"];
 
 function currentRenderMode() {
   const saved = world.getDynamicProperty(RENDER_MODE_KEY);
@@ -3133,7 +3135,7 @@ function endFilms(id) {
 /**
  * コマンド (/<接頭辞>:<操作> と /scriptevent <接頭辞>:<操作>) の処理。message は操作の後ろの文字 (setup face など)。
  */
-function runAction(action, message, player) {
+function runAction(action, message, player, sourceBlock = undefined) {
   loadSelection();
   const dimension = player ? player.dimension : world.getDimension("overworld");
   const event = { message };
@@ -3162,6 +3164,11 @@ function runAction(action, message, player) {
       break;
     case "film":
       toggleFilm(player, event.message);
+      break;
+    case "screen":
+      // スクリーンブロックは旧版向けの出力には無い (screenHooks が null)
+      if (screenHooks) screenHooks.runCommand(event.message, player, sourceBlock);
+      else console.warn(`[${EVENT_NAMESPACE}] screen blocks are not in this add-on`);
       break;
     case "gui":
     case "remote":
@@ -3206,7 +3213,7 @@ function runAction(action, message, player) {
 // /scriptevent <接頭辞>:<操作> [文字] (以前の版からの書き方。チートが要る)
 system.afterEvents.scriptEventReceive.subscribe((event) => {
   if (!event.id.startsWith(EVENT_PREFIX)) return;
-  runAction(event.id.slice(EVENT_PREFIX.length), event.message ?? "", event.sourceEntity);
+  runAction(event.id.slice(EVENT_PREFIX.length), event.message ?? "", event.sourceEntity, event.sourceBlock);
 });
 
 // <legacy:slider>
@@ -3240,6 +3247,21 @@ function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
   const videoIds = LISTED_VIDEOS.map((v) => v.id);
   if (videoIds.length > 0) registry.registerEnum(videoEnum, videoIds);
+  // スクリーンブロックの操作 (/<接頭辞>:screen <番号|near|all> <操作> [値])。コマンドブロックからも使う
+  const screenEnum = `${EVENT_NAMESPACE}:screen_action`;
+  registry.registerEnum(screenEnum, SCREEN_ACTIONS);
+  registry.registerCommand({
+    name: `${EVENT_NAMESPACE}:screen`, description: "Control a screen block (number, near or all) from players or command blocks",
+    permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: false,
+    optionalParameters: [{ name: "screen", type: CustomCommandParamType.String }, { name: screenEnum, type: CustomCommandParamType.Enum },
+                         { name: "value", type: CustomCommandParamType.String }],
+  }, (origin, ...values) => {
+    const player = origin.sourceEntity?.typeId === "minecraft:player" ? origin.sourceEntity : undefined;
+    const text = values.filter((v) => v !== undefined).map(String).join(" ");
+    const block = origin.sourceBlock;
+    system.run(() => runAction("screen", text, player, block));
+    return { status: CustomCommandStatus.Success };
+  });
   for (const [action, description, argument] of CUSTOM_COMMANDS) {
     const optionalParameters = [];
     if (argument === "video" && videoIds.length > 0) optionalParameters.push({ name: videoEnum, type: CustomCommandParamType.Enum });
@@ -4222,7 +4244,128 @@ function onScreenBroken(dimensionId, location, player = null) {
   }).catch((e) => console.warn(`[${EVENT_NAMESPACE}] failed to remove screen ${n}: ${e}`));
 }
 
+// ---- スクリーンをコマンドで操作する (/<接頭辞>:screen <対象> <操作> [値]、/scriptevent <接頭辞>:screen でも) ----
+// 地図を作る人がコマンドブロックから動かすためのもの。操作はリモコン (screenUi.act) と同じ入口を通す。
+// 対象: 番号・near (打った所に一番近い、同じディメンションのスクリーン)・all。
+
+/** "<対象> <操作> [値]" を分ける。値は残り全部 (前後の " を外す)。分けられなければ null。 */
+function splitScreenWords(message) {
+  const match = String(message ?? "").trim().match(/^(\S+)\s+(\S+)\s*([\s\S]*)$/);
+  if (!match) return null;
+  let value = match[3].trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).trim();
+  return { target: match[1].toLowerCase(), action: match[2].toLowerCase(), value };
+}
+
+/** 対象の言葉から、スクリーン ID の並び。origin は { dimensionId, location } (near に使う)。 */
+function screenTargets(target, origin) {
+  const sessions = screenManager.list();
+  if (target === "all") return sessions.map((s) => s.screenId);
+  if (target === "near") {
+    if (!origin) return [];
+    let best = null;
+    for (const s of sessions) {
+      if (s.dimensionId !== origin.dimensionId) continue;
+      const d = Math.hypot(s.position.x - origin.location.x, s.position.y - origin.location.y, s.position.z - origin.location.z);
+      if (!best || d < best.d) best = { id: s.screenId, d };
+    }
+    return best ? [best.id] : [];
+  }
+  if (/^\d+$/.test(target)) {
+    const session = screenManager.get(`s${Number(target)}`);
+    return session ? [session.screenId] : [];
+  }
+  return [];
+}
+
+/** 結果を知らせる: プレイヤーにはリモコンと同じ文、コマンドブロックからは失敗だけを Content Log へ。 */
+function reportScreenCommand(player, result) {
+  Promise.resolve(result).then((value) => {
+    if (player) {
+      screenUi.tell(player, value);
+    } else if (value && !value.ok) {
+      console.warn(`[${EVENT_NAMESPACE}] screen command failed: ${value.reason} ${(value.detail ?? []).join(" ")}`.trim());
+    }
+  }, (error) => console.warn(`[${EVENT_NAMESPACE}] screen command failed: ${error}`));
+}
+
+function screenUsage(player) {
+  if (player) notifyPlayer(player, "screen.command_usage", EVENT_PREFIX);
+  else console.warn(`[${EVENT_NAMESPACE}] screen command: /${EVENT_PREFIX}screen <number|near|all> <${SCREEN_ACTIONS.join("|")}> [value]`);
+}
+
+/** 1 つのスクリーンに 1 つの操作。リモコンと同じ結果 ({ ok, notice, … } か失敗、または Promise)。言葉がおかしければ null。 */
+function screenCommandOn(ui, screenId, action, value) {
+  const session = screenManager.get(screenId);
+  const n = screenNumber(screenId);
+  switch (action) {
+    case "play":
+    case "pause":
+    case "stop":
+      return ui.act(screenId, action);
+    case "seek": {
+      const seconds = Number(value);
+      return value !== "" && Number.isFinite(seconds) ? ui.act(screenId, "seek", seconds) : screenFail("invalid_seek");
+    }
+    case "volume": {
+      const volume = Number(value);
+      return value !== "" && Number.isFinite(volume) ? ui.act(screenId, "volume", volume / 100) : screenFail("invalid_volume");
+    }
+    case "loop": {
+      const word = value.toLowerCase();
+      if (!["", "on", "off"].includes(word)) return null;
+      return ui.act(screenId, "loop", word === "" ? !session.loop : word === "on");
+    }
+    case "select":
+      return value ? ui.act(screenId, "select", value) : null;
+    case "onend": {
+      if (!value) return null;
+      const clear = value.toLowerCase() === "clear";
+      const result = screenManager.setOnEnd(screenId, clear ? null : value);
+      return result.ok ? { ...result, notice: clear ? "screen.onend_cleared" : "screen.onend_set", noticeArgs: [n] } : result;
+    }
+    case "info": {
+      const title = session.mediaId ? VIDEO_LIST.find((v) => v.id === session.mediaId)?.title ?? session.mediaId : "-";
+      const p = session.position;
+      return { ok: true, notice: "screen.info", noticeArgs: [n, title, session.playbackState, `${p.x} ${p.y} ${p.z}`,
+        session.loop ? "on" : "off", session.onEnd ?? "-"] };
+    }
+    default:
+      return null;
+  }
+}
+
+/** /<接頭辞>:screen の本体。player は打った人 (コマンドブロックなら undefined)、sourceBlock はコマンドブロック。 */
+function runScreenCommand(message, player, sourceBlock) {
+  const words = splitScreenWords(message);
+  if (!words || !SCREEN_ACTIONS.includes(words.action)) {
+    screenUsage(player);
+    return;
+  }
+  let origin = null;
+  try {
+    if (player) origin = { dimensionId: player.dimension.id, location: player.location };
+    else if (sourceBlock) origin = { dimensionId: sourceBlock.dimension.id, location: sourceBlock.location };
+  } catch (e) { /* 抜けた・消えた */ }
+  const ids = screenTargets(words.target, origin);
+  if (ids.length === 0) {
+    reportScreenCommand(player, screenFail("no_screen"));
+    return;
+  }
+  const ui = Object.create(screenUi);
+  ui.player = player ?? null;
+  for (const id of ids) {
+    const result = screenCommandOn(ui, id, words.action, words.value);
+    if (result === null) {
+      screenUsage(player);
+      return;
+    }
+    reportScreenCommand(player, result);
+  }
+}
+
 screenHooks = {
+  runCommand: runScreenCommand,
   tickSources: () => screenManager.tickSources(),
   overlapsScreen(dimensionId, box) {
     const session = screenManager.findOverlap(dimensionId, box);

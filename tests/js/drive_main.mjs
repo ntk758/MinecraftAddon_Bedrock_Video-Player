@@ -13,6 +13,7 @@
 //   {"snap": "名前"}                                  いま選ばれている動画の盤面 (各マスのブロック) を記録する
 //   {"world": "名前"}                                 ワールドに置かれたブロックをすべて記録する (だまし絵の舞台は snap の範囲に収まらない)
 //   {"mark": "名前"}                                  いま数えている projectToStage の呼び出し回数を記録する (marks)
+//   {"command": "badapple:screen", "args": ["near", "stop"], "fromBlock": {"x": 0, "y": 64, "z": 95}}  コマンドブロックから
 //   {"command": "badapple:setup", "args": ["face"]}   独自のコマンド (/badapple:setup face) を実行する (処理は次の tick)
 //   {"spawn": true}                                   プレイヤーがワールドに入る (playerSpawn、initialSpawn)
 //   {"secondPlayer": "join"} / {"secondPlayer": "leave"}  2 人目が入る (playerSpawn) / 抜ける
@@ -39,9 +40,12 @@ import {
   secondPlayer, setBlockSilently, world,
 } from "@minecraft/server";
 
-import { droppedItems, particles } from "@minecraft/server";
+import { droppedItems, particles, runCustomCommandFrom } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
+// console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
+const warnings = [];
+console.warn = (...args) => warnings.push(args.map(String).join(" "));
 let ticks = 0;
 function tick() {
   ticks++;
@@ -99,7 +103,11 @@ for (const step of steps) {
       } else {
         const args = [...(step.args ?? [])];
         if (isSetup && !step.preview) args.push("now");
-        commandResults.push(runCustomCommand(step.command, ...args));
+        // fromBlock: コマンドブロック (その位置、1 人目と同じディメンション) から打つ
+        if (step.fromBlock) {
+          commandResults.push(runCustomCommandFrom({ sourceType: "Block", sourceBlock: { location: step.fromBlock, dimension: player.dimension } },
+            step.command, ...args));
+        } else commandResults.push(runCustomCommand(step.command, ...args));
       }
       if (step.preview) for (let i = 0; i < 10; i++) await Promise.resolve();
     }
@@ -171,7 +179,7 @@ for (const step of steps) {
 const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map(Number), id]);
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
-  dps, intervalCounts, tickMarks,
+  dps, intervalCounts, tickMarks, warnings,
   commandResults,
   sounds,
   forms,

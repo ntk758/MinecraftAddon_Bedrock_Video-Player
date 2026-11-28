@@ -1,0 +1,134 @@
+"""スクリーンをコマンドで操作する (/<接頭辞>:screen <対象> <操作> [値])。モックの Minecraft、Node が要る。
+
+地図を作る人が、コマンドブロックとレッドストーンからスクリーンブロックを動かす。動画の終わりはスコアボードと、登録した
+コマンド (onend) で地図に知らせる (docs/superpowers/specs/2026-11-29-screen-commands-design.md)。
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフィクスチャ)
+from test_screen_block import BLOCK, choose_video, messages_with, screen_record  # noqa: E402
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
+
+OTHER = {"x": 40, "y": 64, "z": 90}
+READY = [{"placeScreen": BLOCK}, {"useScreen": BLOCK, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200}]
+
+
+def cmd(*args, **extra):
+    return {"command": "badapple:screen", "args": list(args), **extra}
+
+
+def state_of(out, label, screen_id="s1"):
+    return screen_record(out, label, screen_id)["state"]
+
+
+def test_pause_play_and_stop_by_number(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [cmd("1", "pause"), {"run": 3}, {"dp": "paused"}, cmd("1", "play"), {"run": 3}, {"dp": "playing"},
+                     cmd("1", "stop"), {"run": 3}, {"dp": "stopped"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert [state_of(out, k) for k in ("paused", "playing", "stopped")] == ["paused", "playing", "stopped"]
+
+
+def test_near_from_a_command_block_picks_the_closest_screen(scene, tmp_path):
+    path, _ = scene
+    steps = [{"x": 20}, {"placeScreen": BLOCK}, {"placeScreen": OTHER},
+             {"useScreen": BLOCK, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200},
+             {"useScreen": OTHER, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200, "count": 2},
+             cmd("near", "pause", fromBlock={"x": 38, "y": 64, "z": 92}), {"run": 3}, {"dp": "after"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert state_of(out, "after", "s1") == "playing" and state_of(out, "after", "s2") == "paused"
+
+
+def test_all_stops_every_screen(scene, tmp_path):
+    path, _ = scene
+    steps = [{"x": 20}, {"placeScreen": BLOCK}, {"placeScreen": OTHER},
+             {"useScreen": BLOCK, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200},
+             {"useScreen": OTHER, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200, "count": 2},
+             cmd("all", "stop"), {"run": 3}, {"dp": "after"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert state_of(out, "after", "s1") == "stopped" and state_of(out, "after", "s2") == "stopped"
+
+
+def test_an_unknown_screen_is_refused_without_errors(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [cmd("9", "play"), {"run": 2}, cmd("near", "play", fromBlock={"x": 0, "y": 200, "z": 90}),
+                     cmd("9", "play", fromBlock={"x": 0, "y": 64, "z": 95}), {"run": 2}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    # プレイヤーには断りの文。コマンドブロックからは Content Log (console.warn) だけ
+    assert len(messages_with(out, "bvp.screen.error.no_screen")) == 1
+    assert any("no_screen" in w for w in out["warnings"])
+
+
+def test_values_reach_the_screen(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [cmd("1", "volume", "50"), cmd("1", "loop", "on"), {"run": 2}, {"dp": "a"},
+                     cmd("1", "loop"), cmd("1", "seek", "1.5"), {"run": 3}, {"dp": "b"},
+                     cmd("1", "select", "a"), {"runUntil": "bvp.screen.ready", "count": 2, "max": 300}, {"dp": "c"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    a, b = screen_record(out, "a"), screen_record(out, "b")
+    assert a["volume"] == pytest.approx(0.5) and a["loop"] is True
+    assert b["loop"] is False and b["at"] == pytest.approx(1.5, abs=0.2)
+    assert screen_record(out, "c")["media"] == "a"
+
+
+def test_onend_is_stored_limited_and_cleared(scene, tmp_path):
+    path, _ = scene
+    steps = READY + [cmd("1", "onend", "say done"), {"run": 2}, {"dp": "set"},
+                     cmd("1", "onend", "x" * 257), {"run": 2}, {"dp": "long"},
+                     cmd("1", "onend", "clear"), {"run": 2}, {"dp": "cleared"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert screen_record(out, "set")["onend"] == "say done"
+    assert screen_record(out, "long")["onend"] == "say done"
+    assert messages_with(out, "bvp.screen.error.on_end_too_long")
+    assert screen_record(out, "cleared")["onend"] is None
+    assert messages_with(out, "bvp.screen.onend_set") and messages_with(out, "bvp.screen.onend_cleared")
+
+
+def test_info_tells_the_player(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, READY + [cmd("1", "info"), {"run": 2}])
+    assert out["errors"] == []
+    assert messages_with(out, "bvp.screen.info")
+
+
+def test_bad_words_show_the_usage(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, READY + [cmd("1", "dance"), cmd("1"), {"run": 2}])
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.screen.command_usage")) == 2
+
+
+def test_scriptevent_works_like_the_command(scene, tmp_path):
+    """旧版向けの出力には独自のコマンドが無いので、/scriptevent <接頭辞>:screen でも同じに使える。"""
+    path, _ = scene
+    steps = READY + [{"event": "badapple:screen", "message": "1 pause"}, {"run": 3}, {"dp": "paused"},
+                     {"event": "badapple:screen", "message": '1 onend "say hi there"'}, {"run": 2}, {"dp": "onend"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert state_of(out, "paused") == "paused"
+    assert screen_record(out, "onend")["onend"] == "say hi there"
+
+
+def test_the_screen_command_is_registered(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [])
+    commands = {c["name"]: c for c in out["customCommands"]}
+    screen = commands["badapple:screen"]
+    assert screen["cheatsRequired"] is False and screen["permissionLevel"] == 1
+    assert [p["type"] for p in screen["optionalParameters"]] == ["String", "Enum", "String"]
+    assert out["customEnums"]["badapple:screen_action"] == [
+        "play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info"]

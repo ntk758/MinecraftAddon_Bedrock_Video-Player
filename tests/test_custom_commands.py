@@ -19,7 +19,7 @@ from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフ�
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
-ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats", "film"}
+ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats", "film", "screen"}
 
 
 def test_manifest_uses_script_api_2():
@@ -37,7 +37,7 @@ def test_commands_are_registered_without_cheats(scene, tmp_path):
     assert set(commands) == {f"badapple:{a}" for a in ACTIONS}
     assert all(c["cheatsRequired"] is False and c["permissionLevel"] == 1 for c in commands.values())
     # 動画 ID は候補に出る (一覧に出さない動画は除く)
-    assert out["customEnums"] == {"badapple:video": ["demo"]}
+    assert out["customEnums"]["badapple:video"] == ["demo"]
     assert commands["badapple:play"]["optionalParameters"] == [{"name": "badapple:video", "type": "Enum"}]
     # setup face align のように 4 語まで並べられる (String の引数は 1 語だけなので 4 個)
     assert commands["badapple:setup"]["optionalParameters"] == [
