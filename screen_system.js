@@ -99,6 +99,14 @@ function boxFromArray(value) {
 export const MAX_MEDIA_LENGTH = 256;
 // 終わったときのコマンド (/<接頭辞>:screen <番号> onend) の長さの上限
 export const MAX_ON_END_LENGTH = 256;
+// 1 つのスクリーンのプレイリスト (動画の並び) の本数の上限
+export const MAX_PLAYLIST_LENGTH = 32;
+
+/** 保存した並びを確かめる。おかしければ null (呼ぶ側は空の並びにして、スクリーンは残す)。 */
+function validPlaylist(list) {
+  if (!Array.isArray(list) || list.length > MAX_PLAYLIST_LENGTH) return null;
+  return list.every((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_MEDIA_LENGTH) ? [...list] : null;
+}
 
 export class ScreenSession {
   constructor(fields) {
@@ -123,6 +131,9 @@ export class ScreenSession {
     this.ownerName = fields.ownerName ?? null;
     // 最後まで再生したとき (ループなら 1 周ごと) に実行するコマンド (地図の仕掛け用)。無ければ null
     this.onEnd = fields.onEnd ?? null;
+    // プレイリスト (動画 ID の並び) と、今どれを再生しているか (0 から。並びから再生していなければ -1)
+    this.playlist = fields.playlist ? [...fields.playlist] : [];
+    this.playlistIndex = fields.playlistIndex ?? -1;
     // 今の画面の範囲 (無ければ null) と、前の画面のうち片付け終わっていない範囲
     this.box = fields.box ?? null;
     this.pendingClear = fields.pendingClear ?? [];
@@ -161,6 +172,8 @@ export class ScreenSession {
       pending: this.pendingClear.map(boxToArray),
       owner: this.ownerId ? [this.ownerId, this.ownerName ?? ""] : null,
       onend: this.onEnd,
+      list: [...this.playlist],
+      item: this.playlistIndex,
     };
   }
 
@@ -199,6 +212,10 @@ export class ScreenSession {
     // コマンドだけ無しにする (捨てるとスクリーンのブロックまで消える)
     let onEnd = value.onend ?? null;
     if (onEnd !== null && !(typeof onEnd === "string" && onEnd.length > 0 && onEnd.length <= MAX_ON_END_LENGTH)) onEnd = null;
+    // プレイリストも v6.42 までの保存には無い。おかしな値でもスクリーンは捨てず、並びを空・位置を -1 にする
+    const playlist = value.list === undefined ? [] : validPlaylist(value.list) ?? [];
+    const item = value.item;
+    const playlistIndex = Number.isInteger(item) && item >= 0 && item < playlist.length ? item : -1;
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
@@ -207,7 +224,7 @@ export class ScreenSession {
       position: { x: value.pos[0], y: value.pos[1], z: value.pos[2] }, facing: value.facing, playbackState: state,
       playbackPosition: value.at, volume: value.volume, loop: value.loop, scale: value.scale, screenWidth: value.w,
       screenHeight: value.h, creationTime: value.created, box, pendingClear,
-      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd,
+      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd, playlist, playlistIndex,
     });
   }
 }
@@ -769,6 +786,57 @@ export class ScreenManager {
     const text = command === null || command === undefined ? null : String(command).trim() || null;
     if (text !== null && text.length > MAX_ON_END_LENGTH) return fail("on_end_too_long", [MAX_ON_END_LENGTH]);
     session.onEnd = text;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  // --- プレイリスト (動画の並び) の編集 ---
+
+  /** 並びの最後に足す (再生はしない)。 */
+  addToPlaylist(screenId, mediaId) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (typeof mediaId !== "string" || mediaId.length === 0 || mediaId.length > MAX_MEDIA_LENGTH) return fail("no_media", [String(mediaId)]);
+    if (session.playlist.length >= MAX_PLAYLIST_LENGTH) return fail("playlist_full", [MAX_PLAYLIST_LENGTH]);
+    session.playlist.push(mediaId);
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びの index 番目 (0 から) を外す。今の 1 本を外したら、並びの外 (-1) になる (今の動画はそのまま)。 */
+  removeFromPlaylist(screenId, index) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (!Number.isInteger(index) || index < 0 || index >= session.playlist.length) return fail("playlist_bad_index", [index + 1]);
+    session.playlist.splice(index, 1);
+    if (index === session.playlistIndex) session.playlistIndex = -1;
+    else if (index < session.playlistIndex) session.playlistIndex -= 1;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びの index 番目を 1 つ上 (delta -1) か下 (+1) へ動かす。今の位置は同じ動画についていく。 */
+  movePlaylistItem(screenId, index, delta) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    const to = index + delta;
+    if (!Number.isInteger(index) || (delta !== 1 && delta !== -1) || index < 0 || to < 0 || to >= session.playlist.length) {
+      return fail("playlist_bad_index", [index + 1]);
+    }
+    const list = session.playlist;
+    [list[index], list[to]] = [list[to], list[index]];
+    if (session.playlistIndex === index) session.playlistIndex = to;
+    else if (session.playlistIndex === to) session.playlistIndex = index;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びを空にする。 */
+  clearPlaylist(screenId) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    session.playlist = [];
+    session.playlistIndex = -1;
     this.save(session);
     return { ok: true, session };
   }

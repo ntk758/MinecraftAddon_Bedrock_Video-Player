@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_LIMITS, MAX_ON_END_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
+  DEFAULT_LIMITS, MAX_ON_END_LENGTH, MAX_PLAYLIST_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
   boxesIntersect, locationKey, makeBox,
 } from "../../screen_system.js";
 
@@ -689,4 +689,79 @@ test("a throwing onChange does not break the manager", async () => {
   assert.equal(m.play(id).ok, true);
   m.renderers.get(id).onFinished();
   assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PAUSED);
+});
+
+// ---- プレイリスト: 保存と編集 ----
+
+test("the playlist is saved and restored, and older or broken records keep the screen with an empty list", () => {
+  const session = new ScreenSession({ screenId: "s1", dimensionId: OVERWORLD, position: at(0), mediaId: "a" });
+  assert.deepEqual(session.playlist, []);
+  assert.equal(session.playlistIndex, -1);
+  session.playlist = ["a", "b"];
+  session.playlistIndex = 1;
+  const json = JSON.parse(JSON.stringify(session.toJSON()));
+  assert.deepEqual(json.list, ["a", "b"]);
+  assert.equal(json.item, 1);
+  const back = ScreenSession.fromJSON(json);
+  assert.deepEqual(back.playlist, ["a", "b"]);
+  assert.equal(back.playlistIndex, 1);
+  const older = { ...json };
+  delete older.list;
+  delete older.item;
+  assert.deepEqual(ScreenSession.fromJSON(older).playlist, []);
+  assert.equal(ScreenSession.fromJSON(older).playlistIndex, -1);
+  assert.equal(MAX_PLAYLIST_LENGTH, 32);
+  const broken = [
+    { list: 5 }, { list: Array(33).fill("a") }, { list: ["x".repeat(257)] }, { list: [""] }, { list: ["a", 3] },
+    { item: 2 }, { item: 0.5 }, { item: -2 }, { item: "0" },
+  ];
+  for (const change of broken) {
+    const loaded = ScreenSession.fromJSON({ ...json, ...change });
+    assert.notEqual(loaded, null, JSON.stringify(change));
+    if ("list" in change) assert.deepEqual(loaded.playlist, [], JSON.stringify(change));
+    assert.equal(loaded.playlistIndex, -1, JSON.stringify(change));
+  }
+});
+
+test("the playlist can be added to, up to its limit", () => {
+  const { m, storage } = manager();
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  for (let i = 0; i < 32; i++) assert.equal(m.addToPlaylist(id, `v${i}`).ok, true);
+  assert.deepEqual(m.addToPlaylist(id, "one_more"), { ok: false, reason: "playlist_full", detail: [32] });
+  assert.equal(JSON.parse(storage.data[m.sessionKey(id)]).list.length, 32);
+  assert.equal(m.addToPlaylist("s99", "a").reason, "no_screen");
+});
+
+test("removing and moving keep the current position on the same video", () => {
+  const { m } = manager();
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  const reset = (index) => {
+    m.clearPlaylist(id);
+    for (const v of ["a", "b", "c"]) m.addToPlaylist(id, v);
+    m.get(id).playlistIndex = index;
+  };
+  reset(1);
+  assert.equal(m.removeFromPlaylist(id, 0).ok, true);
+  assert.deepEqual(m.get(id).playlist, ["b", "c"]);
+  assert.equal(m.get(id).playlistIndex, 0);
+  reset(1);
+  m.removeFromPlaylist(id, 1);
+  assert.equal(m.get(id).playlistIndex, -1);
+  reset(1);
+  m.removeFromPlaylist(id, 2);
+  assert.equal(m.get(id).playlistIndex, 1);
+  reset(1);
+  assert.equal(m.movePlaylistItem(id, 1, 1).ok, true);
+  assert.deepEqual(m.get(id).playlist, ["a", "c", "b"]);
+  assert.equal(m.get(id).playlistIndex, 2);
+  reset(2);
+  m.movePlaylistItem(id, 1, 1);
+  assert.equal(m.get(id).playlistIndex, 1);
+  reset(0);
+  assert.deepEqual(m.removeFromPlaylist(id, 3), { ok: false, reason: "playlist_bad_index", detail: [4] });
+  assert.deepEqual(m.movePlaylistItem(id, 0, -1), { ok: false, reason: "playlist_bad_index", detail: [1] });
+  assert.deepEqual(m.movePlaylistItem(id, 2, 1), { ok: false, reason: "playlist_bad_index", detail: [3] });
+  assert.equal(m.clearPlaylist(id).ok, true);
+  assert.deepEqual(m.get(id).playlist, []);
+  assert.equal(m.get(id).playlistIndex, -1);
 });
