@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import json
+import multiprocessing
 import os
 import queue
 import re
@@ -89,6 +90,8 @@ def planned_video_ids(entries: list[dict], mode: str, anamorphic: bool, stage_ba
         is_vox = suffix in (VOX_SUFFIX, PMX_SUFFIX)
         three_d = is_vox or mode != "screen"
         background = entry.get("stage_background", stage_background) or (mode in PERSON_MODES and not is_vox)
+        if suffix == PMX_SUFFIX and normalize_show(entry.get("glass"))["rendered"]:
+            ids.append(rendered_video_id(video_id))  # MMD を描いた見せ場 (画像モード)
         if pair_flat and mode != "screen" and not is_vox:
             ids.append(f"{video_id}{FLAT_PAIR_SUFFIX}")
         if entry.get("anamorphic", anamorphic) and three_d and background:
@@ -1111,7 +1114,8 @@ class PackBuilderApp(tk.Tk):
     def _add_mmd(self, initial: dict | None = None, iid: str | None = None) -> None:
         """「MMD のダンスを追加」の画面を開き、選んだものを動画リストに足す (iid があれば、その行を選び直す)。"""
         from gui_mmd import MmdDialog
-        dialog = MmdDialog(self, self.tr, initial, tier=int(self.image_tier_key), priority=self.image_priority_key)
+        dialog = MmdDialog(self, self.tr, initial, tier=int(self.image_tier_key), priority=self.image_priority_key,
+                           ffmpeg=get_ffmpeg_path())
         self.wait_window(dialog)
         if dialog.result is not None:
             self.apply_mmd_settings(dialog.result, iid)
@@ -1827,7 +1831,10 @@ class PackBuilderApp(tk.Tk):
                         failures.append((clip_id, failure))
                         self.messages.put(self.tr("build.mmd_render_failed", id=clip_id, error=str(failure)))
                         continue
-                    image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True})
+                    from mvcodec.mmd_video import RENDER_PRESETS
+                    size = RENDER_PRESETS[normalize_show(glass).get("render_preset", "standard")][:2]
+                    image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True,
+                                          "render_size": size})
                 image_output = self._build_image_pack(image_entries, output, pack_name, namespace, width, height,
                                                       duration, ffmpeg, image_mode)
                 if image_output and not block_needed:
@@ -1842,6 +1849,9 @@ class PackBuilderApp(tk.Tk):
                 elif image_output and self.image_combine_var.get():
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
+                    # 何も作れなかった。描くのに失敗していれば、その理由を伝える
+                    if failures:
+                        raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
             video_names = ", ".join(e["id"] for e in video_index_entries)
             text = self.tr("build.success", output=output, videos=video_names, count=total_videos - len(failures),
@@ -1864,6 +1874,7 @@ class PackBuilderApp(tk.Tk):
 
         glass = normalize_show(entry.get("glass"))
         clip = output.with_name(f"{output.stem}_{entry['video_id']}.mp4")
+        stamp = clip.with_name(clip.name + ".json")  # 描いた設定。同じなら描き直さない
         job = mmd_video.VideoJob(
             pmx=str(entry["file_path"]), motion=entry.get("motion"), output=str(clip), audio=glass.get("audio"),
             face_motions=list(glass.get("face_motions") or []), camera_motion=glass.get("camera_motion"),
@@ -1872,6 +1883,15 @@ class PackBuilderApp(tk.Tk):
             expressions=bool(glass.get("expressions", True)), edges=bool(glass.get("edges", True)),
             self_shadow=bool(glass.get("shadows", True)), ground_shadow=bool(glass.get("shadows", True)),
             background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg)
+        fingerprint = json.loads(json.dumps(mmd_video.job_fingerprint(job)))
+        try:
+            same = clip.is_file() and json.loads(stamp.read_text(encoding="utf-8")) == fingerprint
+        except (OSError, ValueError):
+            same = False
+        if same:
+            self.messages.put(self.tr("build.mmd_render_reused", path=clip))
+            return clip
+        stamp.unlink(missing_ok=True)
         self.messages.put(self.tr("build.mmd_rendering", id=entry["video_id"],
                                   seconds=f"{float(glass.get('clip_seconds', 15.0)):g}"))
         try:
@@ -1879,6 +1899,7 @@ class PackBuilderApp(tk.Tk):
                                    cancel=lambda: _cancelled(self))
         except mmd_video.RenderCancelled:
             raise BuildCancelled() from None
+        stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
         return clip
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
@@ -1936,6 +1957,11 @@ class PackBuilderApp(tk.Tk):
             self.messages.put(self.tr("build.image_none"))
             return None
         tex_width, tex_height = image_mode_size(width, height)
+        rendered_sizes = [entry["render_size"] for entry in video_entries if entry.get("render_size")]
+        if rendered_sizes:
+            # 描いた見せ場は、描いた大きさで入れる (予算の計算がさらに縮めることはある)。同じアドオンの普通の動画も
+            # この大きさになる (コマの大きさはアドオンで 1 つ)
+            tex_width, tex_height = max(rendered_sizes, key=lambda size: size[0] * size[1])
         image_namespace = f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
         priority, tier = self.image_priority_key, self.image_tier_key
         # 明るさ・--snap・PNG の最適化 (画面に無い古い呼び出し元では既定)
@@ -2224,6 +2250,8 @@ def run_self_check_mode(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    # EXE で MMD を描く子プロセス (ProcessPoolExecutor) が、画面をもう 1 つ開かずに描く処理だけを動かすように
+    multiprocessing.freeze_support()
     if len(sys.argv) > 1 and sys.argv[1] == SELF_CHECK_FLAG:
         sys.exit(run_self_check_mode(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == RUN_CONVERTER_FLAG:

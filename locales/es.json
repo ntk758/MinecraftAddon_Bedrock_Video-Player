@@ -740,5 +740,6 @@
   "web.skipped_file": "Se omitió {title} (no se pudo crear): {error}",
   "web.skipped_summary": "{count} archivo(s) no se pudieron crear y se omitieron: {titles}",
   "build.mmd_rendering": "Renderizando el vídeo MMD: {id} (momento de {seconds} s)",
-  "build.mmd_render_failed": "No se pudo renderizar el vídeo MMD, se dejó fuera: {id} ({error})"
+  "build.mmd_render_failed": "No se pudo renderizar el vídeo MMD, se dejó fuera: {id} ({error})",
+  "build.mmd_render_reused": "Se reutiliza el vídeo MMD renderizado antes con los mismos ajustes: {path}"
 }

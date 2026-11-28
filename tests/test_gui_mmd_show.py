@@ -50,3 +50,15 @@ def test_the_figure_uses_part_of_the_budget():
     alone = gui_mmd.clip_estimate(30.0, "standard", 2, "length", None)
     shared = gui_mmd.clip_estimate(30.0, "standard", 2, "length", "max")
     assert shared["width"] * shared["height"] < alone["width"] * alone["height"]
+
+
+def test_a_start_past_the_song_is_refused():
+    s = {**gui_mmd.default_settings(), "pmx": "a.pmx", "motion": "a.vmd", "rendered": True, "clip_start": 200.0}
+    assert gui_mmd.validate(s, song_seconds=180.0) == "mmd.bad_clip"
+    assert gui_mmd.validate({**s, "clip_start": 170.0}, song_seconds=180.0) is None
+
+
+def test_not_a_number_clip_is_refused():
+    s = {**gui_mmd.default_settings(), "pmx": "a.pmx", "motion": "a.vmd", "rendered": True}
+    assert gui_mmd.validate({**s, "clip_seconds": float("inf")}) == "mmd.bad_clip"
+    assert gui_mmd.validate({**s, "clip_start": float("nan")}) == "mmd.bad_clip"

@@ -740,5 +740,6 @@
   "web.skipped_file": "{title} ignoré (création impossible) : {error}",
   "web.skipped_summary": "{count} fichier(s) n'ont pas pu être créés et ont été omis : {titles}",
   "build.mmd_rendering": "Rendu de la vidéo MMD : {id} (temps fort de {seconds} s)",
-  "build.mmd_render_failed": "Impossible de rendre la vidéo MMD, laissée de côté : {id} ({error})"
+  "build.mmd_render_failed": "Impossible de rendre la vidéo MMD, laissée de côté : {id} ({error})",
+  "build.mmd_render_reused": "Réutilisation de la vidéo MMD rendue plus tôt avec les mêmes réglages : {path}"
 }

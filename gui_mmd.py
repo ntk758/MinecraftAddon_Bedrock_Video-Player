@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -35,17 +36,20 @@ def default_settings() -> dict:
             "detail": DEFAULT_DETAIL, "expressions": True, "physics": DEFAULT_PHYSICS}
 
 
-def validate(settings: dict) -> str | None:
-    """足りない・おかしい所の翻訳キー。無ければ None。"""
+def validate(settings: dict, song_seconds: float | None = None) -> str | None:
+    """足りない・おかしい所の翻訳キー。無ければ None。song_seconds (曲の長さ) があれば、始まりがそれを超えないか見る。"""
     if not settings.get("pmx") or Path(settings["pmx"]).suffix.lower() != ".pmx":
         return "mmd.need_model"
     if not settings.get("motion") or Path(settings["motion"]).suffix.lower() not in DANCE_SUFFIXES:
         return "mmd.need_dance"
     if not any(settings.get(key) for key, _ in KIND_KEYS):
         return "mmd.need_show"
-    if settings.get("rendered") and (float(settings.get("clip_start", 0)) < 0
-                                     or float(settings.get("clip_seconds", 0)) <= 0):
-        return "mmd.bad_clip"
+    if settings.get("rendered"):
+        start, length = float(settings.get("clip_start", 0)), float(settings.get("clip_seconds", 0))
+        if not (math.isfinite(start) and math.isfinite(length)) or start < 0 or length <= 0:
+            return "mmd.bad_clip"
+        if song_seconds is not None and start >= song_seconds:
+            return "mmd.bad_clip"
     return None
 
 
@@ -97,12 +101,14 @@ def glass_settings(settings: dict) -> dict:
 class MmdDialog(tk.Toplevel):
     """「MMD のダンスを追加」の画面。閉じた後の result が選んだ設定 (やめたら None)。"""
 
-    def __init__(self, parent, tr, initial: dict | None = None, tier: int = 2, priority: str = "smooth"):
+    def __init__(self, parent, tr, initial: dict | None = None, tier: int = 2, priority: str = "smooth",
+                 ffmpeg: str | None = None):
         super().__init__(parent)
         self.tr = tr
         self.result = None
         # 見込みに使う、親の画面の Tier と優先 (MMD の画面には別の Tier を置かない)
         self.tier, self.priority = int(tier), priority
+        self.ffmpeg = ffmpeg  # 曲の長さを読む (始まりが曲を超えていないか)
         settings = {**default_settings(), **(initial or {})}
         self.title(tr("mmd.title"))
         self.transient(parent)
@@ -311,7 +317,11 @@ class MmdDialog(tk.Toplevel):
 
     def _accept(self):
         settings = self.settings()
-        problem = validate(settings)
+        song_seconds = None
+        if settings["rendered"] and settings["audio"] and self.ffmpeg:
+            from image_mode import atlas
+            song_seconds = atlas.probe_duration(settings["audio"], self.ffmpeg)
+        problem = validate(settings, song_seconds)
         if problem:
             messagebox.showerror(self.tr("mmd.title"), self.tr(problem), parent=self)
             return

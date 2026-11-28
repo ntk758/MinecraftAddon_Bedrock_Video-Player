@@ -740,5 +740,6 @@
   "web.skipped_file": "{title} пропущено (не удалось создать): {error}",
   "web.skipped_summary": "{count} файл(ов) не удалось создать, они не включены: {titles}",
   "build.mmd_rendering": "Рендер видео MMD: {id} (фрагмент {seconds} с)",
-  "build.mmd_render_failed": "Не удалось отрендерить видео MMD, пропущено: {id} ({error})"
+  "build.mmd_render_failed": "Не удалось отрендерить видео MMD, пропущено: {id} ({error})",
+  "build.mmd_render_reused": "Используется видео MMD, отрендеренное ранее с теми же настройками: {path}"
 }

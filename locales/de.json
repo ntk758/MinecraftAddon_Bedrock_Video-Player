@@ -740,5 +740,6 @@
   "web.skipped_file": "{title} übersprungen (konnte nicht erstellt werden): {error}",
   "web.skipped_summary": "{count} Datei(en) konnten nicht erstellt werden und fehlen: {titles}",
   "build.mmd_rendering": "MMD-Video wird gerendert: {id} (Höhepunkt von {seconds} s)",
-  "build.mmd_render_failed": "MMD-Video konnte nicht gerendert werden, ausgelassen: {id} ({error})"
+  "build.mmd_render_failed": "MMD-Video konnte nicht gerendert werden, ausgelassen: {id} ({error})",
+  "build.mmd_render_reused": "Das früher mit denselben Einstellungen gerenderte MMD-Video wird wiederverwendet: {path}"
 }

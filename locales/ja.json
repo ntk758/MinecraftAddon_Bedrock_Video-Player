@@ -740,5 +740,6 @@
   "web.skipped_file": "{title} は作れなかったので飛ばしました: {error}",
   "web.skipped_summary": "{count} 本は作れなかったので入れていません: {titles}",
   "build.mmd_rendering": "MMD を動画に描いています: {id} (見せ場 {seconds} 秒)",
-  "build.mmd_render_failed": "MMD の動画を描けなかったので外しました: {id} ({error})"
+  "build.mmd_render_failed": "MMD の動画を描けなかったので外しました: {id} ({error})",
+  "build.mmd_render_reused": "同じ設定で前に描いた MMD の動画を使います: {path}"
 }

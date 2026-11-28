@@ -740,5 +740,6 @@
   "web.skipped_file": "{title}는 만들 수 없어 건너뛰었습니다: {error}",
   "web.skipped_summary": "{count}개는 만들 수 없어 넣지 않았습니다: {titles}",
   "build.mmd_rendering": "MMD 동영상 렌더링 중: {id} (하이라이트 {seconds}초)",
-  "build.mmd_render_failed": "MMD 동영상을 렌더링하지 못해 뺐습니다: {id} ({error})"
+  "build.mmd_render_failed": "MMD 동영상을 렌더링하지 못해 뺐습니다: {id} ({error})",
+  "build.mmd_render_reused": "같은 설정으로 전에 렌더링한 MMD 동영상을 사용합니다: {path}"
 }

@@ -149,3 +149,57 @@ def test_rendered_id_stays_within_the_limit():
     rendered = gui.rendered_video_id(long_id)
     assert len(rendered) == 64 and rendered.endswith("_video") and rendered != long_id
     assert gui.rendered_video_id("doll") == "doll_video"
+
+
+# --- 最終レビューで見つけたこと ---
+
+def test_the_exe_calls_freeze_support_first():
+    """EXE で描く子プロセスが画面をもう 1 つ開かないように、__main__ の最初で freeze_support を呼ぶ。"""
+    import ast
+    tree = ast.parse(Path(gui.__file__).read_text(encoding="utf-8"))
+    main = next(node for node in tree.body if isinstance(node, ast.If) and "__main__" in ast.dump(node.test))
+    first = main.body[0]
+    assert isinstance(first, ast.Expr) and "freeze_support" in ast.dump(first.value)
+
+
+@needs_ffmpeg
+def test_the_rendered_clip_keeps_its_rendered_size(tmp_path):
+    """描いた見せ場は、画像モードの普通の大きさ (横 512) に縮めず、描いた大きさで入れる (予算が許す限り)。"""
+    output = tmp_path / "out.mcaddon"
+    (kind, _), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True)], output)
+    assert kind == "success", log
+    report = json.loads(output.with_suffix(".report.json").read_text(encoding="utf-8"))
+    assert (report["videos"][0]["width"], report["videos"][0]["height"]) == (96, 64)
+
+
+def test_rendered_ids_are_checked_before_building(tmp_path):
+    glass = gui_mmd.glass_settings({**gui_mmd.default_settings(), "rendered": True})
+    entries = [{"file_path": "a/alicia.pmx", "video_id": "alicia", "glass": glass},
+               {"file_path": "a/clip.mp4", "video_id": "alicia_video"}]
+    ids = gui.planned_video_ids(entries, "screen", False, None, False)
+    assert ("error.id_conflict", "alicia_video") in gui.id_problems(ids)
+
+
+@needs_ffmpeg
+def test_the_same_settings_reuse_the_rendered_mp4(tmp_path, monkeypatch):
+    calls = []
+    original = mmd_video.render_video
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(mmd_video, "render_video", counting)
+    row = entry(tmp_path, figure=False, rendered=True)
+    build(Headless(), [row], tmp_path / "out.mcaddon")
+    (kind, _), log = build(Headless(), [row], tmp_path / "out.mcaddon")
+    assert kind == "success" and len(calls) == 1, log
+    assert any("reus" in str(m).lower() for m in log)
+
+
+@needs_ffmpeg
+def test_a_failed_render_alone_reports_its_reason(tmp_path, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise mmd_video.RenderError("the start is past the song")
+    monkeypatch.setattr(mmd_video, "render_video", broken)
+    (kind, text), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True)], tmp_path / "out.mcaddon")
+    assert kind == "error" and "past the song" in text, log

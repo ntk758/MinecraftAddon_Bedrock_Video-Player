@@ -740,5 +740,6 @@
   "web.skipped_file": "无法生成 {title},已跳过:{error}",
   "web.skipped_summary": "{count} 个文件无法生成,未包含:{titles}",
   "build.mmd_rendering": "正在把 MMD 渲染成视频：{id}（精彩片段 {seconds} 秒）",
-  "build.mmd_render_failed": "无法渲染 MMD 视频，已略过：{id}（{error}）"
+  "build.mmd_render_failed": "无法渲染 MMD 视频，已略过：{id}（{error}）",
+  "build.mmd_render_reused": "使用之前以相同设置渲染的 MMD 视频：{path}"
 }

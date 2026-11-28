@@ -740,5 +740,6 @@
   "web.skipped_file": "Skipped {title} (could not be made): {error}",
   "web.skipped_summary": "{count} file(s) could not be made and were left out: {titles}",
   "build.mmd_rendering": "Rendering the MMD video: {id} (highlight of {seconds} s)",
-  "build.mmd_render_failed": "Could not render the MMD video, left out: {id} ({error})"
+  "build.mmd_render_failed": "Could not render the MMD video, left out: {id} ({error})",
+  "build.mmd_render_reused": "Reusing the MMD video rendered earlier with the same settings: {path}"
 }
