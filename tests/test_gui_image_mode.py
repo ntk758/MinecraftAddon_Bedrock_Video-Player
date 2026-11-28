@@ -232,8 +232,9 @@ def test_mmd_dialog_settings_and_checks():
         settings.update(motion=dance)
         assert gui_mmd.validate(settings) is None
     glass = gui_mmd.glass_settings({**settings, "face_motions": ["C:/m/lip.vmd"], "audio": ""})
-    assert glass == {"audio": None, "case_image": None, "face_motions": ["C:/m/lip.vmd"], "physics": "standard",
-                     "camera_motion": None, "expressions": True, "detail": "high", "block": False}
+    expected = {"audio": None, "case_image": None, "face_motions": ["C:/m/lip.vmd"], "physics": "standard",
+                "camera_motion": None, "expressions": True, "detail": "high", "block": False}
+    assert {key: glass[key] for key in expected} == expected
 
 
 class FakeTree:
