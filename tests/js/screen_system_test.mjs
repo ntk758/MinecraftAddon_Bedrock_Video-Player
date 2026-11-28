@@ -641,8 +641,9 @@ test("the on-end command is saved, restored and limited, and older records load 
   delete older.onend;
   assert.equal(ScreenSession.fromJSON(older).onEnd, null);
   assert.equal(MAX_ON_END_LENGTH, 256);
-  assert.equal(ScreenSession.fromJSON({ ...json, onend: "x".repeat(257) }), null);
-  assert.equal(ScreenSession.fromJSON({ ...json, onend: 5 }), null);
+  // おかしな onend (長すぎる・文字でない) は、スクリーンを捨てずにコマンドだけ無しにする
+  assert.equal(ScreenSession.fromJSON({ ...json, onend: "x".repeat(257) }).onEnd, null);
+  assert.equal(ScreenSession.fromJSON({ ...json, onend: 5 }).onEnd, null);
 });
 
 test("setOnEnd stores, clears and refuses long commands", async () => {

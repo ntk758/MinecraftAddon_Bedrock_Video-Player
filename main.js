@@ -4063,11 +4063,15 @@ function writeScores(work) {
   });
 }
 
-/** 終わったときのコマンドを、そのスクリーンのディメンションで実行する。失敗はログに出し、持ち主に 1 回だけ知らせる。 */
+/**
+ * 終わったときのコマンドを、そのスクリーンの位置から実行する (~ や @p がスクリーンの所を指す)。先頭の / は外す。
+ * 失敗はログに出し、持ち主に 1 回だけ知らせる。
+ */
 function runOnEnd(session, command) {
   const n = screenNumber(session.screenId);
+  const p = session.position;
   try {
-    world.getDimension(session.dimensionId).runCommand(command);
+    world.getDimension(session.dimensionId).runCommand(`execute positioned ${p.x} ${p.y} ${p.z} run ${command.replace(/^\/+/, "")}`);
   } catch (e) {
     const reason = String(e?.message ?? e).slice(0, 120);
     console.warn(`[${EVENT_NAMESPACE}] the on-end command of screen ${n} failed (${command}): ${reason}`);

@@ -155,12 +155,14 @@ def test_the_state_is_written_to_the_scoreboard(scene, tmp_path):
 def test_every_end_is_counted_and_runs_the_on_end_command(scene, tmp_path):
     path, _ = scene
     setblock = "setblock 5 64 95 minecraft:redstone_block"
-    once = drive(tmp_path / "a", {"a": path}, READY + [cmd("1", "onend", setblock),
+    setblock = f"execute positioned {BLOCK['x']} {BLOCK['y']} {BLOCK['z']} run {setblock}"
+    once = drive(tmp_path / "a", {"a": path}, READY + [cmd("1", "onend", "setblock 5 64 95 minecraft:redstone_block"),
                                                       {"runUntil": "bvp.screen.finished", "max": 600}, {"run": 3}])
     assert once["errors"] == []
     assert score(once, "badapple_ends") == 1
     assert once["commands"].count(setblock) == 1
-    looped = drive(tmp_path / "b", {"a": path}, READY + [cmd("1", "onend", setblock), cmd("1", "loop", "on"), {"run": 400}])
+    looped = drive(tmp_path / "b", {"a": path}, READY + [cmd("1", "onend", "/setblock 5 64 95 minecraft:redstone_block"),
+                                                        cmd("1", "loop", "on"), {"run": 400}])
     assert looped["errors"] == []
     assert score(looped, "badapple_ends") == 2
     assert looped["commands"].count(setblock) == 2
@@ -169,7 +171,7 @@ def test_every_end_is_counted_and_runs_the_on_end_command(scene, tmp_path):
 
 def test_a_failing_on_end_command_keeps_playing_and_is_told_once(scene, tmp_path):
     path, _ = scene
-    steps = READY + [{"failCommands": ["nonsense"]}, cmd("1", "onend", "nonsense here"), cmd("1", "loop", "on"), {"run": 400}]
+    steps = READY + [{"failCommands": [f"execute positioned {BLOCK['x']} {BLOCK['y']} {BLOCK['z']} run nonsense"]}, cmd("1", "onend", "nonsense here"), cmd("1", "loop", "on"), {"run": 400}]
     out = drive(tmp_path / "addon", {"a": path}, steps)
     assert out["errors"] == []
     assert score(out, "badapple_ends") == 2

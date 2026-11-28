@@ -195,9 +195,10 @@ export class ScreenSession {
     const owner = value.owner ?? null;
     if (owner !== null && !(Array.isArray(owner) && owner.length === 2 && owner.every((s) => typeof s === "string" && s.length <= 64)
                             && owner[0].length > 0)) return null;
-    // 終わったときのコマンドは v6.42 までの保存には無い (undefined)
-    const onEnd = value.onend ?? null;
-    if (onEnd !== null && !(typeof onEnd === "string" && onEnd.length > 0 && onEnd.length <= MAX_ON_END_LENGTH)) return null;
+    // 終わったときのコマンドは v6.42 までの保存には無い (undefined)。おかしな値 (上限の違う版の保存など) でもスクリーンは捨てず、
+    // コマンドだけ無しにする (捨てるとスクリーンのブロックまで消える)
+    let onEnd = value.onend ?? null;
+    if (onEnd !== null && !(typeof onEnd === "string" && onEnd.length > 0 && onEnd.length <= MAX_ON_END_LENGTH)) onEnd = null;
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
