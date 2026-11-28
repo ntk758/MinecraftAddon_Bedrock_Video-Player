@@ -35,32 +35,71 @@ def _canvas_size(aspect: str) -> tuple[int, int]:
     return ASPECTS[aspect]
 
 
+# クレジットの文字のフォント。日本語・中国語・韓国語も描けるものを先に探す (Pillow の既定のフォントには無く、四角になる)
+CREDIT_FONTS = (
+    "C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/msgothic.ttc",
+    "C:/Windows/Fonts/malgun.ttf", "C:/Windows/Fonts/msyh.ttc",
+    "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+)
+CREDIT_MARGIN = 40
+CREDIT_MIN_SIZE = 14
+
+
+def credit_font_path() -> str | None:
+    """日本語の入ったフォントの場所 (無ければ None。そのときは Pillow の既定のフォント)。"""
+    return next((path for path in CREDIT_FONTS if Path(path).is_file()), None)
+
+
+def _credit_font(size: int):
+    from PIL import ImageFont
+
+    path = credit_font_path()
+    if path is not None:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size=size)
+
+
 @lru_cache(maxsize=8)
 def _credit_layer(aspect: str, credit: str):
-    """クレジットの文字 (影つき) を描いた部分: (上, 左, RGB, 不透明度 0〜1)。無ければ None。"""
-    from PIL import Image, ImageDraw, ImageFont
+    """クレジットの文字 (影つき) を描いた部分: (上, 左, RGB, 不透明度 0〜1)。枠の幅 (両端の余白の内側) に入るまで
+    文字を小さくし、それでも入らなければ後ろを … で切る。"""
+    from PIL import Image, ImageDraw
 
     width, height = _canvas_size(aspect)
     vertical = height > width
-    font = ImageFont.load_default(size=44 if vertical else 34)
+    room = width - 2 * CREDIT_MARGIN
     probe = ImageDraw.Draw(Image.new("L", (1, 1)))
-    left, top, right, bottom = (int(v) for v in probe.textbbox((0, 0), credit, font=font))
-    text_w, text_h = right - left, bottom - top
     pad = 4
-    layer = Image.new("RGBA", (text_w + pad * 2 + 2, text_h + pad * 2 + 2), (0, 0, 0, 0))
+
+    def measure(text, font):
+        left, top, right, bottom = (int(v) for v in probe.textbbox((0, 0), text, font=font))
+        return left, top, right - left + pad * 2 + 2, bottom - top + pad * 2 + 2
+
+    size = 44 if vertical else 34
+    font = _credit_font(size)
+    while measure(credit, font)[2] > room and size > CREDIT_MIN_SIZE:
+        size -= 2
+        font = _credit_font(size)
+    text = credit
+    while measure(text, font)[2] > room and len(text) > 1:
+        text = text[:-2] + "…"
+    left, top, layer_w, layer_h = measure(text, font)
+    layer = Image.new("RGBA", (layer_w, layer_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    draw.text((pad - left + 2, pad - top + 2), credit, font=font, fill=(*CREDIT_SHADOW, 200))
-    draw.text((pad - left, pad - top), credit, font=font, fill=(*CREDIT_COLOUR, 255))
-    margin = 40
+    draw.text((pad - left + 2, pad - top + 2), text, font=font, fill=(*CREDIT_SHADOW, 200))
+    draw.text((pad - left, pad - top), text, font=font, fill=(*CREDIT_COLOUR, 255))
     if vertical:
         # 縦: 下の余白の、下から 1/16 の高さの所に真ん中寄せ
         x = (width - layer.width) // 2
         y = height - height // 16 - layer.height
     else:
-        x = width - margin - layer.width
-        y = height - margin - layer.height
+        x = width - CREDIT_MARGIN - layer.width
+        y = height - CREDIT_MARGIN - layer.height
     x, y = max(0, x), max(0, y)
-    array = np.asarray(layer, dtype=np.float32)
+    array = np.asarray(layer, dtype=np.float32)[:height - y, :width - x]
     return y, x, array[..., :3], array[..., 3:] / 255.0
 
 

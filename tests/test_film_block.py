@@ -17,9 +17,11 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフィクスチャ)
+from test_anamorphic import START, busy, setup_anchor  # noqa: E402,F401 (busy はフィクスチャ)
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
+NL = chr(10)
 SETUP = [{"command": "badapple:setup"}, {"tick": 1}, {"command": "badapple:play", "args": ["demo"]}, {"tick": 2}]
 
 
@@ -160,3 +162,58 @@ def test_film_texts_are_translated():
         texts = json.loads(path.read_text(encoding="utf-8"))
         for key in ("film_on", "film_off", "film_none", "film_done"):
             assert texts.get(f"addon.{key}"), f"{path.name}: addon.{key}"
+
+
+def record_stage_eyes(work):
+    """drive の prepare: だまし絵を描いた目の位置 (舞台の内側の座標) を globalThis.__bvpProbe に残す。"""
+    main = work / "main.js"
+    text = main.read_text(encoding="utf-8")
+    line = "    this.lastEye = eye;" + NL
+    assert text.count(line) == 1
+    main.write_text(text.replace(line, line + "    (globalThis.__bvpProbe ??= []).push({ ...eye });" + NL), encoding="utf-8")
+
+
+def test_trick_art_is_drawn_from_the_film_camera(busy, tmp_path):
+    """だまし絵は、撮っている人の体 (頭) ではなく、撮影のカメラの位置から見た絵を描く (崩れた絵を撮らない)。"""
+    path, data, _volumes = busy[1]
+    steps = [dict(START), {"event": "badapple:setup"}, {"event": "badapple:start"}, {"tick": 3},
+             {"command": "badapple:film"}, {"tick": 40}]
+    out = drive(tmp_path / "addon", {"stage": path}, steps, prepare=record_stage_eyes)
+    assert out["errors"] == []
+    anchor = setup_anchor(data)
+    cameras = [c["options"]["location"] for c in out["cameraCalls"] if c["op"] == "set"]
+    assert cameras
+    # setup の向きは北 (回していない)。舞台の内側の座標は、横が anchor から 1 マス (側壁) 内側
+    expected = [(c["x"] - anchor["x"] - 1, c["y"] - anchor["y"], c["z"] - anchor["z"]) for c in cameras]
+    eyes = [(e["x"], e["y"], e["z"]) for e in out["probe"] or []]
+    matched = [e for e in eyes if any(all(abs(a - b) < 1e-6 for a, b in zip(e, x)) for x in expected)]
+    assert len(matched) >= 3, (eyes[-3:], expected[-3:])
+
+
+def test_film_after_stop_is_refused_until_it_plays_again(scene, tmp_path):
+    """stop で消した画面は撮らない (断る)。もう一度再生すれば撮れる。"""
+    path, _ = scene
+    steps = SETUP + [{"command": "badapple:stop"}, {"tick": 2}, {"command": "badapple:film"}, {"tick": 3}, {"mark": "x"}]
+    out = drive(tmp_path / "a", {"demo": path}, steps)
+    assert out["errors"] == []
+    assert sets(out) == [] and said(out, "film_none")
+    again = drive(tmp_path / "b", {"demo": path}, steps + [{"command": "badapple:play", "args": ["demo"]}, {"tick": 2},
+                                                           {"command": "badapple:film"}, {"tick": 3}])
+    assert again["errors"] == []
+    assert sets(again)
+
+
+def test_a_ceiling_screen_is_not_filmed_from_under_the_floor(scene, tmp_path):
+    """天井の画面は下から見上げる。カメラは撮り始めた人の目の高さより下へ行かない (地面の中から撮らない)。"""
+    path, _ = scene
+    steps = [{"command": "badapple:setup", "args": ["ceiling"]}, {"tick": 1}, {"command": "badapple:play", "args": ["demo"]},
+             {"tick": 2}, {"command": "badapple:film"}, {"tick": 60}]
+    out = drive(tmp_path / "addon", {"demo": path}, steps)
+    assert out["errors"] == []
+    moves = sets(out)
+    assert moves
+    eye = 64 + 1.62
+    assert min(m["options"]["location"]["y"] for m in moves) >= eye - 1e-6
+    # 見上げる (注視点はカメラより上)
+    first = moves[0]["options"]
+    assert first["facingLocation"]["y"] > first["location"]["y"]

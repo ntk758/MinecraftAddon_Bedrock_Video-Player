@@ -136,3 +136,34 @@ def test_reframe_video_makes_it_vertical(tmp_path):
 def test_write_preview_video_refuses_an_empty_preview(tmp_path):
     with pytest.raises(pv.PreviewVideoError):
         pv.write_preview_video(make_preview(count=0), tmp_path / "none.mp4")
+
+
+LONG_CREDIT = "Block & Image Video Player - MMD dance by someone, model by someone else, music by a third person"
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "16:9"])
+def test_a_long_credit_is_shrunk_to_fit_the_frame(aspect):
+    rgb = np.full((9, 16, 3), 200, np.uint8)
+    width = pv.ASPECTS[aspect][0]
+    plain = pv.place_frame(rgb, aspect, None)
+    credited = pv.place_frame(rgb, aspect, LONG_CREDIT)
+    columns = np.where((credited != plain).any(axis=(0, 2)))[0]
+    assert len(columns) > 0
+    # 端から余白 (40) の内側に収まる (切れない)
+    assert columns.min() >= 40 - 4 and columns.max() <= width - 40 + 4
+
+
+def test_japanese_credit_is_drawn_with_real_glyphs():
+    if pv.credit_font_path() is None:
+        pytest.skip("日本語の入ったフォントが無い")
+    rgb = picture()
+    assert not np.array_equal(pv.place_frame(rgb, "9:16", "あ"), pv.place_frame(rgb, "9:16", "ミ"))
+
+
+@needs_ffmpeg
+def test_reframe_with_a_long_credit_works(tmp_path):
+    source = tmp_path / "wide.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=1",
+                    "-pix_fmt", "yuv420p", str(source)], check=True)
+    output = pv.reframe_video(source, tmp_path / "tall.mp4", aspect="9:16", credit=LONG_CREDIT + " / ダンス")
+    assert (probe_media(output)["width"], probe_media(output)["height"]) == (1080, 1920)

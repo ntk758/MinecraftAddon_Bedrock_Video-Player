@@ -494,6 +494,8 @@ class VideoPlayer {
     this.background = null;
     this.stagePalettes = new Map();
     this.lastEye = null;
+    // stop で消した (再生・シークで描き直すまで、画面は見えない)。撮影用のカメラはこの画面を撮らない
+    this.cleared = false;
     this.viewDrawn = false;
     this.viewIterator = null;
     this.viewRedrawPending = false;
@@ -1417,9 +1419,10 @@ class VideoPlayer {
     let bestDistance = Infinity;
     for (const player of world.getAllPlayers()) {
       if (player.dimension?.id !== this.dimension.id) continue;
-      let head;
+      // 撮影用のカメラ (film) で撮っている人は、体ではなくカメラの位置から見た絵にする (崩れた絵を撮らない)
+      let head = filmViewers.get(player.id)?.eye;
       try {
-        head = player.getHeadLocation();
+        head ??= player.getHeadLocation();
       } catch (e) {
         continue;
       }
@@ -1782,6 +1785,7 @@ class VideoPlayer {
 
   /** 先頭から再生する。 */
   restart() {
+    this.cleared = false;
     this.stopPlayback();
     this.frameIterator = null;
     this.currentFrame = 0;
@@ -1822,6 +1826,7 @@ class VideoPlayer {
 
   /** 一時停止・シーク位置から再生を続ける。 */
   resume() {
+    this.cleared = false;
     if (!this.videoData || this.currentFrame >= this.frameCount) {
       this.restart();
       return;
@@ -1859,6 +1864,7 @@ class VideoPlayer {
     this.frameIterator = null;
     this.currentFrame = 0;
     this.forceRedraw = true;
+    this.cleared = true;
     this.invalidateBoard();
     this.viewDrawn = false;
     this.viewRedrawPending = false;
@@ -1919,6 +1925,7 @@ class VideoPlayer {
 
   seekToFrame(targetFrame, onDone = null) {
     if (!this.videoData || !this.ensureDecodedData()) return;
+    this.cleared = false;
     targetFrame = Math.max(0, Math.min(targetFrame, this.frameCount - 1));
 
     // 再生中のフレーム描画とシーク描画が混ざらないよう一旦止める
@@ -3029,7 +3036,7 @@ function filmBoxOf(vp) {
 function filmTargetFor(player) {
   let best = null;
   for (const [key, vp] of activePlayers) {
-    if (!vp.videoData || vp.dimension?.id !== player.dimension?.id) continue;
+    if (!vp.videoData || vp.cleared || vp.dimension?.id !== player.dimension?.id) continue;
     const { center } = filmBoxOf(vp);
     const d = Math.hypot(center.x - player.location.x, center.y - player.location.y, center.z - player.location.z);
     if (!best || d < best.d) best = { key, vp, d };
@@ -3072,8 +3079,10 @@ function updateFilm() {
       endFilm(id, "film_done");
       continue;
     }
+    if (shot.floorY !== null && pose.location.y < shot.floorY) pose.location.y = shot.floorY;
     try {
       player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: FILM_EASE_SECONDS } });
+      shot.eye = pose.location;
     } catch (e) {
       console.warn(`[${EVENT_NAMESPACE}] could not move the camera: ${e}`);
       endFilm(id, null);
@@ -3098,8 +3107,18 @@ function toggleFilm(player, message) {
   }
   const total = filmDuration((message ?? "").trim().split(/\s+/).filter(Boolean));
   // だまし絵は決まった 1 か所からしか正しく見えないので、回り込まない
+  // 天井の画面は下から見上げるので、カメラを打った人の目の高さより下へは下げない (床・地面の中から撮らない)
+  let floorY = null;
+  if (target.vp.anchor.ceiling) {
+    try {
+      floorY = player.getHeadLocation().y;
+    } catch (e) {
+      floorY = player.location.y + 1.62;
+    }
+  }
   filmViewers.set(player.id, {
     key: target.key, box: filmBoxOf(target.vp), startTick: system.currentTick, total, orbit: !isAnamorphic(target.vp.videoData),
+    floorY,
   });
   notifyPlayer(player, "film_on", Math.round(total), EVENT_PREFIX);
   if (filmLoop === null) filmLoop = system.runInterval(updateFilm, 1);
