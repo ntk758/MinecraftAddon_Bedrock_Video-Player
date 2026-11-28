@@ -417,7 +417,7 @@ function toggleFilm(player, args) {
     endFilm(player.id, "film_off");
     return;
   }
-  const box = screenEntity() ? filmBoxOfScreen() : null;
+  const box = screenEntity() && state.mode !== STOPPED ? filmBoxOfScreen() : null;
   if (!box) {
     player.sendMessage(tr("film_none", NAMESPACE));
     return;
@@ -603,6 +603,7 @@ function stop() {
   trace("stop");
   syncScreen();
   notify("stopped");
+  endFilms(); // リモコンの停止でも撮影を止める
 }
 
 function seek(args) {
@@ -736,7 +737,7 @@ function runAction(action, args, player) {
     case "start": start(); break;
     case "pause": pause(); break;
     case "resume": resume(); break;
-    case "stop": stop(); endFilms(); break;
+    case "stop": stop(); break;
     case "seek": seek(args); break;
     case "method": setMethod(args); break;
     case "list": list(); break;

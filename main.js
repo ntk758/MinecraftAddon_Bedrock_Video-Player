@@ -2748,6 +2748,7 @@ function stopAndClearAll(dimension) {
   }
   vp.stopAndClear();
   notify("clearing");
+  endFilms(); // リモコンの停止でも撮影を止める
 }
 
 /** 再生の計測結果を表示する (/scriptevent <接頭辞>:stats)。再生中でも、再生が終わった後でもよい。 */
@@ -3139,7 +3140,6 @@ function runAction(action, message, player) {
       break;
     case "stop":
       stopAndClearAll(dimension);
-      endFilms();
       break;
     case "film":
       toggleFilm(player, event.message);

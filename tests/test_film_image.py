@@ -103,6 +103,13 @@ def test_going_to_another_dimension_ends_the_film(tmp_path):
 
 
 @needs_node
+def test_film_after_stop_is_refused(tmp_path):
+    out = run(tmp_path, READY + [{"cmd": "stop"}, {"tick": 1}, {"cmd": "film"}, {"tick": 3}])
+    assert sets(out) == []
+    assert said(out, "film_none")
+
+
+@needs_node
 def test_film_ends_by_itself(tmp_path):
     out = run(tmp_path, READY + [{"cmd": "film", "arg": "1 5"}, {"tick": 110}])
     assert out["log"]["cameras"][-1] == ["clear"]
