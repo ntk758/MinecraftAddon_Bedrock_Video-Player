@@ -37,6 +37,7 @@ from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前から
 )
 from mvcodec import truncation
 from mvcodec.fileio import work_dir
+from gui_mmd import normalize_show
 from mvcodec.limits import MAX_ID_LENGTH, shorten_id
 from mvcodec.stage import stage_geometry
 from pack_metadata import PACK_VERSION, RELEASE_NOTES, version_text  # noqa: F401 (PACK_VERSION はテストが使う)
@@ -57,6 +58,22 @@ SELF_CHECK_FLAG = "--self-check"
 
 class BuildCancelled(Exception):
     """作っている途中で、中止のボタンかウィンドウを閉じて止めた。"""
+
+
+RENDERED_SUFFIX = "_video"
+
+
+def rendered_video_id(video_id: str) -> str:
+    """MMD を動画に描いたものの動画 ID (<ID>_video)。同じモデルの水槽の人物 (<ID>) と並べられ、MAX_ID_LENGTH に収まる。"""
+    return f"{video_id[:MAX_ID_LENGTH - len(RENDERED_SUFFIX)]}{RENDERED_SUFFIX}"
+
+
+def _hex_colour(text: str | None, default=(32, 36, 48)) -> tuple:
+    text = (text or "").lstrip("#")
+    try:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4)) if len(text) == 6 else default
+    except ValueError:
+        return default
 
 
 def planned_video_ids(entries: list[dict], mode: str, anamorphic: bool, stage_background: str | None,
@@ -103,6 +120,16 @@ def kill_process_tree(process: subprocess.Popen) -> None:
             process.kill()
     except (OSError, subprocess.SubprocessError):
         pass
+
+
+def _in_image_pack(entry: dict, image_mode: bool) -> bool:
+    """画像モードのアドオンに入るか (描いた見せ場・水槽を選んだ MMD・「画像モードも作る」のときの普通の動画)。"""
+    suffix = Path(entry["file_path"]).suffix.lower()
+    if entry.get("rendered"):
+        return True
+    if suffix == PMX_SUFFIX:
+        return bool(entry.get("glass")) and normalize_show(entry["glass"])["figure"]
+    return image_mode and suffix != VOX_SUFFIX
 
 
 def _cancelled(app) -> bool:
@@ -1650,7 +1677,7 @@ class PackBuilderApp(tk.Tk):
                         thumbnail = temp / f"thumb_{video_id}.png"
 
                         glass = entry.get("glass")
-                        if video.suffix.lower() == PMX_SUFFIX and glass and not glass.get("block", True):
+                        if video.suffix.lower() == PMX_SUFFIX and glass and not normalize_show(glass)["block"]:
                             # MMD は画像モードの人物が主。ブロックモードの立体は、選んだときだけ作る
                             self.messages.put(self.tr("build.mmd_image_only", id=video_id))
                             continue
@@ -1785,6 +1812,22 @@ class PackBuilderApp(tk.Tk):
                 _check_cancel(self)
                 failed_ids = {video_id for video_id, _ in failures}
                 image_entries = [entry for entry in video_entries if entry["video_id"] not in failed_ids]
+                # MMD の「動画に描く」: 見せ場を MP4 に描き、普通の動画として同じ画像モードのアドオンに入れる
+                for entry in list(image_entries):
+                    glass = entry.get("glass")
+                    if Path(entry["file_path"]).suffix.lower() != PMX_SUFFIX or not normalize_show(glass)["rendered"]:
+                        continue
+                    total_videos += 1
+                    clip_id = rendered_video_id(str(entry["video_id"]))
+                    try:
+                        clip = self._render_mmd_clip(entry, output, ffmpeg)
+                    except BuildCancelled:
+                        raise
+                    except Exception as failure:  # noqa: BLE001 (描けなくても、ほかの見せ方と動画は作る。#197 と同じ)
+                        failures.append((clip_id, failure))
+                        self.messages.put(self.tr("build.mmd_render_failed", id=clip_id, error=str(failure)))
+                        continue
+                    image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True})
                 image_output = self._build_image_pack(image_entries, output, pack_name, namespace, width, height,
                                                       duration, ffmpeg, image_mode)
                 if image_output and not block_needed:
@@ -1795,7 +1838,7 @@ class PackBuilderApp(tk.Tk):
                         report.replace(output.with_suffix(".report.json"))
                     self.messages.put(self.tr("build.image_only", output=output))
                     video_index_entries = [{"id": entry["video_id"]} for entry in image_entries
-                                           if image_mode or entry.get("glass")]
+                                           if _in_image_pack(entry, image_mode)]
                 elif image_output and self.image_combine_var.get():
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
@@ -1814,6 +1857,29 @@ class PackBuilderApp(tk.Tk):
                 self.messages.put(("cancelled", self.tr("build.cancelled")))
             else:
                 self.messages.put(("error", str(error)))
+
+    def _render_mmd_clip(self, entry: dict, output: Path, ffmpeg: str) -> Path:
+        """MMD の見せ場を、出力の隣の <出力の名前>_<ID>.mp4 に描く。中止なら BuildCancelled、失敗なら例外のまま。"""
+        from mvcodec import mmd_video
+
+        glass = normalize_show(entry.get("glass"))
+        clip = output.with_name(f"{output.stem}_{entry['video_id']}.mp4")
+        job = mmd_video.VideoJob(
+            pmx=str(entry["file_path"]), motion=entry.get("motion"), output=str(clip), audio=glass.get("audio"),
+            face_motions=list(glass.get("face_motions") or []), camera_motion=glass.get("camera_motion"),
+            preset=glass.get("render_preset", "standard"), seconds=float(glass.get("clip_seconds", 15.0)),
+            start=float(glass.get("clip_start", 0.0)), physics=glass.get("physics", "standard"),
+            expressions=bool(glass.get("expressions", True)), edges=bool(glass.get("edges", True)),
+            self_shadow=bool(glass.get("shadows", True)), ground_shadow=bool(glass.get("shadows", True)),
+            background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg)
+        self.messages.put(self.tr("build.mmd_rendering", id=entry["video_id"],
+                                  seconds=f"{float(glass.get('clip_seconds', 15.0)):g}"))
+        try:
+            mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
+                                   cancel=lambda: _cancelled(self))
+        except mmd_video.RenderCancelled:
+            raise BuildCancelled() from None
+        return clip
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""
@@ -1847,7 +1913,12 @@ class PackBuilderApp(tk.Tk):
         figures = []
         for entry in video_entries:
             path = Path(entry["file_path"])
-            if path.suffix.lower() == PMX_SUFFIX and entry.get("glass"):
+            if entry.get("rendered"):
+                # MMD を描いた見せ場の動画は、「画像モードも作る」を選んでいなくても入れる
+                sources.append((path, str(entry["video_id"])))
+            elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass") and not normalize_show(entry["glass"])["figure"]:
+                continue  # 水槽を選んでいない (動画に描く・ブロックだけ)
+            elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass"):
                 glass = entry["glass"]
                 figures.append({"id": str(entry["video_id"]), "title": path.stem, "pmx": str(path),
                                 "motion": entry.get("motion"), "audio": glass.get("audio"),
