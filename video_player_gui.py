@@ -735,6 +735,9 @@ class PackBuilderApp(tk.Tk):
         # 作ったアドオンのプレビューの GIF (mvcodec/preview.py)。building_previews は作っている途中の分
         self.last_previews: list[Path] = []
         self.building_previews: list[Path] = []
+        # 書き出せる動画 (gui_preview_export の source: ブロックの動画のプレビューと、MMD を描いた見せ場)
+        self.last_exports: list[dict] = []
+        self.building_exports: list[dict] = []
         self.wizard = None
         self._set_option_labels(DEFAULT_PALETTE, DEFAULT_DITHER, DEFAULT_DEVICE, DEFAULT_MODE)
         self.namespace_var.trace_add("write", lambda *_: self._update_command_hint())
@@ -1072,6 +1075,8 @@ class PackBuilderApp(tk.Tk):
             ttk.Button(build_bar, text=tr("after.open_folder"), command=self.open_output_folder, state=after_state),
             ttk.Button(build_bar, text=tr("after.import"), command=self.import_output, state=after_state),
             ttk.Button(build_bar, text=tr("after.guide_button"), command=self._show_play_guide, state=after_state),
+            ttk.Button(build_bar, text=tr("after.export"), command=self.export_preview_video,
+                       state="normal" if self.last_exports else "disabled"),
             ttk.Button(build_bar, text=tr("after.preview"), command=self.open_preview,
                        state="normal" if self.last_previews else "disabled"),
         ]
@@ -1650,6 +1655,7 @@ class PackBuilderApp(tk.Tk):
         anamorphic: bool = False, stage_background: str | None = None, mmd_extreme: bool = False,
         pair_flat: bool = False, image_mode: bool = False,
     ) -> None:
+        self.building_exports = []
         try:
             ffmpeg = get_ffmpeg_path()
             if not ffmpeg:
@@ -1809,6 +1815,12 @@ class PackBuilderApp(tk.Tk):
                     self.messages.put(self.tr("build.videos_index"))
                     video_index_entries = build_addon(output, videos, pack_name, namespace, addon_language)
                     self.building_previews = self._write_previews(output, videos)
+                    # 書き出せるもの: 一覧に出す動画。音は元の動画から (2D 版の対などは音を借りる動画の元から)
+                    sources = {str(entry["video_id"]): entry["file_path"] for entry in video_entries}
+                    self.building_exports += [
+                        {"kind": "preview", "id": v["id"], "frames_js": v["frames_js"],
+                         "audio": sources.get(v["id"]) or sources.get(v.get("audio_from"))}
+                        for v in videos if not v.get("hidden")]
 
             # MMD の人物 (画像モードのガラスケース) があれば、画面の「画像モードも作る」が無くても画像モードを作る
             if image_mode or any(entry.get("glass") for entry in video_entries):
@@ -1831,6 +1843,7 @@ class PackBuilderApp(tk.Tk):
                         failures.append((clip_id, failure))
                         self.messages.put(self.tr("build.mmd_render_failed", id=clip_id, error=str(failure)))
                         continue
+                    self.building_exports.append({"kind": "clip", "id": clip_id, "path": str(clip)})
                     from mvcodec.mmd_video import RENDER_PRESETS
                     size = RENDER_PRESETS[normalize_show(glass).get("render_preset", "standard")][:2]
                     image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True,
@@ -2040,10 +2053,13 @@ class PackBuilderApp(tk.Tk):
                     if ok:
                         self.last_output = self.building_output
                         self.last_previews = list(self.building_previews)
+                        self.last_exports = list(getattr(self, "building_exports", []))
                         for button in self.after_buttons:
                             button.configure(state="normal")
                         if not self.last_previews:
                             self.after_buttons[-1].configure(state="disabled")
+                        if not self.last_exports:
+                            self.after_buttons[-2].configure(state="disabled")
                         self._append_log(text)
                         self._append_log(self.play_guide_text())
                     else:
@@ -2131,6 +2147,49 @@ class PackBuilderApp(tk.Tk):
         for path in written:
             self.messages.put(self.tr("build.preview", path=path))
         return written
+
+    def export_preview_video(self) -> None:
+        """「動画を書き出す」: 書き出すもの・形・クレジットを選び、保存先を決めて、別のスレッドで MP4 にする。"""
+        from tkinter import filedialog
+
+        from gui_preview_export import ExportDialog, default_output
+
+        if not self.last_exports or self.last_output is None:
+            messagebox.showinfo(self.tr("export.title"), self.tr("export.none"))
+            return
+        dialog = ExportDialog(self, self.tr, self.last_exports)
+        self.wait_window(dialog)
+        if not dialog.result:
+            return
+        choice = dialog.result
+        suggested = default_output(self.last_output, choice["source"], choice["aspect"])
+        target = filedialog.asksaveasfilename(
+            title=self.tr("export.title"), initialdir=str(suggested.parent), initialfile=suggested.name,
+            defaultextension=".mp4", filetypes=[("MP4", "*.mp4")])
+        if not target:
+            return
+        ffmpeg = get_ffmpeg_path()
+        if not ffmpeg:
+            messagebox.showerror(self.tr("export.title"), self.tr("build.ffmpeg_missing"))
+            return
+        self._export_in_background(choice["source"], Path(target), choice["aspect"], choice["credit"], ffmpeg)
+
+    def _export_in_background(self, source: dict, output: Path, aspect: str, credit: str, ffmpeg: str):
+        """書き出しを別のスレッドで行い、始めた・できた・失敗したをログ (messages の文字) に出す。スレッドを返す。"""
+        import gui_preview_export
+
+        def work():
+            self.messages.put(self.tr("export.running", id=source["id"], path=output))
+            try:
+                written = gui_preview_export.export_source(source, output, aspect=aspect, credit=credit, ffmpeg=ffmpeg)
+            except Exception as error:  # noqa: BLE001 (書き出せなくても、アドオンと画面はそのまま使える)
+                self.messages.put(self.tr("export.failed", id=source["id"], error=error))
+                return
+            self.messages.put(self.tr("export.done", path=written))
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        return thread
 
     def open_preview(self) -> None:
         from gui_wizard import open_file
