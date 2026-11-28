@@ -765,3 +765,147 @@ test("removing and moving keep the current position on the same video", () => {
   assert.deepEqual(m.get(id).playlist, []);
   assert.equal(m.get(id).playlistIndex, -1);
 });
+
+// ---- プレイリスト: 並びから再生し、終わったら次へ ----
+
+function okPrepare(session, scale) {
+  const box = makeBox({ x: session.position.x, y: session.position.y + 1, z: session.position.z },
+    { x: session.position.x + 3 * scale, y: session.position.y + 2 * scale, z: session.position.z });
+  return Promise.resolve({ ok: true, width: 4 * scale, height: 2 * scale, box });
+}
+
+function listScreen(m, videos, x = 0) {
+  const id = m.create({ dimensionId: OVERWORLD, position: at(x) }).session.screenId;
+  for (const v of videos) m.addToPlaylist(id, v);
+  return id;
+}
+
+const prepares = (r) => r.calls.filter((c) => c[0] === "prepare").map((c) => c[1]);
+
+test("a playlist plays in order, stops after the last one, or loops back to the first", async () => {
+  const { m } = manager();
+  const id = listScreen(m, ["a", "b"]);
+  assert.equal((await m.playFromPlaylist(id, 0)).ok, true);
+  const r = m.renderers.get(id);
+  assert.equal(m.get(id).mediaId, "a");
+  assert.equal(m.get(id).playlistIndex, 0);
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PLAYING);
+  await r.onFinished();
+  assert.equal(m.get(id).mediaId, "b");
+  assert.equal(m.get(id).playlistIndex, 1);
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PLAYING);
+  assert.deepEqual(r.calls.filter((c) => c[0] === "play").at(-1), ["play", true]);
+  await r.onFinished();
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PAUSED);
+  assert.equal(m.get(id).playlistIndex, 1);
+  m.setLoop(id, true);
+  assert.equal((await m.playFromPlaylist(id, 1)).ok, true);
+  await r.onFinished();
+  assert.equal(m.get(id).mediaId, "a");
+  assert.equal(m.get(id).playlistIndex, 0);
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PLAYING);
+});
+
+test("while switching to the next video the session is marked, and the last state event is playing", async () => {
+  let release = null;
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (mediaId === "b"
+    ? new Promise((resolve) => { release = () => resolve(okPrepare(session, scale)); }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b"]);
+  await m.playFromPlaylist(id, 0);
+  const events = [];
+  m.onChange = (e) => events.push([e.type, e.session?.switching, e.session?.playbackState]);
+  const done = m.renderers.get(id).onFinished();
+  await Promise.resolve();
+  assert.equal(m.get(id).switching, true);
+  release();
+  await done;
+  assert.equal(m.get(id).switching, false);
+  assert.deepEqual(events.at(-1), ["state", false, PLAYBACK_STATES.PLAYING]);
+  assert.ok(events.filter(([type, switching]) => type === "state" && !switching)
+    .every(([, , state]) => state === PLAYBACK_STATES.PLAYING), JSON.stringify(events));
+});
+
+test("a video that cannot be prepared is skipped, and the owner is told once", async () => {
+  const bad = new Set(["b"]);
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (bad.has(mediaId)
+    ? Promise.resolve({ ok: false, reason: "no_media", detail: [mediaId] }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b", "c"]);
+  const skipped = [];
+  m.onChange = (e) => { if (e.type === "skipped") skipped.push([e.mediaId, e.first]); };
+  await m.playFromPlaylist(id, 0);
+  await m.renderers.get(id).onFinished();
+  assert.equal(m.get(id).mediaId, "c");
+  assert.equal(m.get(id).playlistIndex, 2);
+  assert.deepEqual(skipped, [["b", true]]);
+  // 全部だめ: 止まり、飛ばしを数え続けない。最初の 1 回だけ first
+  for (const v of ["a", "c"]) bad.add(v);
+  m.setLoop(id, true);
+  skipped.length = 0;
+  await m.renderers.get(id).onFinished();
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PAUSED);
+  assert.equal(m.get(id).switching, false);
+  assert.deepEqual(skipped, [["a", true], ["b", false], ["c", false]]);
+  assert.equal((await m.playFromPlaylist(id, 0)).ok, false);
+  assert.equal(skipped.filter(([, first]) => first).length, 2);
+});
+
+test("a one-video playlist on loop restarts without preparing again", async () => {
+  const { m } = manager();
+  const id = listScreen(m, ["a"]);
+  m.setLoop(id, true);
+  await m.playFromPlaylist(id, 0);
+  const r = m.renderers.get(id);
+  await r.onFinished();
+  assert.deepEqual(prepares(r), ["a"]);
+  assert.deepEqual(r.calls.at(-1), ["play", true]);
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PLAYING);
+});
+
+test("removing the screen during a switch wins", async () => {
+  let release = null;
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (mediaId === "b"
+    ? new Promise((resolve) => { release = () => resolve(okPrepare(session, scale)); }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b"]);
+  await m.playFromPlaylist(id, 0);
+  const r = m.renderers.get(id);
+  const plays = () => r.calls.filter((c) => c[0] === "play").length;
+  const before = plays();
+  const done = r.onFinished();
+  await Promise.resolve();
+  const removed = m.remove(id);
+  release();
+  await done;
+  await removed;
+  assert.equal(m.get(id), null);
+  assert.equal(plays(), before);
+});
+
+test("next and previous move along the playlist, and wrap only on loop", async () => {
+  const { m } = manager();
+  const id = listScreen(m, ["a", "b", "c"]);
+  assert.equal((await m.stepPlaylist(id, 1)).reason, "not_in_playlist");
+  assert.equal((await m.playFromPlaylist(id, 5)).reason, "playlist_bad_index");
+  assert.equal((await m.playFromPlaylist(listScreen(m, [], 9), 0)).reason, "playlist_empty");
+  await m.playFromPlaylist(id, 0);
+  assert.equal((await m.stepPlaylist(id, -1)).reason, "playlist_end");
+  assert.equal((await m.stepPlaylist(id, 1)).ok, true);
+  assert.equal(m.get(id).mediaId, "b");
+  m.setLoop(id, true);
+  await m.stepPlaylist(id, -1);
+  assert.equal((await m.stepPlaylist(id, -1)).ok, true);
+  assert.equal(m.get(id).mediaId, "c");
+  assert.equal(m.get(id).playlistIndex, 2);
+});
+
+test("choosing a video directly leaves the playlist, and scaleFor picks the size", async () => {
+  const sizes = [];
+  const { m } = manager();
+  m.scaleFor = (session, mediaId) => { sizes.push(mediaId); return 2; };
+  const id = listScreen(m, ["a", "b"]);
+  await m.playFromPlaylist(id, 0);
+  assert.deepEqual(sizes, ["a"]);
+  assert.equal(m.get(id).scale, 2);
+  await m.setMedia(id, "z");
+  assert.equal(m.get(id).playlistIndex, -1);
+  assert.deepEqual(m.get(id).playlist, ["a", "b"]);
+});
