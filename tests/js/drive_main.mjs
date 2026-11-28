@@ -16,6 +16,8 @@
 //   {"command": "badapple:setup", "args": ["face"]}   独自のコマンド (/badapple:setup face) を実行する (処理は次の tick)
 //   {"spawn": true}                                   プレイヤーがワールドに入る (playerSpawn、initialSpawn)
 //   {"secondPlayer": "join"} / {"secondPlayer": "leave"}  2 人目が入る (playerSpawn) / 抜ける
+//   {"dimensionId": "minecraft:nether"}             1 人目が別のディメンションへ行ったことにする
+//   {"firstPlayerGone": true}                       1 人目がワールドを出たことにする (getAllPlayers から外す)
 //   {"forgetTicking": true}                           ワールドを開き直したときのように、常時読み込みの区画を消す
 // スクリーンブロック (Promise を待つ手順は、tick のたびにマイクロタスクも進める):
 //   {"run": 10}                                       10 tick 進める (tick ごとに Promise の続きも進める)
@@ -153,6 +155,9 @@ for (const step of steps) {
     else if ("unloadedZ" in step) options.unloadedZ = step.unloadedZ ?? undefined;
     else if ("tickingOnly" in step) options.tickingOnly = step.tickingOnly;
     else if ("inventoryFull" in step) options.inventoryFull = step.inventoryFull;
+    else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;
+    // 1 人目が別のディメンションへ行った (id だけ変える)
+    else if (step.dimensionId) player.dimension = { ...player.dimension, id: step.dimensionId };
     else if (step.view) player.viewDirection = { y: 0, ...step.view };
     else if ("y" in step || "x" in step || "z" in step) Object.assign(player.location, step);
     else if (step.snap) snap(step.snap, step.video ?? Object.keys(VIDEOS)[0]);
@@ -174,6 +179,8 @@ process.stdout.write(JSON.stringify({
   particleBox: particles.length === 0 ? null : ["x", "y", "z"].map((k) => [Math.min(...particles.map((p) => p[k])), Math.max(...particles.map((p) => p[k]))]),
   inventory: (player.inventory?.slots ?? []).filter(Boolean).map((item) => ({ typeId: item.typeId, pages: item.book?.pages ?? null, signed: item.book?.signed ?? null, lore: item.lore })),
   droppedItems,
+  // player.camera の呼び出し (撮影用のカメラ)
+  cameraCalls: player.cameraCalls,
   customCommands: [...customCommands.values()].map(({ command }) => command),
   customEnums: Object.fromEntries(customEnums),
   // テストが codec.js の projectToStage を包んで数えた回数 (包んでいなければ null)

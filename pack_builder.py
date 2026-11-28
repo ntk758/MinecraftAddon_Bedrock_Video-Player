@@ -29,7 +29,8 @@ CODEC_SCRIPT = APP_DIR / "codec.js"
 SCREEN_SYSTEM_SCRIPT = APP_DIR / "screen_system.js"
 SCREEN_UI_SCRIPT = APP_DIR / "screen_ui.js"
 # アドオンの scripts/ に入れるファイル (テストもこの一覧でモックの作業フォルダに並べる)
-ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js")
+FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
+ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js")
 # main.js にこの印があれば、スクリーンブロック (BP/blocks・テクスチャ・ブロック名) も入れる。旧版向けの出力
 # (legacy_target.py) は印の範囲ごと消すので、ブロックも入れない (カスタムコンポーネント V2 は Script API 2.x から)
 SCREEN_BLOCK_MARKER = "// <legacy:screens>"
@@ -381,6 +382,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     put("BP/scripts/codec.js", codec_text)
     # main.js が import するので、旧版向けの出力にも入れる (スクリーンブロックを使わなくても読み込みに要る)
     put("BP/scripts/screen_system.js", SCREEN_SYSTEM_SCRIPT.read_text(encoding="utf-8"))
+    # 撮影用のカメラ (/<接頭辞>:film) のショットの計算。main.js が import する (旧版向けの出力にも要る)
+    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     if with_screen_block:
         put("BP/scripts/screen_ui.js", SCREEN_UI_SCRIPT.read_text(encoding="utf-8"))
         for path, content in screen_block_files(namespace, pack_name).items():

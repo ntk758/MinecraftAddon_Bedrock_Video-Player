@@ -11,6 +11,8 @@ import {
 // </legacy:imports>
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { VIDEOS, VIDEO_LIST } from "./videos.js";
+// 撮影用のカメラのショットの計算 (Minecraft の API を使わない。画像モードのパックと同じファイル)
+import { filmDuration, filmPose } from "./film_shots.js";
 import {
   FORMAT_V4,
   FORMAT_V5,
@@ -2952,7 +2954,11 @@ function showVideoSelectGUI(player) {
 // ワールドに入ったとき: まだ画面が無ければ、使い方を 1 回だけ案内する (以前は何も出ず、コマンドの接頭辞も分からなかった)。
 // 再生中なら、途中で入った人にも今の音を鳴らす
 world.afterEvents.playerSpawn.subscribe((event) => {
-  if (!event.initialSpawn) return;
+  // 死んで生き返った: 撮影を止めて元の視点に戻す
+  if (!event.initialSpawn) {
+    endFilms(event.player.id);
+    return;
+  }
   const player = event.player;
   for (const vp of activePlayers.values()) vp.playCurrentChunkFor(player);
   screenHooks?.onPlayerSpawn(player);
@@ -2995,6 +3001,115 @@ world.afterEvents.itemUse.subscribe((event) => {
   }
 });
 
+// ---- 撮影用のカメラ (/<接頭辞>:film [速さ] [秒]) ----
+// 打った人の視点だけを、今の画面の箱のまわりで決まったカメラワーク (film_shots.js) で動かす。もう一度打つ・stop・世界を出た・
+// 生き返った・時間が過ぎたときに元に戻す。時間は tick で数える (TPS が下がると、その分ゆっくり動く。飛ばない)。
+const FILM_EASE_SECONDS = 0.08; // 画像モードの mmdcamera (CAMERA_EASE_SECONDS) と同じ
+const FILM_TILT = Math.PI / 3; // 床・天井の画面を見下ろす・見上げる角度 (60°)
+// setup の向き (0 北・1 東・2 南・3 西) から、画面から見る人の側への水平の向き (setup した人は向いた方の反対側に立つ)
+const FILM_FRONTS = [{ x: 0, z: 1 }, { x: -1, z: 0 }, { x: 0, z: -1 }, { x: 1, z: 0 }];
+const filmViewers = new Map(); // プレイヤーの ID -> { key, box, startTick, total, orbit }
+let filmLoop = null;
+
+/** 画面 (activePlayers の 1 つ) の箱: 中心・大きさ・見る人の側の向き。床の画面は上へ 60° 起こし、天井は下へ。 */
+function filmBoxOf(vp) {
+  const b = commandScreenBox(vp.videoData, vp.anchor);
+  const size = { x: b.x1 - b.x0 + 1, y: b.y1 - b.y0 + 1, z: b.z1 - b.z0 + 1 };
+  const center = { x: b.x0 + size.x / 2, y: b.y0 + size.y / 2, z: b.z0 + size.z / 2 };
+  const side = FILM_FRONTS[vp.anchor.facing ?? 0] ?? FILM_FRONTS[0];
+  const lying = !vp.anchor.wall && !isVolume(vp.videoData) && !isAnamorphic(vp.videoData);
+  if (!lying) return { center, size, front: { x: side.x, y: 0, z: side.z } };
+  const up = vp.anchor.ceiling ? -1 : 1;
+  const flat = Math.cos(FILM_TILT);
+  return { center, size, front: { x: side.x * flat, y: up * Math.sin(FILM_TILT), z: side.z * flat } };
+}
+
+/** 打った人と同じディメンションの、一番近い画面 ({ key, vp })。無ければ null。 */
+function filmTargetFor(player) {
+  let best = null;
+  for (const [key, vp] of activePlayers) {
+    if (!vp.videoData || vp.dimension?.id !== player.dimension?.id) continue;
+    const { center } = filmBoxOf(vp);
+    const d = Math.hypot(center.x - player.location.x, center.y - player.location.y, center.z - player.location.z);
+    if (!best || d < best.d) best = { key, vp, d };
+  }
+  return best;
+}
+
+function endFilm(id, messageKey) {
+  filmViewers.delete(id);
+  const player = world.getAllPlayers().find((p) => p.id === id);
+  if (player) {
+    try {
+      player.camera.clear();
+    } catch (e) { /* 抜けた・カメラの無い版 */ }
+    if (messageKey) notifyPlayer(player, messageKey, EVENT_PREFIX);
+  }
+  if (filmViewers.size === 0 && filmLoop !== null) {
+    system.clearRun(filmLoop);
+    filmLoop = null;
+  }
+}
+
+/** 撮っている人ごとに、今の tick のカメラの位置を置く。 */
+function updateFilm() {
+  const players = new Map(world.getAllPlayers().map((p) => [p.id, p]));
+  for (const [id, shot] of [...filmViewers]) {
+    const player = players.get(id);
+    if (!player) {
+      endFilm(id, null); // 世界を出た (戻す視点は無い)
+      continue;
+    }
+    const vp = activePlayers.get(shot.key);
+    // 画面が消えた・別のディメンションへ行った
+    if (!vp?.videoData || player.dimension?.id !== vp.dimension?.id) {
+      endFilm(id, "film_off");
+      continue;
+    }
+    const pose = filmPose(shot.box, (system.currentTick - shot.startTick) / TICKS_PER_SECOND, shot.total, { orbit: shot.orbit });
+    if (!pose) {
+      endFilm(id, "film_done");
+      continue;
+    }
+    try {
+      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: FILM_EASE_SECONDS } });
+    } catch (e) {
+      console.warn(`[${EVENT_NAMESPACE}] could not move the camera: ${e}`);
+      endFilm(id, null);
+    }
+  }
+}
+
+/** /<接頭辞>:film [速さ] [秒]: 撮り始める / 撮っていれば止める (打った人だけ)。 */
+function toggleFilm(player, message) {
+  if (!player) {
+    notify("setup_needs_player");
+    return;
+  }
+  if (filmViewers.has(player.id)) {
+    endFilm(player.id, "film_off");
+    return;
+  }
+  const target = filmTargetFor(player);
+  if (!target) {
+    notifyPlayer(player, "film_none", EVENT_PREFIX);
+    return;
+  }
+  const total = filmDuration((message ?? "").trim().split(/\s+/).filter(Boolean));
+  // だまし絵は決まった 1 か所からしか正しく見えないので、回り込まない
+  filmViewers.set(player.id, {
+    key: target.key, box: filmBoxOf(target.vp), startTick: system.currentTick, total, orbit: !isAnamorphic(target.vp.videoData),
+  });
+  notifyPlayer(player, "film_on", Math.round(total), EVENT_PREFIX);
+  if (filmLoop === null) filmLoop = system.runInterval(updateFilm, 1);
+  updateFilm();
+}
+
+/** stop で画面を消したとき・プレイヤーが生き返ったとき、その撮影を止める (id が無ければ全員)。 */
+function endFilms(id) {
+  for (const viewer of [...filmViewers.keys()]) if (id === undefined || viewer === id) endFilm(viewer, "film_off");
+}
+
 /**
  * コマンド (/<接頭辞>:<操作> と /scriptevent <接頭辞>:<操作>) の処理。message は操作の後ろの文字 (setup face など)。
  */
@@ -3024,6 +3139,10 @@ function runAction(action, message, player) {
       break;
     case "stop":
       stopAndClearAll(dimension);
+      endFilms();
+      break;
+    case "film":
+      toggleFilm(player, event.message);
       break;
     case "gui":
     case "remote":
@@ -3095,6 +3214,7 @@ const CUSTOM_COMMANDS = [
   ["render", "Set the render mode (auto, rect, list, block)", "text"],
   ["bench", "Measure the block placement speed", null],
   ["stats", "Show playback statistics", null],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
 ];
 
 function registerCustomCommands(registry) {

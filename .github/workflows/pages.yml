@@ -17,6 +17,7 @@ on:
       - 'codec.js'
       - 'screen_system.js'
       - 'screen_ui.js'
+      - 'film_shots.js'
       - 'legacy_target.py'
       - 'conversion_profiles.py'
       - 'convert_image_mode.py'

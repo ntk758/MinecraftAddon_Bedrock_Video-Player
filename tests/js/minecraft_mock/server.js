@@ -177,6 +177,14 @@ export const dimension = {
   },
 };
 
+// player.camera (Script API 2.6.0 の Camera)。setCamera・clear の呼び出しを calls に残す (撮影用のカメラ film のテスト)
+function makeCamera(calls) {
+  return {
+    setCamera(preset, setOptions) { calls.push({ op: "set", preset, options: setOptions }); },
+    clear() { calls.push({ op: "clear" }); },
+  };
+}
+
 // 立つ位置 (テストで高さの調整を確かめるため書き換えられるようにする)
 export const player = {
   typeId: "minecraft:player",
@@ -215,6 +223,8 @@ export const player = {
   setDynamicProperty(key, value) { this.dynamicProperties.set(key, value); },
   sendMessage(message) { messages.push({ to: "player", ...message }); },
 };
+player.cameraCalls = [];
+player.camera = makeCamera(player.cameraCalls);
 
 // 2 人目 (複数人の確かめ用)。鳴らした音は "p2:<音の ID>" として sounds に残す。立つ位置は画面から離れた所
 export const secondPlayer = {
@@ -231,6 +241,8 @@ export const secondPlayer = {
   dynamicProperties: new Map(),
   sendMessage(message) { messages.push({ to: "player2", ...message }); },
 };
+secondPlayer.cameraCalls = [];
+secondPlayer.camera = makeCamera(secondPlayer.cameraCalls);
 
 // TickingAreaManager (Script API 2.6.0)。このパックの枠は maxChunkCount チャンク (実際の値は公開されていないので、
 // テストでは options.tickingChunks で変えられる)。1 辺 255 チャンクまで
@@ -319,7 +331,8 @@ export const world = {
   },
   getDimension: () => dimension,
   // options.secondPlayer を true にすると 2 人 (2 人目が入った・抜けたは drive_main.mjs の secondPlayer の手順)
-  getAllPlayers: () => (options.secondPlayer ? [player, secondPlayer] : [player]),
+  // options.firstPlayerGone: 1 人目がワールドを出た (撮影用のカメラの後片付けの確かめ)
+  getAllPlayers: () => [...(options.firstPlayerGone ? [] : [player]), ...(options.secondPlayer ? [secondPlayer] : [])],
   sendMessage: (message) => messages.push(message),
 };
 
