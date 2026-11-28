@@ -131,7 +131,7 @@ def test_the_screen_command_is_registered(scene, tmp_path):
     assert screen["cheatsRequired"] is False and screen["permissionLevel"] == 1
     assert [p["type"] for p in screen["optionalParameters"]] == ["String", "Enum", "String"]
     assert out["customEnums"]["badapple:screen_action"] == [
-        "play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info"]
+        "play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"]
 
 
 # --- スコアボードと、終わったときのコマンド (動画は 7.5 秒 = 150 tick) ---
@@ -187,3 +187,75 @@ def test_removing_the_screen_clears_its_scores(scene, tmp_path):
     out = drive(tmp_path / "addon", {"a": path}, finished + [{"breakScreen": BLOCK}, {"run": 5}])
     assert out["errors"] == []
     assert score(out, "badapple_screen") is None and score(out, "badapple_ends") is None
+
+
+# --- プレイリスト (動画は 2 本、どちらも 7.5 秒 = 150 tick) ---
+def two(path):
+    return {"a": path, "b": path}
+
+
+LISTED = READY + [cmd("1", "list", "add a"), cmd("1", "list", "add b"), {"run": 2}]
+
+
+def test_a_playlist_plays_on_and_counts_its_item(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", two(path), LISTED + [cmd("1", "list", "play"), {"run": 3}, {"dp": "first"},
+                                                         {"run": 200}, {"dp": "second"}])
+    assert out["errors"] == []
+    first, second = screen_record(out, "first"), screen_record(out, "second")
+    assert (first["media"], first["item"], first["list"]) == ("a", 0, ["a", "b"])
+    assert (second["media"], second["item"], second["state"]) == ("b", 1, "playing")
+    assert score(out, "badapple_item") == 2
+    assert score(out, "badapple_screen") == 1
+    states = [value for objective, name, value in out["scoreWrites"] if objective == "badapple_screen"]
+    assert 3 not in states[states.index(1):], states
+    assert messages_with(out, "bvp.screen.list_playing")
+
+
+def test_next_and_prev_move_along_the_playlist(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", two(path), LISTED + [cmd("1", "next"), {"run": 3}, cmd("1", "list", "play"), {"run": 3},
+                                                         cmd("1", "next"), {"run": 3}, {"dp": "next"},
+                                                         cmd("1", "prev"), {"run": 3}, {"dp": "prev"}])
+    assert out["errors"] == []
+    assert messages_with(out, "bvp.screen.error.not_in_playlist")
+    assert screen_record(out, "next")["item"] == 1
+    assert screen_record(out, "prev")["item"] == 0
+
+
+def test_the_playlist_can_be_shown_edited_and_refuses_bad_input(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", two(path), READY + [cmd("1", "list"), {"run": 2},
+                                                        cmd("1", "list", "add nothere"), cmd("1", "list", "add a"),
+                                                        cmd("1", "list", "add b"), {"run": 2}, cmd("1", "list"),
+                                                        cmd("1", "list", "remove 9"), cmd("1", "list", "remove 1"), {"run": 2},
+                                                        {"dp": "removed"}, cmd("1", "list", "clear"), {"run": 2}, {"dp": "cleared"},
+                                                        cmd("1", "list", "bogus"), {"run": 2}])
+    assert out["errors"] == []
+    assert messages_with(out, "bvp.screen.list_empty")
+    assert messages_with(out, "bvp.screen.list_show")
+    assert messages_with(out, "bvp.screen.error.no_media")
+    assert messages_with(out, "bvp.screen.error.playlist_bad_index")
+    assert screen_record(out, "removed")["list"] == ["b"]
+    assert screen_record(out, "cleared")["list"] == []
+    assert messages_with(out, "bvp.screen.command_usage")
+
+
+def test_a_video_gone_from_the_add_on_is_skipped_and_told_once(scene, tmp_path):
+    path, _ = scene
+    first = drive(tmp_path / "a", two(path), LISTED + [{"dp": "listed"}])
+    record = screen_record(first, "listed")
+    record["list"] = ["gone", "b"]
+    steps = LISTED + [{"setDp": {"badapple:screen.s1": json.dumps(record)}}, {"restart": True}, {"worldLoad": True},
+                      cmd("1", "list", "play"), {"run": 5}, {"dp": "after"}]
+    out = drive(tmp_path / "b", two(path), steps)
+    assert screen_record(out, "after")["media"] == "b"
+    assert len(messages_with(out, "bvp.screen.skipped")) == 1
+    assert any("gone" in w for w in out["warnings"])
+
+
+def test_breaking_the_screen_clears_its_item_score(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", two(path), LISTED + [cmd("1", "list", "play"), {"run": 3}, {"breakScreen": BLOCK}, {"run": 5}])
+    assert ["badapple_item", "screen1", 1] in out["scoreWrites"]
+    assert "screen1" not in out["scores"].get("badapple_item", {})

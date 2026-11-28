@@ -148,7 +148,7 @@ const BLOCK_ID_ALIASES = {
 //   onPlayerSpawn(player)  途中で入ってきた人に、スクリーンブロックの今の音を鳴らす
 let screenHooks = null;
 // /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
-const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info"];
+const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"];
 
 function currentRenderMode() {
   const saved = world.getDynamicProperty(RENDER_MODE_KEY);
@@ -4031,6 +4031,8 @@ const screenManager = new ScreenManager({
   log: (message) => console.warn(`[${EVENT_NAMESPACE}] ${message}`),
   // 壊れて読み戻せなかったスクリーンのブロックは、片付け残しとして近づいたときに片付ける (#199)
   onDropped: (dimensionId, boxes) => addScreenOrphans(dimensionId, boxes),
+  // プレイリストの次の動画も、選んだときと同じ決め方の大きさで用意する
+  scaleFor: (session, mediaId) => scaleForMedia(session, mediaId),
 });
 
 // ---- 地図に知らせる: スコアボード (状態と終わった回数) と、終わったときのコマンド (onEnd) ----
@@ -4038,9 +4040,12 @@ const screenManager = new ScreenManager({
 // 再生した回数 (ループなら 1 周ごとに +1)。スコアボードは restricted-execution mode では書けないので system.run で書く。
 const SCREEN_STATE_OBJECTIVE = `${EVENT_NAMESPACE}_screen`;
 const SCREEN_ENDS_OBJECTIVE = `${EVENT_NAMESPACE}_ends`;
+// プレイリストの今の位置 (1 から。並びから再生していなければ 0)
+const SCREEN_ITEM_OBJECTIVE = `${EVENT_NAMESPACE}_item`;
 const SCREEN_STATE_SCORES = { idle: 0, playing: 1, paused: 2, stopped: 3 };
 // 書いた状態の値 (同じ値を何度も書かない。保存のたびに知らせが来るため)
 const writtenScreenScores = new Map();
+const writtenItemScores = new Map();
 // 終わったときのコマンドの失敗を、持ち主にもう知らせたスクリーン (登録し直すと、また知らせる)
 const onEndFailuresTold = new Set();
 
@@ -4086,19 +4091,40 @@ screenManager.onChange = (event) => {
   if (event.type === "removed") {
     const name = screenParticipant(event.screenId);
     writtenScreenScores.delete(name);
+    writtenItemScores.delete(name);
     onEndFailuresTold.delete(event.screenId);
     writeScores(() => {
-      for (const id of [SCREEN_STATE_OBJECTIVE, SCREEN_ENDS_OBJECTIVE]) world.scoreboard.getObjective(id)?.removeParticipant(name);
+      for (const id of [SCREEN_STATE_OBJECTIVE, SCREEN_ENDS_OBJECTIVE, SCREEN_ITEM_OBJECTIVE]) {
+        world.scoreboard.getObjective(id)?.removeParticipant(name);
+      }
     });
     return;
   }
   const session = event.session;
   const name = screenParticipant(session.screenId);
   if (event.type === "state") {
+    // プレイリストの次の動画へ切り替えている間は書かない (間に「停止」を書くと、終わりを調べる地図が動いてしまう)
+    if (session.switching) return;
     const value = SCREEN_STATE_SCORES[session.playbackState] ?? 0;
-    if (writtenScreenScores.get(name) === value) return;
-    writtenScreenScores.set(name, value);
-    writeScores(() => scoreObjective(SCREEN_STATE_OBJECTIVE).setScore(name, value));
+    if (writtenScreenScores.get(name) !== value) {
+      writtenScreenScores.set(name, value);
+      writeScores(() => scoreObjective(SCREEN_STATE_OBJECTIVE).setScore(name, value));
+    }
+    const item = session.playlistIndex + 1;
+    if (writtenItemScores.get(name) !== item) {
+      writtenItemScores.set(name, item);
+      writeScores(() => scoreObjective(SCREEN_ITEM_OBJECTIVE).setScore(name, item));
+    }
+    return;
+  }
+  if (event.type === "skipped") {
+    // プレイリストの用意できない 1 本を飛ばした。ログには毎回、持ち主には続けて失敗している間に 1 回だけ
+    const n = screenNumber(session.screenId);
+    const reason = [event.result?.reason, ...(event.result?.detail ?? [])].filter((v) => v !== undefined).join(" ");
+    console.warn(`[${EVENT_NAMESPACE}] screen ${n} skipped ${event.mediaId} in its playlist: ${reason}`);
+    if (!event.first) return;
+    const owner = session.ownerId ? world.getAllPlayers().find((pl) => pl.id === session.ownerId) : null;
+    if (owner) notifyPlayer(owner, "screen.skipped", n, videoTitle(event.mediaId), reason);
     return;
   }
   if (event.type === "ended") {
@@ -4129,6 +4155,18 @@ function screenAt(dimension, location, permutation) {
 }
 
 /** 操作の結果に、成功の知らせを付ける。 */
+/** 動画の題名 (一覧に無ければ ID のまま)。 */
+function videoTitle(mediaId) {
+  return VIDEO_LIST.find((v) => v.id === mediaId)?.title ?? String(mediaId);
+}
+
+/** プレイリストから再生を始めた結果に、何本目の何を再生しているかの知らせを付ける。 */
+function withListPlaying(result, n) {
+  return Promise.resolve(result).then((value) => (value?.ok
+    ? { ...value, notice: "screen.list_playing", noticeArgs: [n, value.session.playlistIndex + 1, videoTitle(value.session.mediaId)] }
+    : value));
+}
+
 function withNotice(result, notice, ...args) {
   if (result && typeof result.then === "function") return result.then((value) => withNotice(value, notice, ...args));
   if (result?.ok) return { ...result, notice, noticeArgs: args };
@@ -4182,6 +4220,8 @@ const screenUi = {
       width: session.screenWidth,
       height: session.screenHeight,
       rendererType: session.rendererType,
+      playlist: session.playlist.map((id) => ({ id, title: videoTitle(id) })),
+      playlistIndex: session.playlistIndex,
     };
   },
   media() {
@@ -4230,6 +4270,22 @@ const screenUi = {
       }
       case "scale":
         return withNotice(changeScreenScale(screenId, args[0]), "screen.scale_set", n, args[0]);
+      case "list_add":
+        if (!session) return screenFail("no_screen");
+        if (!isListedVideo(args[0])) return screenFail("no_media", [String(args[0])]);
+        return withNotice(screenManager.addToPlaylist(screenId, args[0]), "screen.list_added", n, videoTitle(args[0]));
+      case "list_remove":
+        return withNotice(screenManager.removeFromPlaylist(screenId, args[0]), "screen.list_removed", n);
+      case "list_move":
+        return withNotice(screenManager.movePlaylistItem(screenId, args[0], args[1]), "screen.list_moved", n);
+      case "list_clear":
+        return withNotice(screenManager.clearPlaylist(screenId), "screen.list_cleared", n);
+      case "list_play":
+        return withListPlaying(screenManager.playFromPlaylist(screenId, args[0] ?? 0), n);
+      case "next":
+        return withListPlaying(screenManager.stepPlaylist(screenId, 1), n);
+      case "prev":
+        return withListPlaying(screenManager.stepPlaylist(screenId, -1), n);
       case "remove":
         return screenManager.remove(screenId).then((result) => (result.ok
           ? { ...result, notice: result.pending ? "screen.removed_pending" : "screen.removed", noticeArgs: [n] } : result));
@@ -4397,6 +4453,11 @@ function screenCommandOn(ui, screenId, action, value) {
     }
     case "select":
       return value ? ui.act(screenId, "select", value) : null;
+    case "next":
+    case "prev":
+      return ui.act(screenId, action);
+    case "list":
+      return screenListCommand(ui, screenId, value);
     case "onend": {
       if (!value) return null;
       const clear = value.toLowerCase() === "clear";
@@ -4410,6 +4471,33 @@ function screenCommandOn(ui, screenId, action, value) {
       return { ok: true, notice: "screen.info", noticeArgs: [n, title, session.playbackState, `${p.x} ${p.y} ${p.z}`,
         session.loop ? "on" : "off", session.onEnd ?? "-"] };
     }
+    default:
+      return null;
+  }
+}
+
+/** list の値: 無し (見せる)・add <ID>・remove <番号>・clear・play [番号]。番号は 1 から。言葉がおかしければ null。 */
+function screenListCommand(ui, screenId, value) {
+  const session = screenManager.get(screenId);
+  const n = screenNumber(screenId);
+  const [, word, rest] = value.match(/^(\S*)\s*([\s\S]*)$/);
+  const number = /^\d+$/.test(rest) ? Number(rest) - 1 : null;
+  switch (word.toLowerCase()) {
+    case "": {
+      if (session.playlist.length === 0) return { ok: true, notice: "screen.list_empty", noticeArgs: [n] };
+      const text = session.playlist.map((id, i) => `${i + 1}. ${videoTitle(id)}${i === session.playlistIndex ? " *" : ""}`).join(", ");
+      if (!ui.player) console.log(`[${EVENT_NAMESPACE}] screen ${n} playlist: ${text}`);
+      return { ok: true, notice: "screen.list_show", noticeArgs: [n, text] };
+    }
+    case "add":
+      return rest ? ui.act(screenId, "list_add", rest) : null;
+    case "remove":
+      return number === null ? null : ui.act(screenId, "list_remove", number);
+    case "clear":
+      return rest ? null : ui.act(screenId, "list_clear");
+    case "play":
+      if (rest && number === null) return null;
+      return ui.act(screenId, "list_play", number ?? 0);
     default:
       return null;
   }

@@ -312,12 +312,15 @@ function blockAt(location) {
 
 // スコアボード: 目的の ID -> Map(参加者の名前 -> 値)。drive の結果の scores に出す
 export const scores = new Map();
+// 書き込みの履歴 [目的, 参加者, 値] (drive の結果の scoreWrites)
+export const scoreWrites = [];
 function objectiveOf(id) {
   return {
     id,
     setScore(participant, value) {
       if (restricted) throw new Error("setScore can't be called in restricted-execution mode");
       scores.get(id).set(String(participant), value);
+      scoreWrites.push([id, String(participant), value]);
     },
     getScore(participant) { return scores.get(id).get(String(participant)); },
     removeParticipant(participant) {
