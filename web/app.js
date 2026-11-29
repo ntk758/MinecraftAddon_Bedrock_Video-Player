@@ -48,6 +48,22 @@ const videos = []; // { file, url, id, title, width, height, duration, vox }
 const isVox = (file) => /\.vox$/i.test(file.name);
 // 画像は 1 コマの動画にする (再生が終わってもブロックはそのまま残るので、止まったブロックアートになる)
 const isImage = (file) => /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name);
+// 字幕 (.srt・.vtt)。ブラウザは動画の横のファイルを読めないので、一緒に選んだ (落とした) ものから同じ名前の動画に付ける
+const isSubtitle = (file) => /\.(srt|vtt)$/i.test(file.name);
+const baseName = (name) => name.replace(/\.[^.]+$/, "").toLowerCase();
+
+/** 字幕のファイルを、同じ名前 (拡張子を除く) の動画に付ける。合う動画が無ければログに出す。 */
+function attachSubtitles(files) {
+  for (const file of files) {
+    const v = videos.find((o) => o.file && !isSubtitle(o.file) && baseName(o.file.name) === baseName(file.name));
+    if (v) {
+      v.subtitle = file;
+      log(t("web.subtitle_added", { name: file.name, title: v.title }));
+    } else {
+      log(t("web.subtitle_unmatched", { name: file.name }));
+    }
+  }
+}
 let worker = null;
 let lastDownloadUrl = null;
 // 作っている間 (動画の一覧は変えられない)・中止を押した
@@ -117,7 +133,12 @@ async function addFiles(fileList) {
   const hadVideo = videos.some((v) => !v.vox);
   const before = videos.length;
   const used = new Set(videos.map((v) => v.id));
+  const subtitleFiles = [];
   for (const file of fileList) {
+    if (isSubtitle(file)) {
+      subtitleFiles.push(file);
+      continue;
+    }
     if (isVox(file)) {
       // MagicaVoxel の立体アニメ: 大きさ・コマ数は .vox のまま (設定は FPS とパレットだけを使う)
       const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -144,6 +165,7 @@ async function addFiles(fileList) {
       log(e.message);
     }
   }
+  attachSubtitles(subtitleFiles);
   renderList();
   fillDuration();
   if (videos.length > before) UI.toast(t("web.toast_added", { count: videos.length - before }), "file");
@@ -734,11 +756,20 @@ async function build() {
   }
   checkCancel();
   if (jobs.length === 0) throw new Error(skipped.length ? skipped[0].error : t("web.cannot_open", { name: "" }));
+  // 字幕は中身をそのまま渡し、読むのは Python (subtitles.py。Windows 版と同じ)
+  for (const job of jobs) {
+    const v = videos.find((o) => o.id === job.id);
+    if (v?.subtitle) {
+      job.subtitle = new Uint8Array(await v.subtitle.arrayBuffer());
+      job.subtitleName = v.subtitle.name;
+    }
+  }
   const transfer = [];
   for (const job of jobs) {
     for (const f of job.frames) transfer.push(f.buffer);
     if (job.thumbnail) transfer.push(job.thumbnail.buffer);
     if (job.vox) transfer.push(job.vox.buffer);
+    if (job.subtitle) transfer.push(job.subtitle.buffer);
     if (job.mmd) transfer.push(job.mmd.motion.buffer, ...job.mmd.files.map(([, bytes]) => bytes.buffer));
     for (const [, , bytes] of job.sounds) transfer.push(bytes.buffer);
     for (const [, , bytes] of job.imageSounds ?? []) transfer.push(bytes.buffer);

@@ -121,10 +121,15 @@ def read_subtitles_for(video: Path, choices: dict, log) -> list | None:
     except OSError as e:
         log(f"字幕のファイルを読めません / cannot read the subtitle file: {path} ({e})")
         return None
-    cues, warnings = load_subtitles(data, Path(path).name)
+    return cues_from_upload(data, Path(path).name, log)
+
+
+def cues_from_upload(data: bytes, name: str, log) -> list | None:
+    """選んだ (ブラウザ版なら落とした) 字幕のファイルの中身を読む。警告と、いくつ読めたかを log に出す。1 つも無ければ None。"""
+    cues, warnings = load_subtitles(bytes(data), name)
     for warning in warnings:
         log(warning)
     if not cues:
         return None
-    log(f"字幕: {Path(path).name} ({len(cues)} 個) / subtitles: {Path(path).name} ({len(cues)})")
+    log(f"字幕: {name} ({len(cues)} 個) / subtitles: {name} ({len(cues)})")
     return cues

@@ -265,8 +265,10 @@ self.onmessage = async (event) => {
       }
       clearWorkDir(pyodide, dir);
       const framesJs = pyodide.FS.readFile(out, { encoding: "utf8" });
+      // 字幕は立体版 (か 1 本だけの動画) に付ける。平面版はゲームの中で audio_from の動画の字幕を使う
       videos.push({ id: job.id, title: pair ? `${job.title} (3D)` : job.title, frames_js: framesJs,
-                    thumbnail: job.thumbnail, sounds: job.sounds, width: figureSize(s)[0], height: figureSize(s)[1] });
+                    thumbnail: job.thumbnail, sounds: job.sounds, width: figureSize(s)[0], height: figureSize(s)[1],
+                    subtitle: job.subtitle ?? null, subtitle_name: job.subtitleName ?? null });
       if (flat) videos.push(flat);
       if (backgroundId) videos.push(convertBackground(pyodide, s, background, backgroundId, framesJs, lang));
       } catch (e) {
@@ -294,12 +296,18 @@ self.onmessage = async (event) => {
 from mvcodec.decode import iter_decoded_frames
 from mvcodec.preview import preview_spec
 import json
+import subtitles
 videos = []
 previews = []
 for n, v in enumerate(js_videos):
     v = dict(v)
     v["thumbnail"] = bytes(v["thumbnail"]) if v.get("thumbnail") is not None else None
     v["sounds"] = [(int(i), str(ext), bytes(data)) for i, ext, data in v["sounds"]]
+    # 字幕のファイル (落とした .srt・.vtt) を読む。読めなければ字幕だけ無しにして続ける (ログに理由)
+    subtitle, subtitle_name = v.pop("subtitle", None), v.pop("subtitle_name", None)
+    if subtitle is not None:
+        v["subtitles"] = subtitles.cues_from_upload(bytes(subtitle), str(subtitle_name or "subtitles.srt"),
+                                                    lambda text: print("  " + text))
     videos.append(v)
     text = v["frames_js"]
     data = json.loads(text[text.index("{"):text.rindex("}") + 1])

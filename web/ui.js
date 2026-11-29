@@ -250,6 +250,12 @@ const UI = (() => {
     else if (v.image) meta.append(pill(t("web.image_item")), span(`${v.width}×${v.height}`));
     else meta.append(pill(`${v.width}×${v.height}`), span(`${v.duration.toFixed(1)} s`));
     if (v.file && Number.isFinite(v.file.size)) meta.append(span(formatBytes(v.file.size)));
+    // 字幕を付けた動画 (同じ名前の .srt・.vtt を一緒に選んだとき)
+    if (v.subtitle) {
+      const badge = pill(t("web.subtitle_badge"));
+      badge.title = v.subtitle.name;
+      meta.append(badge);
+    }
     const idBox = document.createElement("label");
     idBox.className = "file-id";
     idBox.append("ID", idInput);

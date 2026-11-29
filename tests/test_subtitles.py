@@ -86,3 +86,14 @@ def test_the_subtitle_next_to_a_video_is_found(tmp_path):
     assert find_subtitle_file(video).name == "movie.VTT"
     (tmp_path / "movie.srt").write_text("", encoding="utf-8")
     assert find_subtitle_file(video).name == "movie.srt"
+
+
+def test_an_uploaded_subtitle_file_is_read_and_logged():
+    from subtitles import cues_from_upload
+
+    logs = []
+    assert cues_from_upload(SRT.encode("utf-8"), "movie.srt", logs.append) == EXPECTED
+    assert any("movie.srt" in line for line in logs)
+    logs.clear()
+    assert cues_from_upload(b"\x00\xff\x00\xfe\x81", "broken.srt", logs.append) is None
+    assert logs
