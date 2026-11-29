@@ -56,6 +56,17 @@ const intervals = [];
 const timeouts = [];
 let timeoutCount = 0;
 let currentTick = 0;
+// actionbar に出した文 [tick, プレイヤーの名前, 文] (drive の結果の actionBars)
+export const actionBars = [];
+function screenDisplayOf(who) {
+  return {
+    setActionBar(text) {
+      if (restricted) throw new Error("setActionBar can't be called in restricted-execution mode");
+      actionBars.push([currentTick, who.name, typeof text === "string" ? text : JSON.stringify(text)]);
+    },
+    setTitle() {},
+  };
+}
 const dynamicProperties = {};
 let scriptEventHandler = null;
 let itemUseHandler = null;
@@ -226,6 +237,7 @@ export const player = {
 };
 player.cameraCalls = [];
 player.camera = makeCamera(player.cameraCalls);
+player.onScreenDisplay = screenDisplayOf(player);
 
 // 2 人目 (複数人の確かめ用)。鳴らした音は "p2:<音の ID>" として sounds に残す。立つ位置は画面から離れた所
 export const secondPlayer = {
@@ -244,6 +256,7 @@ export const secondPlayer = {
 };
 secondPlayer.cameraCalls = [];
 secondPlayer.camera = makeCamera(secondPlayer.cameraCalls);
+secondPlayer.onScreenDisplay = screenDisplayOf(secondPlayer);
 
 // TickingAreaManager (Script API 2.6.0)。このパックの枠は maxChunkCount チャンク (実際の値は公開されていないので、
 // テストでは options.tickingChunks で変えられる)。1 辺 255 チャンクまで

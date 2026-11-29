@@ -11,6 +11,9 @@ import {
 // </legacy:imports>
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { VIDEOS, VIDEO_LIST } from "./videos.js";
+// 字幕 (動画 ID → [[始まりのミリ秒, 終わりのミリ秒, 文], ...])。字幕の無い古いアドオンの videos.js には SUBTITLES が無いので、
+// 名前を指して読まず、まとめて読んで無ければ空にする (名前で読むと、無いだけでスクリプト全体が読み込めない)
+import * as VIDEO_MODULE from "./videos.js";
 // 撮影用のカメラのショットの計算 (Minecraft の API を使わない。画像モードのパックと同じファイル)
 import { filmDuration, filmPose } from "./film_shots.js";
 import {
@@ -52,6 +55,40 @@ const TICKS_PER_SECOND = 20;
 // 動画データに fps が無い旧形式の場合だけ使う 1 フレームあたりの tick 数
 const FRAME_INTERVAL_TICKS = 1;
 const EVENT_PREFIX = `${EVENT_NAMESPACE}:`;
+const SUBTITLES = VIDEO_MODULE.SUBTITLES ?? {};
+// 同じ字幕を actionbar に出し直す間隔 (actionbar は数秒で消える)
+const SUBTITLE_REFRESH_TICKS = 20;
+// 字幕を消したプレイヤーの印 (プレイヤーの動的プロパティ。"off" なら出さない)
+const SUBTITLE_PROPERTY = `${EVENT_NAMESPACE}:subtitles`;
+
+function subtitlesOff(player) {
+  try {
+    return player.getDynamicProperty(SUBTITLE_PROPERTY) === "off";
+  } catch (e) {
+    return false;
+  }
+}
+
+/** ms の時点で出す字幕 (重なったら後から始まったもの)。無ければ null。cues は始まりの順。 */
+function activeCue(cues, ms) {
+  let lo = 0;
+  let hi = cues.length - 1;
+  let last = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid][0] <= ms) {
+      last = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  // 重なっている字幕は前へたどる (多くは 1 つ前まで。長くたどらない)
+  for (let i = last; i >= 0 && i > last - 20; i--) {
+    if (cues[i][1] > ms) return cues[i];
+  }
+  return null;
+}
 const ANCHOR_KEY = `${EVENT_NAMESPACE}:anchor`;
 const ANCHOR_DIMENSION_KEY = `${EVENT_NAMESPACE}:dimension`;
 // setup を実行したプレイヤーの足元。動画を切り替えたとき、新しい動画の形 (平面・立体) に合わせて置く位置を決め直す
@@ -435,6 +472,7 @@ class VideoPlayer {
    *   message(key, ...)   この画面の知らせ (シーク・置けなかったブロックなど。全員ではなく操作した人へ)
    *   playAudio(trackId, volume) / stopAudio(trackId) / playAudioFor(player, trackId, volume)
    *                       この画面の音声だけを鳴らす・止める (ほかの画面の音を止めない)
+   *   audience()          字幕を見せる人 (この画面の音が届く人)。無ければ全員
    */
   constructor(anchor, dimension, videoId, hooks = null) {
     // 保存した anchor (x・y・z だけ) にも、setup で決めた向きを付ける
@@ -1602,6 +1640,36 @@ class VideoPlayer {
     } catch (e) { /* 鳴らせない */ }
   }
 
+  /** 今の動画の字幕 (無ければ空)。立体版と平面版のセットの平面版は、音と同じく audio_from の動画の字幕を使う。 */
+  get subtitleCues() {
+    if (this.subtitleCache?.id !== this.videoId) {
+      const entry = VIDEO_LIST.find((v) => v.id === this.videoId);
+      this.subtitleCache = { id: this.videoId, cues: SUBTITLES[this.videoId] ?? SUBTITLES[entry?.audio_from] ?? [] };
+    }
+    return this.subtitleCache.cues;
+  }
+
+  /**
+   * 再生の位置の字幕を actionbar に出す (再生中の tick ごとに呼ぶ)。字幕が変わったときと、同じ字幕で 20 tick たったときに出す。
+   * 字幕の無い所に入ったら 1 回だけ空にする (ほかの actionbar を書き続けない)。消している人には出さない。
+   */
+  updateSubtitles() {
+    const cues = this.subtitleCues;
+    if (cues.length === 0 || !this.videoData) return;
+    const cue = activeCue(cues, frameToSeconds(this.videoData, this.currentFrame) * 1000);
+    const tick = system.currentTick;
+    if (cue === (this.subtitleCue ?? null) && (!cue || tick - this.subtitleShownTick < SUBTITLE_REFRESH_TICKS)) return;
+    this.subtitleCue = cue;
+    this.subtitleShownTick = tick;
+    const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
+    for (const viewer of audience) {
+      if (subtitlesOff(viewer)) continue;
+      try {
+        viewer.onScreenDisplay.setActionBar(cue ? cue[2] : "");
+      } catch (e) { /* 抜けた・出せない */ }
+    }
+  }
+
   /** 音声のチャンクの音の ID。 */
   trackIdOf(chunk) {
     return `${EVENT_NAMESPACE}.${this.audioVideoId}.chunk_${chunk}`;
@@ -1652,6 +1720,7 @@ class VideoPlayer {
       this.startViewRedraw(budget);
       return;
     }
+    this.updateSubtitles();
 
     if (this.startDelayTicks > 0) {
       this.startDelayTicks--;
@@ -3162,6 +3231,9 @@ function runAction(action, message, player, sourceBlock = undefined) {
     case "stop":
       stopAndClearAll(dimension);
       break;
+    case "subtitles":
+      setSubtitles(player, event.message);
+      break;
     case "film":
       toggleFilm(player, event.message);
       break;
@@ -3241,7 +3313,33 @@ const CUSTOM_COMMANDS = [
   ["bench", "Measure the block placement speed", null],
   ["stats", "Show playback statistics", null],
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
+  ["subtitles", "Turn subtitles on or off for you (on, off; nothing to switch)", "text"],
 ];
+
+/** /<接頭辞>:subtitles [on|off]: その人の字幕を出す・出さない (値なしなら切り替え)。 */
+function setSubtitles(player, message) {
+  if (!player) {
+    console.warn(`[${EVENT_NAMESPACE}] subtitles: run it as a player`);
+    return;
+  }
+  const word = String(message ?? "").trim().toLowerCase();
+  let off;
+  if (word === "on") off = false;
+  else if (word === "off") off = true;
+  else if (word === "") off = !subtitlesOff(player);
+  else {
+    notifyPlayer(player, "subtitles.usage", EVENT_PREFIX);
+    return;
+  }
+  try {
+    player.setDynamicProperty(SUBTITLE_PROPERTY, off ? "off" : undefined);
+    // 消したら、いま出ている字幕もすぐ消す
+    if (off) player.onScreenDisplay.setActionBar("");
+  } catch (e) {
+    console.warn(`[${EVENT_NAMESPACE}] could not save the subtitle setting: ${e}`);
+  }
+  notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
+}
 
 function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
@@ -3614,6 +3712,8 @@ class BlockScreenRenderer {
   hooks() {
     return {
       volume: this.session.volume,
+      // 字幕は、この画面の音が届く人にだけ出す
+      audience: () => world.getAllPlayers().filter((p) => this.inAudioRange(p)),
       onFinished: () => {
         // ループしないときだけ、最後まで再生したことを操作した人に知らせる
         if (!this.session.loop) this.tell("screen.finished", screenNumber(this.session.screenId));

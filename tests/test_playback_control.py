@@ -24,10 +24,12 @@ from test_codec_v4 import HEIGHT, WIDTH, make_scene_frames, run_convert  # noqa:
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
 
-def drive(work, videos, steps, prepare=None, listing_extra=None):
+def drive(work, videos, steps, prepare=None, listing_extra=None, subtitles=None):
     """videos ({動画ID: frames_*.js}) を収録したアドオンを、steps のとおりに操作した結果を返す。
     prepare(work) があれば、アドオン一式を work に置いた後、動かす前に呼ぶ (main.js・codec.js を書き換えて計測を足すときなど)。
     listing_extra: {動画ID: {項目: 値}} を VIDEO_LIST のその動画に足す (audio_chunks など)。
+    subtitles: {動画ID: [(始まりのミリ秒, 終わりのミリ秒, 文)]} があれば、pack_builder と同じく subs_<ID>.js と SUBTITLES を書く
+    (無ければ videos.js に SUBTITLES は無い。古いアドオンと同じ)。
     """
     work.mkdir(parents=True)
     for name in ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js"):
@@ -41,9 +43,17 @@ def drive(work, videos, steps, prepare=None, listing_extra=None):
         extra = "".join(f", {key}: {json.dumps(value)}" for key, value in (listing_extra or {}).get(video_id, {}).items())
         listing.append(f'{{ id: "{video_id}", title: "{video_id}", frame_count: v{n}.frame_count, '
                        f'width: v{n}.width, height: v{n}.height{extra} }}')
+    subtitle_lines = ""
+    if subtitles is not None:
+        from pack_builder import subtitles_js
+
+        for video_id, cues in subtitles.items():
+            (work / f"subs_{video_id}.js").write_text(subtitles_js(cues), encoding="utf-8")
+            imports.append(f'import {{ SUBTITLES as subs_{video_id} }} from "./subs_{video_id}.js";')
+        subtitle_lines = "export const SUBTITLES = { " + ", ".join(f'"{v}": subs_{v}' for v in subtitles) + " };\n"
     (work / "videos.js").write_text(
         "\n".join(imports) + f"\nexport const VIDEOS = {{ {', '.join(entries)} }};\n"
-        f"export const VIDEO_LIST = [{', '.join(listing)}];\n", encoding="utf-8")
+        f"export const VIDEO_LIST = [{', '.join(listing)}];\n" + subtitle_lines, encoding="utf-8")
     for module, source in (("server", "server.js"), ("server-ui", "server-ui.js")):
         target = work / "node_modules" / "@minecraft" / module
         target.mkdir(parents=True)

@@ -40,7 +40,7 @@ import {
   secondPlayer, setBlockSilently, world,
 } from "@minecraft/server";
 
-import { droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
+import { actionBars, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
 // console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
@@ -182,6 +182,7 @@ process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
   dps, intervalCounts, tickMarks, warnings,
   scoreWrites,
+  actionBars,
   scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),
   commandResults,
   sounds,
