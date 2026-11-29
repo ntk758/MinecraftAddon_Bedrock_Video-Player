@@ -38,6 +38,8 @@ BASE = ["--input-video", "in.mp4", "--output", "out.js"]
     ["--mode", "relief", "--depth-hysteresis", "999"], ["--rdo-block-cap", "-1"],
     ["--palette-weight", "1000000"], ["--palette-weight", "nan"], ["--palette-weight", "0.5"],
     ["--stage-background", "Not-An-Id"], ["--stage-background", "x" * 65],
+    # だまし絵でなければ背景の映像は使わないのに、黙って捨てていた (#193)
+    ["--mode", "extrude", "--stage-background", "dance_bg"],
 ])
 def test_block_mode_refuses_bad_values(extra, capsys):
     with pytest.raises(SystemExit) as error:
@@ -48,8 +50,24 @@ def test_block_mode_refuses_bad_values(extra, capsys):
 
 def test_block_mode_defaults_still_parse():
     args = convert.parse_args(BASE + ["--mode", "extrude", "--thickness", "4", "--palette-weight", "8",
-                                      "--stage-background", "dance_bg"])
+                                      "--view", "anamorphic", "--stage-background", "dance_bg"])
     assert args.thickness == 4 and args.palette_weight == 8
+
+
+@needs_ffmpeg
+def test_the_cli_says_the_stage_background_is_checked_in_the_pack(tmp_path):
+    """変換だけではアドオンの中身が分からないので、背景の映像の動画 ID は組み立てるときに確かめると知らせる (#193)。
+    組み立て (build_addon) は、無い ID を断る (test_a_missing_stage_background_is_refused)。"""
+    video = tmp_path / "tiny.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=32x32:rate=5:duration=0.4",
+                    "-pix_fmt", "yuv420p", str(video)], check=True)
+    out = tmp_path / "out.js"
+    result = subprocess.run([sys.executable, str(ROOT / "convert.py"), "--input-video", str(video), "--output", str(out),
+                             "--mode", "relief", "--view", "anamorphic", "--stage-background", "nonexistent",
+                             "--width", "8", "--height", "8", "--fps", "5", "--lang", "en"],
+                            capture_output=True, text=True, encoding="utf-8", cwd=ROOT)
+    assert result.returncode == 0, result.stderr
+    assert "nonexistent" in result.stdout and "same add-on" in result.stdout
 
 
 def test_output_must_not_be_the_input(tmp_path, capsys):
@@ -79,11 +97,20 @@ def test_the_frames_file_is_written_atomically(tmp_path):
     ["--audio-chunk-seconds", "0.001"], ["--audio-chunk-seconds", "100000"], ["--audio-chunk-seconds", "1e9"],
     ["--width", "16000"], ["--max-sheet", "32768"], ["--max-cells", "1000000"],
     ["--pack-name", "Evil\nPack"], ["--pack-name", "x" * 101],
+    # 名前空間に長さの上限が無く、250 文字で 262 文字の識別子ができていた (#186)
+    ["--namespace", "x" * (limits.MAX_IMAGE_NAMESPACE_LENGTH + 1)],
 ])
 def test_image_mode_refuses_bad_values(extra):
     with pytest.raises(SystemExit) as error:
         cim.parse_args(["in.mp4", *extra])
     assert error.value.code == 2
+
+
+def test_the_image_namespace_fits_the_block_prefix_with_img():
+    """Windows 版は、ブロックモードの接頭辞 (上限いっぱい) に _img を足した名前空間で画像モードを作る (#186)。"""
+    namespace = "x" * limits.MAX_NAMESPACE_LENGTH + "_img"
+    assert len(namespace) <= limits.MAX_IMAGE_NAMESPACE_LENGTH
+    assert cim.parse_args(["in.mp4", "--namespace", namespace]).namespace == namespace
 
 
 def test_image_mode_refuses_a_folder_as_the_report(tmp_path):
@@ -274,6 +301,29 @@ def test_one_broken_file_does_not_stop_the_others(tmp_path):
     assert "broken" in result[-1][1] and output.is_file()
     names = zipfile.ZipFile(output).namelist()
     assert "BP/scripts/frames_good.js" in names and "BP/scripts/frames_broken.js" not in names
+
+
+@needs_ffmpeg
+def test_the_play_guide_lists_only_videos_in_the_pack(tmp_path):
+    """作れずに外した動画は、終わりの「再生のしかた」の案内にも出さない (#222)。"""
+    import video_player_gui as gui
+
+    good = tmp_path / "good.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x36:rate=10:duration=1",
+                    "-pix_fmt", "yuv420p", str(good)], check=True)
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video" * 200)
+    app = _headless()
+    output = tmp_path / "out.mcaddon"
+    entries = [{"file_path": str(broken), "video_id": "broken", "thumb_sec": 0},
+               {"file_path": str(good), "video_id": "good", "thumb_sec": 0}]
+    gui.PackBuilderApp._build_pack(app, entries, output, "P", "badapple", 16, 9, 10, None, "full", "none", "cpu")
+    assert [m for m in _messages(app) if isinstance(m, tuple)][-1][0] == "success"
+    # 画面は、できたときに作った分の案内を覚える (_drain_messages)
+    app.last_output, app.last_guide = output, app.building_guide
+    guide = gui.PackBuilderApp.play_guide_text(app)
+    assert "/badapple:play good" in guide
+    assert "broken" not in guide
 
 
 @needs_ffmpeg

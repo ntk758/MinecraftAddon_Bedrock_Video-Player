@@ -1920,9 +1920,14 @@ class PackBuilderApp(tk.Tk):
                     if failures:
                         raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
+            # できたときの文と「再生のしかた」の案内は、実際にアドオンに入れた分で作る。画像モードだけなら
+            # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)
+            guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
+            self.building_guide = {"namespace": guide_namespace,
+                                   "ids": [e["id"] for e in video_index_entries if not e.get("hidden")]}
             video_names = ", ".join(e["id"] for e in video_index_entries)
             text = self.tr("build.success", output=output, videos=video_names, count=total_videos - len(failures),
-                           ns=namespace)
+                           ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
@@ -2106,6 +2111,7 @@ class PackBuilderApp(tk.Tk):
                     ok = kind == "success"
                     if ok:
                         self.last_output = self.building_output
+                        self.last_guide = getattr(self, "building_guide", None)
                         self.last_previews = list(self.building_previews)
                         self.last_exports = list(getattr(self, "building_exports", []))
                         for button in self.after_buttons:
@@ -2175,11 +2181,16 @@ class PackBuilderApp(tk.Tk):
         return self._video_ids()
 
     def play_guide_text(self) -> str:
-        """作ったアドオンを Minecraft に入れて再生するまでの案内。"""
+        """作ったアドオンを Minecraft に入れて再生するまでの案内。作った後は、そのアドオンに入れた動画と接頭辞で書く
+        (_build_pack の building_guide。動画の一覧の行や画面の接頭辞は、パックの中身と違うことがある。#221・#222)。"""
         from gui_wizard import play_commands
 
-        namespace = self.namespace_var.get().strip() or "badapple"
-        commands = "\n".join("  " + command for command in play_commands(namespace, self.video_ids() or ["<ID>"]))
+        guide = getattr(self, "last_guide", None)
+        if guide:
+            namespace, video_ids = guide["namespace"], guide["ids"]
+        else:
+            namespace, video_ids = self.namespace_var.get().strip() or "badapple", self.video_ids()
+        commands = "\n".join("  " + command for command in play_commands(namespace, video_ids or ["<ID>"]))
         return self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
 
     def open_output_folder(self) -> None:

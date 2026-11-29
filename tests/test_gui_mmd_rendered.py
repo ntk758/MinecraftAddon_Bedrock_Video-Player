@@ -116,6 +116,21 @@ def test_figure_and_video_share_one_image_addon(tmp_path):
 
 
 @needs_ffmpeg
+def test_an_image_only_build_tells_the_image_mode_commands(tmp_path):
+    """画像モードのアドオンだけを作ったときは、できたときの文と案内を /<接頭辞>_img: のコマンドにする (#221)。"""
+    output = tmp_path / "out.mcaddon"
+    app = Headless()
+    (kind, text), log = build(app, [entry(tmp_path, figure=True, rendered=False, block=False)], output)
+    assert kind == "success", log
+    assert "/badapple_img:setup" in text
+    assert "/badapple:" not in text
+    app.last_output, app.last_guide = output, app.building_guide
+    guide = gui.PackBuilderApp.play_guide_text(app)
+    assert "/badapple_img:play doll" in guide
+    assert "/badapple:" not in guide
+
+
+@needs_ffmpeg
 def test_a_failed_render_keeps_the_figure(tmp_path, monkeypatch):
     def broken(*_args, **_kwargs):
         raise mmd_video.RenderError("boom")
