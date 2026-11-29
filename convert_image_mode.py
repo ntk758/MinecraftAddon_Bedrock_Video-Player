@@ -1566,9 +1566,9 @@ def main(argv=None) -> int:
     # そのままだと UnicodeEncodeError で止まっていた (CI の Windows のジョブで見つけた)
     use_utf8_for_pipes()
     args = parse_args(argv)
-    # 動画・画像は ffmpeg で読む (MMD のモデルだけなら要らない)。見つからないと「[WinError 2] 指定されたファイルが
-    # 見つかりません」だけを出していた (リリース前の QA)
-    if any(Path(p).suffix.lower() != ".pmx" for p in args.inputs) and not ffmpeg_found(args.ffmpeg):
+    # 動画・画像は ffmpeg で読む (MMD のモデルと立体 (.vox) だけなら要らない)。見つからないと「[WinError 2] 指定された
+    # ファイルが見つかりません」だけを出していた (リリース前の QA)
+    if any(Path(p).suffix.lower() not in (".pmx", ".vox") for p in args.inputs) and not ffmpeg_found(args.ffmpeg):
         print(f"エラー: ffmpeg が見つかりません: {args.ffmpeg} (入れて PATH に通すか、--ffmpeg でパスを指定してください) / "
               f"ffmpeg was not found: {args.ffmpeg}", file=sys.stderr)
         return 1
