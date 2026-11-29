@@ -29,8 +29,9 @@ const ICONS = {
   library: "textures/items/book_portfolio",
   settings: "textures/items/repeater",
   remove: "textures/blocks/barrier",
-  playlist: "textures/items/book_writable",
-  next: "textures/items/arrow",
+  // プレイリストは紙 (並びの書き付け)、次へ・前へは再生と同じ絵 (確かめ済みの名前だけを使う。tests/test_form_icons.py)
+  playlist: "textures/items/paper",
+  next: "textures/items/emerald",
 };
 // 別の画面 (チャット・インベントリ) を開いていてフォームを出せなかったときに、出し直す回数と間隔
 const BUSY_RETRIES = 3;
@@ -249,8 +250,8 @@ export function showPlaylistItem(player, screenId, ui, index) {
     actions.push(action);
   };
   add("play", "screen.playlist.play_here", ICONS.play);
-  if (index > 0) add("up", "screen.playlist.up", ICONS.next);
-  if (index < s.playlist.length - 1) add("down", "screen.playlist.down", ICONS.next);
+  if (index > 0) add("up", "screen.playlist.up");
+  if (index < s.playlist.length - 1) add("down", "screen.playlist.down");
   add("remove", "screen.playlist.remove", ICONS.remove);
   const back = () => showPlaylist(player, screenId, ui);
   showForm(form, player, ui, (response) => {
