@@ -225,6 +225,7 @@ python video_player_gui.py
 画面右上の **🌐 言語 (Language)** で表示言語を切り替えられます。初回は Windows の表示言語に合わせて選ばれ、選んだ言語は次回以降も使われます (入力中の内容はそのまま引き継がれます)。
 
 1. **動画リスト**: 「動画を追加」で動画を選びます (複数可)。「ID編集」で動画 ID (英小文字・数字・`_`)、「サムネ秒編集」でアイコンに使う場面を変更できます。
+   - **字幕**: 動画と同じフォルダ・同じ名前の `.srt`・`.vtt` (例 `movie.mp4` に `movie.srt`) を自動で使います。別のファイルは「字幕を選ぶ…」、使わないときは「字幕を外す」。ブラウザ版では動画と一緒に選びます ([字幕](docs/SUBTITLES.md))。
 2. **出力 .mcaddon**: 保存先を指定します。
 3. **パック名・実行コマンド**: パック表示名と、ゲーム内コマンドの接頭辞 (既定 `badapple`) を設定します。**ゲーム内の言語** は、各プレイヤーのゲーム言語で表示する (10 言語、既定) か、この画面の言語に固定する (全員がその言語で表示され、言語ファイルが 1 つになるのでパックが約 20 KB 軽くなる) かを選べます。
 4. **変換・再生設定**:
@@ -293,6 +294,7 @@ python video_player_gui.py
 | `/badapple:bench` | スクリーンの範囲で置き方ごとの速さを計り、`auto` が使う費用 (1 回あたり・1 ブロックあたり) を求めてワールドに保存 |
 | `/badapple:stats` | 直前の再生 (再生中でも可) の計測結果を表示: 実効 fps・サーバーの TPS・映像の遅れ (実時間との差)・予定より遅れたフレーム・1 フレームのスクリプト時間 ([性能の測り方](docs/PERFORMANCE.md)) |
 | `/badapple:film [速さ] [秒]` | 打った人の視点で、画面を決まったカメラワーク (正面 → 回り込み → 寄り → 引き) で撮る。もう一度打つと止まる |
+| `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
 | `/badapple:screen <番号\|near\|all> <操作> [値]` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。操作は `play`・`pause`・`stop`・`seek 秒`・`select 動画ID`・`loop [on\|off]`・`volume 0-100`・`onend "コマンド"`・`onend clear`・`info`・`next`・`prev`・`list` (プレイリスト)。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
 **描画方式**: `rect` は同じ色の変化を箱にまとめて `fillBlocks` で置き、`list` は色ごとの座標リストを `fillBlocks(ListBlockVolume)` で置き、`block` は 1 個ずつ置きます。既定の **`auto`** は、フレームごとに 3 つの方式の時間を見積もって一番速いものを選びます (細かい模様では座標リスト、大きな面や立体では箱になりやすい)。見積もりには「1 回の呼び出しの費用」と「1 ブロックの費用」を使い、初期値は Windows 版の実測値です。お使いの端末で `/badapple:bench` を一度実行すると、その端末で測った値に置き換わります (ワールドに保存)。描画方式を固定したいときは `render rect` などで選べます。
@@ -422,7 +424,7 @@ It stays on these versions because the main addition in newer ones (`cloneBlocks
 3. Run `python video_player_gui.py` (switch the UI language with **🌐 Language** at the top right — it follows your Windows display language by default), add videos, choose a quality preset / palette / dithering / device, and press **".mcaddon を作成"** (Create .mcaddon).
 4. Import the `.mcaddon` and enable both the Behavior Pack and the Resource Pack. Cheats are not needed (they are for `/scriptevent` and for versions up to v6.31.0).
 5. Stand where the screen should be and run `/badapple:setup` (`badapple` is the command prefix set in the GUI; `/scriptevent badapple:setup` also works with cheats on). The screen is built horizontally at your foot level, extending east (+X) and north (−Z); blocks in that area are overwritten.
-6. Use a compass to open the remote control, or use `/badapple:start`, `/badapple:list`, `/badapple:play <id>`, `/badapple:remote`, `/badapple:stop`.
+6. Use a compass to open the remote control, or use `/badapple:start`, `/badapple:list`, `/badapple:play <id>`, `/badapple:remote`, `/badapple:stop`. Subtitles: put a `.srt` or `.vtt` with the same name next to the video (in the web version, choose it together with the video); `/badapple:subtitles off` hides them for you.
 7. **3D holograms**: choose a **Display mode** (relief / extrude / inflate) and a **Depth** in the GUI, or add a `.vox` file. `setup` builds the volume 2 blocks north of you, centred, from your feet upward (moved down if it would exceed the build height). The default `auto` render mode picks the fastest placement (boxes, per-colour position lists or one by one) for every frame from a cost model; run `/scriptevent badapple:bench` once to measure your device (saved in the world), or force a mode with `/scriptevent badapple:render rect|list|block`. 3D display modes switch dithering off by default. Preview any converted file without Minecraft: `python scripts/preview_volume.py out.js --output preview.gif`.
 
 8. **Measuring performance**: the GUI shows a **playback load estimate** for the chosen size / fps, and *Match video aspect ratio* removes black bars (e.g. 1920×1080 → 128×72). After playing, `/scriptevent badapple:stats` prints the effective fps, server TPS, how far the video has fallen behind real time, late frames and script time per frame. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for how conversion speed and in-game performance are measured.
@@ -659,7 +661,7 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
 | **B. 作る人向け** | スクリーンをコマンドで操作 | 新規 (リモコン画面だけ) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek\|select\|loop` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
 | | プレイリスト | 実装済み (スクリーンブロック) | スクリーンごとに動画の並び・続けて再生・全体のループ。操作画面の「プレイリスト」と `/badapple:screen <番号> list` |
-| | 字幕 | 未実装 (TODO の P3-2) | 変換ツールで `.srt` を読み、actionbar に時間を合わせて出す |
+| | 字幕 | 実装済み (ブロック) | `.srt`・`.vtt` を読み、actionbar に時間を合わせて出す。`/badapple:subtitles` で人ごとに切り替え ([字幕](docs/SUBTITLES.md)) |
 | | サイネージ | 新規 | 画像のスライドショーを流し続ける (サーバーのロビー向け) |
 | **C. 見せる** | プレビューの動画を書き出す | 一部 (`scripts/make_demo_video.py`) | ゲーム内と同じ規則で復元した MP4 を、変換ツールの画面から書き出す。縦 9:16 (Shorts・TikTok) と、任意の小さなクレジット |
 | | 撮影用のカメラ | 新規 | `/camera` でスクリーンのまわりを自動で回り、録画しやすくする |
