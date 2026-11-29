@@ -101,3 +101,30 @@ def find_subtitle_file(video: Path) -> Path | None:
         if found:
             return found
     return None
+
+
+def subtitle_for(video: Path, choices: dict) -> Path | None:
+    """動画の字幕のファイル。choices (動画のパスの文字列 → 選んだファイル、None は外した) に有ればそれ、無ければ横のファイル。"""
+    key = str(video)
+    if key in choices:
+        return Path(choices[key]) if choices[key] is not None else None
+    return find_subtitle_file(video)
+
+
+def read_subtitles_for(video: Path, choices: dict, log) -> list | None:
+    """動画の字幕を読む。無い・読めない・1 つも無いときは None (理由は log に出す。例外は出さない)。"""
+    path = subtitle_for(video, choices)
+    if path is None:
+        return None
+    try:
+        data = Path(path).read_bytes()
+    except OSError as e:
+        log(f"字幕のファイルを読めません / cannot read the subtitle file: {path} ({e})")
+        return None
+    cues, warnings = load_subtitles(data, Path(path).name)
+    for warning in warnings:
+        log(warning)
+    if not cues:
+        return None
+    log(f"字幕: {Path(path).name} ({len(cues)} 個) / subtitles: {Path(path).name} ({len(cues)})")
+    return cues

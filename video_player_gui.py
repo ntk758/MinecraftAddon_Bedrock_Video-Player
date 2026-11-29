@@ -22,6 +22,7 @@ import conversion_profiles
 from gui_i18n import (
     LOCALES, Translator, available_languages, initial_language, load_settings, save_settings,
 )
+from subtitles import read_subtitles_for, subtitle_for
 from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前からこのモジュールにあった名前)
     AUDIO_CHUNK_SECONDS,
     BUILD_STAMP_EPOCH,
@@ -669,6 +670,8 @@ class PackBuilderApp(tk.Tk):
         super().__init__()
         self.settings = load_settings()
         self.tr = Translator(language or initial_language(self.settings))
+        # 動画ごとに選んだ字幕 (動画のパスの文字列 → ファイル、None は外した)。無ければ同じ名前の .srt・.vtt を使う
+        self.subtitle_choices: dict = {}
         self.title(self.tr("app.title"))
         self.minsize(780, 700)
         self.columnconfigure(0, weight=1)
@@ -892,6 +895,13 @@ class PackBuilderApp(tk.Tk):
         ttk.Button(btn_frame, text=tr("videos.remove"), command=self._remove_selected).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_id"), command=self._edit_video_id).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_thumb"), command=self._edit_thumb_sec).pack(side="left", padx=4)
+        # 字幕 (.srt・.vtt): 選んだ動画の字幕を選ぶ・外す。下に今の字幕を出す
+        ttk.Button(btn_frame, text=tr("videos.subtitle_choose"), command=self._choose_subtitle).pack(side="left", padx=4)
+        ttk.Button(btn_frame, text=tr("videos.subtitle_remove"), command=self._remove_subtitle).pack(side="left", padx=4)
+        self.subtitle_var = tk.StringVar(value="")
+        ttk.Label(video_frame, textvariable=self.subtitle_var).grid(row=2, column=0, columnspan=2, sticky="w", padx=10,
+                                                                    pady=(0, 6))
+        self.video_tree.bind("<<TreeviewSelect>>", lambda _event: self._show_subtitle())
 
         # --- 出力先 ---
         out_frame = ttk.Frame(self)
@@ -1188,6 +1198,46 @@ class PackBuilderApp(tk.Tk):
         if len(self.video_tree.get_children()) == 1:
             self.video_tree.selection_set(self.video_tree.get_children()[0])
         return video_id
+
+    def _selected_video_path(self) -> Path | None:
+        selected = self.video_tree.selection()
+        return Path(self._row(selected[0])[1]) if selected else None
+
+    def _show_subtitle(self) -> None:
+        """選んだ動画の字幕を、動画の一覧の下に出す。"""
+        video = self._selected_video_path()
+        if video is None:
+            self.subtitle_var.set("")
+            return
+        path = subtitle_for(video, self.subtitle_choices)
+        if path is None:
+            key = "videos.subtitle_removed" if self.subtitle_choices.get(str(video), False) is None else "videos.subtitle_none"
+            self.subtitle_var.set(self.tr(key))
+        elif str(video) in self.subtitle_choices:
+            self.subtitle_var.set(self.tr("videos.subtitle_chosen", name=path.name))
+        else:
+            self.subtitle_var.set(self.tr("videos.subtitle_auto", name=path.name))
+
+    def _choose_subtitle(self) -> None:
+        video = self._selected_video_path()
+        if video is None:
+            messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
+            return
+        path = filedialog.askopenfilename(
+            title=self.tr("dialog.subtitle_title"),
+            filetypes=[(self.tr("dialog.subtitle_files"), "*.srt *.vtt"), (self.tr("dialog.all_files"), "*.*")],
+        )
+        if path:
+            self.subtitle_choices[str(video)] = Path(path)
+        self._show_subtitle()
+
+    def _remove_subtitle(self) -> None:
+        video = self._selected_video_path()
+        if video is None:
+            messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
+            return
+        self.subtitle_choices[str(video)] = None
+        self._show_subtitle()
 
     def _remove_selected(self) -> None:
         selected = self.video_tree.selection()
@@ -1777,6 +1827,9 @@ class PackBuilderApp(tk.Tk):
                             "id": video_id, "title": PAIR_TITLE_3D.format(title=video.stem) if pair else video.stem,
                             "frames_js": frames_js, "thumbnail": thumbnail.read_bytes(), "sounds": sounds,
                             "width": video_width, "height": video_height,
+                            # 字幕 (同じ名前の .srt・.vtt か、選んだもの)。平面版はゲームの中で audio_from の字幕を使う
+                            "subtitles": read_subtitles_for(video, self.subtitle_choices,
+                                                            lambda text: self.messages.put("  " + text)),
                         })
                         if pair:
                             flat_id = f"{video_id}{FLAT_PAIR_SUFFIX}"
