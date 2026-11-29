@@ -20,7 +20,7 @@ from PIL import Image
 
 from image_mode.dedup import DEFAULT_NEAR_THRESHOLD, MODES as DEDUP_MODES, FrameDeduper, should_use, slot_intervals
 from mvcodec.fileio import work_dir
-from mvcodec.limits import MAX_ID_LENGTH, clean_title, pack_name_problem, shorten_id
+from mvcodec.limits import MAX_ID_LENGTH, MAX_IMAGE_NAMESPACE_LENGTH, clean_title, pack_name_problem, shorten_id
 from mvcodec.resources import use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
 from gui_i18n import LOCALES, addon_lang_files
@@ -1375,6 +1375,8 @@ def _face_mapping(text: str):
 def _namespace(text: str) -> str:
     if not NAMESPACE_PATTERN.match(text) or text == "minecraft":
         raise argparse.ArgumentTypeError("名前空間は小文字の英数字と _ だけで、minecraft 以外にしてください")
+    if len(text) > MAX_IMAGE_NAMESPACE_LENGTH:
+        raise argparse.ArgumentTypeError(f"名前空間は {MAX_IMAGE_NAMESPACE_LENGTH} 文字以内にしてください (#186)")
     return text
 
 

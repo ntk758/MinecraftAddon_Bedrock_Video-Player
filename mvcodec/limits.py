@@ -15,6 +15,9 @@ MAX_ID_LENGTH = 64
 DEFAULT_ID_LENGTH = 48
 # コマンドの接頭辞 (名前空間) の長さの上限
 MAX_NAMESPACE_LENGTH = 32
+# 画像モードの名前空間の長さの上限。Windows 版はブロックモードの接頭辞に _img を足した名前にするので、その分だけ長い
+# (上限が無く、250 文字の名前空間で 262 文字の識別子ができていた。#186)
+MAX_IMAGE_NAMESPACE_LENGTH = MAX_NAMESPACE_LENGTH + len("_img")
 # パック名の長さの上限 (manifest の名前・UUID の元)
 MAX_PACK_NAME_LENGTH = 100
 

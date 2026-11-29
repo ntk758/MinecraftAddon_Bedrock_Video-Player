@@ -263,6 +263,7 @@
   "convert.device_gpu": "[MVCodec] 변환 장치: {gpu}",
   "convert.no_frames": "[MVCodec] 입력 프레임이 없습니다.",
   "convert.analyzing": "[MVCodec] 1/2: 장면 분석 중 (영상을 끝까지 읽습니다)…",
+  "convert.stage_background_note": "참고: 배경 영상의 동영상 ID \"{id}\"는 같은 애드온에 들어 있어야 합니다 (없으면 애드온을 만들 때 멈춥니다)",
   "convert.progress": "[MVCodec] 2/2: 변환 중 {done}/{total} 프레임 ({percent}%), 초당 {fps} 프레임, 약 {eta} 남음",
   "convert.palette_cpu_retry": "[MVCodec] 경고: GPU에서 자동 팔레트를 계산할 수 없어 CPU로 다시 계산합니다: {error}",
   "settings.mode": "표시 모드",

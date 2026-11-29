@@ -263,6 +263,7 @@
   "convert.device_gpu": "[MVCodec] Périphérique de conversion : {gpu}",
   "convert.no_frames": "[MVCodec] Aucune image en entrée.",
   "convert.analyzing": "[MVCodec] 1/2 : analyse des scènes (lecture de toute la vidéo)…",
+  "convert.stage_background_note": "Remarque : l’ID de la vidéo d’arrière-plan « {id} » doit être une vidéo du même add-on (la création de l’add-on s’arrête si elle manque)",
   "convert.progress": "[MVCodec] 2/2 : conversion {done}/{total} images ({percent} %), {fps} images/s, environ {eta} restantes",
   "convert.palette_cpu_retry": "[MVCodec] Avertissement : impossible de calculer la palette automatique sur le GPU ; nouveau calcul sur le CPU : {error}",
   "settings.mode": "Mode d'affichage",

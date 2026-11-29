@@ -736,6 +736,9 @@ def parse_args(argv=None):
     if args.stage_background is not None and not (SAFE_NAME.fullmatch(args.stage_background)
                                                    and len(args.stage_background) <= MAX_ID_LENGTH):
         parser.error(f"--stage-background は動画 ID (小文字の英数字と _、{MAX_ID_LENGTH} 文字以内) にしてください")
+    if args.stage_background is not None and args.view != "anamorphic":
+        # 背景の映像はだまし絵の後ろの壁にだけ流す。ほかの見せ方では黙って捨てていた (#193)
+        parser.error("--stage-background は --view anamorphic (だまし絵) と一緒に使ってください")
     # 出力を入力と同じファイルにすると、変換の後に元の動画を上書きして消していた (#158)
     output = _resolved(args.output)
     for option, value in (("--input-video", args.input_video), ("--input-vox", args.input_vox),
@@ -1017,6 +1020,9 @@ def main(argv=None):
     use_utf8_for_pipes()
     args = parse_args(argv)
     _tr = Translator(args.lang or detect_system_language())
+    if args.stage_background:
+        # 変換だけではアドオンの中身が分からない。無い ID はアドオンを組み立てるとき (build_addon) に断る (#193)
+        print(_tr("convert.stage_background_note", id=args.stage_background))
     if args.mode == "vox":
         return convert_vox(args)
 

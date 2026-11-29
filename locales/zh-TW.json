@@ -263,6 +263,7 @@
   "convert.device_gpu": "[MVCodec] 轉換裝置: {gpu}",
   "convert.no_frames": "[MVCodec] 沒有輸入影格。",
   "convert.analyzing": "[MVCodec] 1/2：正在分析場景（讀取整部影片）…",
+  "convert.stage_background_note": "注意：背景影片的影片 ID「{id}」必須是同一個附加元件中的影片（組裝附加元件時若缺少會停止）",
   "convert.progress": "[MVCodec] 2/2：正在轉換 {done}/{total} 幀（{percent}%），每秒 {fps} 幀，約剩 {eta}",
   "convert.palette_cpu_retry": "[MVCodec] 警告: 無法在 GPU 上計算自動調色盤，改用 CPU 重新計算: {error}",
   "settings.mode": "顯示模式",
