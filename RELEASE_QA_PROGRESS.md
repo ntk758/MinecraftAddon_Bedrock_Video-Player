@@ -25,7 +25,7 @@
 | 9 | テストと CI | 完了 | 1850 passed / 11 skipped / 3 xfailed、失敗 0 (164df58)。GitHub の CI は未 (push していない) |
 | 10 | 文書の同期 | 完了 | CHANGELOG・README・TESTING・KNOWN_ISSUES・COMPATIBILITY・PROJECT_STATUS・palette_space |
 | 11 | セキュリティ・配布 | 完了 | 報告書 12 章 |
-| 12 | ローカルの RC | 一部 | EXE zip・web zip・SHA256SUMS。サンプル 3 つはダウンロードの許可待ち |
+| 12 | ローカルの RC | 完了 | EXE zip・web zip・サンプル 3 つ (repack、モックで 10 本 OK)・SHA256SUMS |
 | 13 | 最終の監査 | 完了 | 指摘 1 件 (D9、.vox と FFmpeg) を直した (0bdf772) |
 | 14 | 判定 | 完了 | NOT RELEASE READY (実機・CI・版・サンプル) |
 
@@ -44,6 +44,5 @@
 ## 次にやること (ユーザーの判断が要る)
 - 実機テスト (報告書 8 章の項目)
 - ブランチを push して CI、main への merge
-- v6.42.0 のサンプル 3 つ (2.5 MB) を取ってきて `repack_addon.py` で作り直す
 - 版を上げる (例: 6.43.0)
 - 公開中のブラウザ版の画像モードの不具合を issue にするか
