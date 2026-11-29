@@ -35,7 +35,10 @@ def test_commands_are_registered_without_cheats(scene, tmp_path):
                 listing_extra={"other": {"hidden": True}})
     commands = {c["name"]: c for c in out["customCommands"]}
     assert set(commands) == {f"badapple:{a}" for a in ACTIONS}
-    assert all(c["cheatsRequired"] is False and c["permissionLevel"] == 1 for c in commands.values())
+    # 字幕の切り替えは打った本人のことだけなので、だれでも使える。ほかはオペレーター (GameDirectors)
+    assert all(c["cheatsRequired"] is False for c in commands.values())
+    assert commands.pop("badapple:subtitles")["permissionLevel"] == 0
+    assert all(c["permissionLevel"] == 1 for c in commands.values())
     # 動画 ID は候補に出る (一覧に出さない動画は除く)
     assert out["customEnums"]["badapple:video"] == ["demo"]
     assert commands["badapple:play"]["optionalParameters"] == [{"name": "badapple:video", "type": "Enum"}]

@@ -288,6 +288,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         hidden      True なら、ゲーム内の動画の一覧とリモコンの「次の動画」に出さない (だまし絵の背景の映像)
         audio_from  ほかの動画の ID。その動画の音声を鳴らす (同じ動画の立体版と平面版をセットで入れるとき、音声を
                     2 回入れない)。この動画の sounds は使わない
+        subtitles_from  ほかの動画の ID。その動画の字幕を出す (立体版と平面版のセットの平面版。だまし絵では
+                    audio_from が背景の映像になるので、字幕の元ははっきり書く)
 
     lang_transform: 翻訳の .lang の文字列を書き換える関数 (ブラウザ版の旧版向けの出力。legacy_target.lang_text)
     """
@@ -339,6 +341,11 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         if video.get("hidden"):
             # だまし絵の背景の映像など、人物の動画と一緒に再生するので一覧に出さない
             entry["hidden"] = True
+        subtitles_from = video.get("subtitles_from")
+        if subtitles_from:
+            if not any(v["id"] == subtitles_from for v in videos):
+                raise ValueError(f"subtitles_from の動画がありません: {video_id} -> {subtitles_from}")
+            entry["subtitles_from"] = subtitles_from
         # 字幕 (subtitles.load_subtitles の並び)。ある動画だけ subs_<ID>.js を入れる
         cues = video.get("subtitles") or []
         if cues:

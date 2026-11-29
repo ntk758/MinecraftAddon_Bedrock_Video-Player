@@ -69,6 +69,31 @@ function subtitlesOff(player) {
   }
 }
 
+/** /<接頭辞>:subtitles [on|off]: その人の字幕を出す・出さない (値なしなら切り替え)。 */
+function setSubtitles(player, message) {
+  if (!player) {
+    console.warn(`[${EVENT_NAMESPACE}] subtitles: run it as a player`);
+    return;
+  }
+  const word = String(message ?? "").trim().toLowerCase();
+  let off;
+  if (word === "on") off = false;
+  else if (word === "off") off = true;
+  else if (word === "") off = !subtitlesOff(player);
+  else {
+    notifyPlayer(player, "subtitles.usage", EVENT_PREFIX);
+    return;
+  }
+  try {
+    player.setDynamicProperty(SUBTITLE_PROPERTY, off ? "off" : undefined);
+    // 消したら、いま出ている字幕もすぐ消す
+    if (off) player.onScreenDisplay.setActionBar("");
+  } catch (e) {
+    console.warn(`[${EVENT_NAMESPACE}] could not save the subtitle setting: ${e}`);
+  }
+  notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
+}
+
 /** ms の時点で出す字幕 (重なったら後から始まったもの)。無ければ null。cues は始まりの順。 */
 function activeCue(cues, ms) {
   let lo = 0;
@@ -1644,7 +1669,7 @@ class VideoPlayer {
   get subtitleCues() {
     if (this.subtitleCache?.id !== this.videoId) {
       const entry = VIDEO_LIST.find((v) => v.id === this.videoId);
-      this.subtitleCache = { id: this.videoId, cues: SUBTITLES[this.videoId] ?? SUBTITLES[entry?.audio_from] ?? [] };
+      this.subtitleCache = { id: this.videoId, cues: SUBTITLES[this.videoId] ?? SUBTITLES[entry?.subtitles_from] ?? SUBTITLES[entry?.audio_from] ?? [] };
     }
     return this.subtitleCache.cues;
   }
@@ -3298,7 +3323,7 @@ function addSlider(form, label, minimum, maximum, step, value) {
 // <legacy:commands> (旧版向けの出力では、この範囲を消して /scriptevent だけにする)
 /**
  * 独自のコマンド (Script API 2.1.0 から)。/scriptevent と違ってチートを有効にしなくても使える (cheatsRequired: false)。
- * 動画 ID の enum も登録するが、入力の候補には出ない (docs/KNOWN_ISSUES.md)。例: /badapple:setup face、/badapple:play sample。権限はオペレーター (GameDirectors)。
+ * 動画 ID の enum も登録するが、入力の候補には出ない (docs/KNOWN_ISSUES.md)。例: /badapple:setup face、/badapple:play sample。権限はオペレーター (GameDirectors。subtitles だけはだれでも)。
  * [操作, 説明, 引数] の一覧。引数は "video" (動画 ID の候補) か "text" (setup face などの文字) か無し。
  */
 const CUSTOM_COMMANDS = [
@@ -3315,31 +3340,8 @@ const CUSTOM_COMMANDS = [
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
   ["subtitles", "Turn subtitles on or off for you (on, off; nothing to switch)", "text"],
 ];
-
-/** /<接頭辞>:subtitles [on|off]: その人の字幕を出す・出さない (値なしなら切り替え)。 */
-function setSubtitles(player, message) {
-  if (!player) {
-    console.warn(`[${EVENT_NAMESPACE}] subtitles: run it as a player`);
-    return;
-  }
-  const word = String(message ?? "").trim().toLowerCase();
-  let off;
-  if (word === "on") off = false;
-  else if (word === "off") off = true;
-  else if (word === "") off = !subtitlesOff(player);
-  else {
-    notifyPlayer(player, "subtitles.usage", EVENT_PREFIX);
-    return;
-  }
-  try {
-    player.setDynamicProperty(SUBTITLE_PROPERTY, off ? "off" : undefined);
-    // 消したら、いま出ている字幕もすぐ消す
-    if (off) player.onScreenDisplay.setActionBar("");
-  } catch (e) {
-    console.warn(`[${EVENT_NAMESPACE}] could not save the subtitle setting: ${e}`);
-  }
-  notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
-}
+// だれでも使えるコマンド (打った本人のことだけを変える)。ほかはオペレーター (GameDirectors)
+const COMMANDS_FOR_ANYONE = new Set(["subtitles"]);
 
 function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
@@ -3370,7 +3372,8 @@ function registerCustomCommands(registry) {
       for (let i = 0; i < 4; i++) optionalParameters.push({ name: i === 0 ? "options" : `option${i + 1}`, type: CustomCommandParamType.String });
     }
     registry.registerCommand({
-      name: `${EVENT_NAMESPACE}:${action}`, description, permissionLevel: CommandPermissionLevel.GameDirectors,
+      name: `${EVENT_NAMESPACE}:${action}`, description,
+      permissionLevel: COMMANDS_FOR_ANYONE.has(action) ? CommandPermissionLevel.Any : CommandPermissionLevel.GameDirectors,
       cheatsRequired: false, optionalParameters,
     }, (origin, ...values) => {
       // コマンドの処理の中ではワールドを変えられない (読み取り専用) ので、次の tick で行う

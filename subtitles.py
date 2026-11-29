@@ -67,19 +67,27 @@ def load_subtitles(data: bytes, name: str) -> tuple[list[tuple[int, int, str]], 
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     vtt = name.lower().endswith(".vtt") or text.lstrip().startswith("WEBVTT")
     cues = []
+    backward = 0
     for block in re.split(r"\n\s*\n", text):
         lines = block.strip("\n").split("\n")
-        found = next(((i, m) for i, m in enumerate(_TIMING.match(line) for line in lines) if m), None)
-        if found is None:
-            continue
-        timing_at, match = found
-        start, end = _ms(*match.groups()[:4]), _ms(*match.groups()[4:])
-        if end <= start:
-            continue
-        cue_text = _clean(lines[timing_at + 1:], vtt)
-        if cue_text:
-            cues.append((start, end, cue_text))
+        # 空行が抜けて 1 つの塊に字幕が続いていても、時刻の行ごとに分ける
+        timings = [(i, m) for i, m in enumerate(_TIMING.match(line) for line in lines) if m]
+        for n, (timing_at, match) in enumerate(timings):
+            following = timings[n + 1][0] if n + 1 < len(timings) else len(lines)
+            body = lines[timing_at + 1:following]
+            if n + 1 < len(timings) and body and body[-1].strip().isdigit():
+                body = body[:-1]  # 次の字幕の番号
+            start, end = _ms(*match.groups()[:4]), _ms(*match.groups()[4:])
+            if end <= start:
+                backward += 1
+                continue
+            cue_text = _clean(body, vtt)
+            if cue_text:
+                cues.append((start, end, cue_text))
     warnings = []
+    if backward:
+        warnings.append(f"終わりが始まりより前の字幕を {backward} 個飛ばしました / "
+                        f"skipped {backward} subtitles that end before they start: {name}")
     if not cues:
         warnings.append(f"字幕が 1 つも見つかりません / no subtitles were found in: {name}")
     cues.sort(key=lambda cue: cue[0])

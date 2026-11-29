@@ -48,7 +48,7 @@ def videos_of(archive):
                  "frames_js": archive.read(f"BP/scripts/frames_{vid}.js").decode("utf-8"),
                  "thumbnail": icon if n == 0 else None, "sounds": sorted(sounds),
                  "width": entry.get("width", 0), "height": entry.get("height", 0)}
-        for key in ("hidden", "audio_from"):
+        for key in ("hidden", "audio_from", "subtitles_from"):
             if entry.get(key):
                 video[key] = entry[key]
         # 字幕 (subs_<ID>.js の JSON) もそのまま入れ直す

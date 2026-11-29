@@ -72,6 +72,12 @@ def test_main_js_plays_the_audio_of_audio_from(tmp_path):
     assert all(".demo." not in s for s in out["sounds"])
 
 
+def test_web_flat_version_uses_the_3d_video_s_subtitles():
+    # だまし絵の組では audio_from が背景の映像になるので、字幕の元は立体版の ID をはっきり書く
+    worker = (ROOT / "web" / "worker.js").read_text(encoding="utf-8")
+    assert "subtitles_from: job.id" in worker
+
+
 def test_web_uses_the_same_flat_suffix():
     worker = (ROOT / "web" / "worker.js").read_text(encoding="utf-8")
     suffix = re.search(r'const FLAT_PAIR_SUFFIX = "([^"]+)";', worker).group(1)
@@ -125,6 +131,7 @@ def test_windows_app_adds_the_flat_version(tmp_path):
     names, entries = addon_contents(output.read_bytes())
     assert entries["clip"]["title"] == "clip (3D)" and entries["clip_flat"]["title"] == "clip (2D)"
     assert entries["clip_flat"]["audio_from"] == "clip"
+    assert entries["clip_flat"]["subtitles_from"] == "clip"
     assert entries["clip_flat"]["audio_chunks"] == entries["clip"]["audio_chunks"] > 0
     assert not any("/sounds/music/clip_flat/" in n for n in names)
     with zipfile.ZipFile(output) as z:

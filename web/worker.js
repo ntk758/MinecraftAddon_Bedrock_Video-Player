@@ -261,11 +261,12 @@ self.onmessage = async (event) => {
         const flatCode = convertModule.main(pyodide.toPy(convertArgs(flatSettings, dir, flatOut, lang)));
         if (flatCode !== 0) throw new Error(`convert.py exit ${flatCode}`);
         flat = { id: flatId, title: `${job.title} (2D)`, frames_js: pyodide.FS.readFile(flatOut, { encoding: "utf8" }),
-                 thumbnail: job.thumbnail, sounds: [], audio_from: backgroundId || job.id, width: s.width, height: s.height };
+                 thumbnail: job.thumbnail, sounds: [], audio_from: backgroundId || job.id, subtitles_from: job.id,
+                 width: s.width, height: s.height };
       }
       clearWorkDir(pyodide, dir);
       const framesJs = pyodide.FS.readFile(out, { encoding: "utf8" });
-      // 字幕は立体版 (か 1 本だけの動画) に付ける。平面版はゲームの中で audio_from の動画の字幕を使う
+      // 字幕は立体版 (か 1 本だけの動画) に付ける。平面版はゲームの中で subtitles_from (立体版) の字幕を使う
       videos.push({ id: job.id, title: pair ? `${job.title} (3D)` : job.title, frames_js: framesJs,
                     thumbnail: job.thumbnail, sounds: job.sounds, width: figureSize(s)[0], height: figureSize(s)[1],
                     subtitle: job.subtitle ?? null, subtitle_name: job.subtitleName ?? null });

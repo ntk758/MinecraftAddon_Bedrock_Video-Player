@@ -66,3 +66,24 @@ def test_a_screen_shows_subtitles_only_to_players_who_can_hear_it(scene, tmp_pat
     assert out["errors"] == []
     assert "hello" in [text for _, text in shown(out)]
     assert shown(out, "Alex") == []
+
+
+def test_the_legacy_add_on_can_turn_subtitles_off(scene, tmp_path):
+    from test_legacy_target import legacy_prepare
+
+    path, _ = scene
+    steps = [{"event": "badapple:subtitles", "message": "off"}, {"tick": 2}] + START + [{"tick": 40}]
+    out = drive(tmp_path / "addon", {"demo": path}, steps, prepare=legacy_prepare, subtitles=CUES)
+    assert out["errors"] == []
+    assert messages_with(out, "bvp.subtitles.off")
+    assert [text for _, text in shown(out) if text] == []
+
+
+def test_the_flat_half_of_a_background_pair_shows_the_3d_video_s_subtitles(scene, tmp_path):
+    path, _ = scene
+    # だまし絵の組: 平面版の音声は背景の映像 (bg) から、字幕は立体版 (demo) から
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "demo_flat"}, {"tick": 40}]
+    out = drive(tmp_path / "addon", {"demo": path, "demo_bg": path, "demo_flat": path}, steps, subtitles=CUES,
+                listing_extra={"demo_flat": {"audio_from": "demo_bg", "subtitles_from": "demo"}})
+    assert out["errors"] == []
+    assert "hello" in [text for _, text in shown(out)]

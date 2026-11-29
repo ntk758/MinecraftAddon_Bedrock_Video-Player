@@ -1827,7 +1827,7 @@ class PackBuilderApp(tk.Tk):
                             "id": video_id, "title": PAIR_TITLE_3D.format(title=video.stem) if pair else video.stem,
                             "frames_js": frames_js, "thumbnail": thumbnail.read_bytes(), "sounds": sounds,
                             "width": video_width, "height": video_height,
-                            # 字幕 (同じ名前の .srt・.vtt か、選んだもの)。平面版はゲームの中で audio_from の字幕を使う
+                            # 字幕 (同じ名前の .srt・.vtt か、選んだもの)。平面版はゲームの中で subtitles_from (立体版) の字幕を使う
                             "subtitles": read_subtitles_for(video, getattr(self, "subtitle_choices", {}),
                                                             lambda text: self.messages.put("  " + text)),
                         })
@@ -1844,7 +1844,8 @@ class PackBuilderApp(tk.Tk):
                             videos.append({
                                 "id": flat_id, "title": PAIR_TITLE_2D.format(title=video.stem),
                                 "frames_js": flat_data.read_text(encoding="utf-8"), "thumbnail": thumbnail.read_bytes(),
-                                "sounds": [], "audio_from": background_id or video_id, "width": width, "height": height,
+                                "sounds": [], "audio_from": background_id or video_id, "subtitles_from": video_id,
+                                "width": width, "height": height,
                             })
                         if background_id:
                             videos.append(self._convert_stage_background(

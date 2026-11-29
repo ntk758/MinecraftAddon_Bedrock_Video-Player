@@ -156,3 +156,12 @@ def test_the_web_version_gets_the_subtitle_reader():
     from build_web import APP_FILES
 
     assert "subtitles.py" in APP_FILES
+
+
+def test_a_video_can_use_another_video_s_subtitles(frames_js):
+    videos = [{"id": "clip", "title": "Clip", "frames_js": frames_js, "sounds": [], "subtitles": [(500, 2000, "a")]},
+              {"id": "clip_flat", "title": "Flat", "frames_js": frames_js, "sounds": [], "subtitles_from": "clip"}]
+    listing = build_addon(io.BytesIO(), videos, "My Pack", "movie")
+    assert listing[1]["subtitles_from"] == "clip" and "subtitles_from" not in listing[0]
+    with pytest.raises(ValueError):
+        build_addon(io.BytesIO(), [dict(videos[1], subtitles_from="gone")], "My Pack", "movie")

@@ -97,3 +97,17 @@ def test_an_uploaded_subtitle_file_is_read_and_logged():
     logs.clear()
     assert cues_from_upload(b"\x00\xff\x00\xfe\x81", "broken.srt", logs.append) is None
     assert logs
+
+
+def test_srt_without_blank_lines_between_cues_is_split_at_each_timing():
+    text = NL.join(["1", "00:00:01,000 --> 00:00:02,000", "A", "2", "00:00:03,000 --> 00:00:04,000", "B"])
+    cues, warnings = load_subtitles(text.encode("utf-8"), "movie.srt")
+    assert cues == [(1000, 2000, "A"), (3000, 4000, "B")]
+    assert warnings == []
+
+
+def test_dropped_cues_are_counted_in_a_warning():
+    text = NL.join(["00:00:03,000 --> 00:00:02,000", "逆", "", "00:00:01,000 --> 00:00:02,000", "先"])
+    cues, warnings = load_subtitles(text.encode("utf-8"), "movie.srt")
+    assert [c[2] for c in cues] == ["先"]
+    assert any("1" in w and "movie.srt" in w for w in warnings), warnings
