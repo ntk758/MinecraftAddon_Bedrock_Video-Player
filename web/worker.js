@@ -223,7 +223,9 @@ self.onmessage = async (event) => {
       try {
       job.frames.forEach((ppm, i) => {
         pyodide.FS.writeFile(`${dir}/frame_${String(i).padStart(6, "0")}.ppm`, ppm);
-        job.frames[i] = null; // 写したコマは手放す (メモリに 2 つ持たない。#174)
+        // 写したコマは手放す (メモリに 2 つ持たない。#174)。画像モードのアドオンも作るときは、あとで buildImageAddon が
+        // 同じコマを読むので残す (作業フォルダのコマは動画ごとに消す。手放すと画像モードが毎回 None で失敗していた)
+        if (!s.imageMode) job.frames[i] = null;
       });
       say("web.converting", { index: n + 1, total: jobs.length, title: job.title });
       post("progress", { value: (n + 0.4) / jobs.length });
