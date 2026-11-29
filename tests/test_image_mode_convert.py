@@ -362,12 +362,14 @@ def test_jpeg_falls_back_to_png_for_sheets_that_png_stores_smaller(video, tmp_pa
     assert report["sheet_format"] == "jpeg" and report["sheet_files"] == {"png": 1}
 
 
-def test_jpeg_sheets(noisy_video, tmp_path):
+def test_jpeg_sheets(noisy_video, tmp_path, monkeypatch):
     video = noisy_video
     """--sheet-format jpeg: シートは .jpg (テクスチャのパスは拡張子なしのまま)、レポートに形式と品質。ほかのファイルは PNG と同じ
     (TODO.md の P2-4)。"""
     from PIL import Image
 
+    # manifest の版はビルドした時刻の分で決まる。2 回のビルドが別の分になると manifest だけが違って落ちるので、版を固定して比べる
+    monkeypatch.setattr(convert_image_mode, "build_manifest_version", lambda: [6, 1000, 0])
     common = ("--fps", 10, "--width", 64, "--height", 36)
     code, png_out = run(tmp_path / "png", *common, inputs=[video])
     assert code == 0
