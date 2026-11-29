@@ -264,6 +264,7 @@
   "convert.no_frames": "[MVCodec] 没有输入帧。",
   "convert.analyzing": "[MVCodec] 1/2：正在分析场景（读取整个视频）…",
   "convert.stage_background_note": "注意：背景视频的视频 ID“{id}”必须是同一个附加包中的视频（组装附加包时若缺少会停止）",
+  "convert.ffmpeg_missing": "错误：找不到 ffmpeg：{path}（请安装 ffmpeg 并加入 PATH，或用 --ffmpeg 指定路径）",
   "convert.progress": "[MVCodec] 2/2：正在转换 {done}/{total} 帧（{percent}%），每秒 {fps} 帧，约剩 {eta}",
   "convert.palette_cpu_retry": "[MVCodec] 警告: 无法在 GPU 上计算自动调色板，改用 CPU 重新计算: {error}",
   "settings.mode": "显示模式",

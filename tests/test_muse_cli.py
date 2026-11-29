@@ -48,6 +48,49 @@ def test_block_mode_refuses_bad_values(extra, capsys):
     assert capsys.readouterr().err.strip()
 
 
+def test_a_missing_ffmpeg_is_named_in_block_mode(tmp_path, capsys):
+    """ffmpeg がどこにも無いと、ffmpeg の名前を出さずに FileNotFoundError のトレースバックで止まっていた (EXE の
+    --run-converter と convert.py。リリース前の QA、2026-11-30)。"""
+    video = tmp_path / "in.mp4"
+    video.write_bytes(b"video")
+    missing = tmp_path / "no_ffmpeg.exe"
+    code = convert.main(["--input-video", str(video), "--output", str(tmp_path / "out.js"), "--ffmpeg", str(missing),
+                         "--lang", "en"])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "ffmpeg" in err and str(missing) in err and "Traceback" not in err
+
+
+def test_a_still_image_needs_no_ffmpeg(tmp_path):
+    """1 枚の画像は Pillow で読むので、ffmpeg が無くても変換できる (上の確かめで止めない)。"""
+    from PIL import Image
+
+    picture = tmp_path / "in.png"
+    Image.new("RGB", (16, 9), (200, 80, 40)).save(picture)
+    code = convert.main(["--input-video", str(picture), "--output", str(tmp_path / "out.js"), "--width", "16",
+                         "--height", "9", "--fps", "5", "--device", "cpu", "--ffmpeg", str(tmp_path / "no_ffmpeg.exe")])
+    assert code in (0, None) and (tmp_path / "out.js").stat().st_size > 0
+
+
+def test_a_missing_ffmpeg_is_named_in_image_mode(tmp_path, capsys):
+    video = tmp_path / "in.mp4"
+    video.write_bytes(b"video")
+    missing = tmp_path / "no_ffmpeg.exe"
+    code = cim.main([str(video), "-o", str(tmp_path / "out.mcaddon"), "--ffmpeg", str(missing)])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "ffmpeg" in err and str(missing) in err and not (tmp_path / "out.mcaddon").exists()
+
+
+def test_ffmpeg_is_found_beside_the_running_program(tmp_path):
+    """Windows は、起動したプログラム (EXE・python.exe) と同じフォルダを PATH より先に探す。EXE の隣の ffmpeg.exe を
+    「無い」としないように、同じフォルダも見る。"""
+    from mvcodec.resources import ffmpeg_found
+
+    assert ffmpeg_found(Path(sys.executable).name)
+    assert not ffmpeg_found(str(tmp_path / "no_ffmpeg.exe"))
+
+
 def test_block_mode_defaults_still_parse():
     args = convert.parse_args(BASE + ["--mode", "extrude", "--thickness", "4", "--palette-weight", "8",
                                       "--view", "anamorphic", "--stage-background", "dance_bg"])

@@ -21,7 +21,7 @@ from PIL import Image
 from image_mode.dedup import DEFAULT_NEAR_THRESHOLD, MODES as DEDUP_MODES, FrameDeduper, should_use, slot_intervals
 from mvcodec.fileio import work_dir
 from mvcodec.limits import MAX_ID_LENGTH, MAX_IMAGE_NAMESPACE_LENGTH, clean_title, pack_name_problem, shorten_id
-from mvcodec.resources import use_utf8_for_pipes
+from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
 from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, rp_files
@@ -1566,6 +1566,12 @@ def main(argv=None) -> int:
     # そのままだと UnicodeEncodeError で止まっていた (CI の Windows のジョブで見つけた)
     use_utf8_for_pipes()
     args = parse_args(argv)
+    # 動画・画像は ffmpeg で読む (MMD のモデルだけなら要らない)。見つからないと「[WinError 2] 指定されたファイルが
+    # 見つかりません」だけを出していた (リリース前の QA)
+    if any(Path(p).suffix.lower() != ".pmx" for p in args.inputs) and not ffmpeg_found(args.ffmpeg):
+        print(f"エラー: ffmpeg が見つかりません: {args.ffmpeg} (入れて PATH に通すか、--ffmpeg でパスを指定してください) / "
+              f"ffmpeg was not found: {args.ffmpeg}", file=sys.stderr)
+        return 1
     try:
         build(args)
     except (ConvertError, RuntimeError, ValueError, OSError) as error:

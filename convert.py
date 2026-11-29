@@ -59,7 +59,7 @@ from mvcodec.planes import (
     volume_change_ratio,
     volume_to_planes,
 )
-from mvcodec.resources import use_utf8_for_pipes
+from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from mvcodec.volume import (
     AIR_LEVEL,
     RELIEF_HYSTERESIS,
@@ -1015,11 +1015,22 @@ def convert_vox(args):
     return 0
 
 
+def needs_ffmpeg(args) -> bool:
+    """この変換が ffmpeg を起動するか (動画の入力と、マスク・奥行き・重みの動画)。画像 1 枚 (Pillow で読む)・連番の画像・
+    .vox は使わない。"""
+    video = args.input_video and Path(args.input_video).suffix.lower() not in IMAGE_EXTENSIONS
+    return bool(video or args.mask_video or args.depth_video or args.palette_weight_mask)
+
+
 def main(argv=None):
     global _tr
     use_utf8_for_pipes()
     args = parse_args(argv)
     _tr = Translator(args.lang or detect_system_language())
+    if needs_ffmpeg(args) and not ffmpeg_found(args.ffmpeg):
+        # 見つからないと、ffmpeg の名前を出さない FileNotFoundError のトレースバックで止まっていた (リリース前の QA)
+        print(_tr("convert.ffmpeg_missing", path=args.ffmpeg), file=sys.stderr)
+        return 1
     if args.stage_background:
         # 変換だけではアドオンの中身が分からない。無い ID はアドオンを組み立てるとき (build_addon) に断る (#193)
         print(_tr("convert.stage_background_note", id=args.stage_background))

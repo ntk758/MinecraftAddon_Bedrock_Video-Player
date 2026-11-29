@@ -264,6 +264,7 @@
   "convert.no_frames": "[MVCodec] 入力フレームがありません。",
   "convert.analyzing": "[MVCodec] 1/2: シーンを解析中 (動画を最後まで読みます)…",
   "convert.stage_background_note": "注意: 背景の映像の動画 ID「{id}」は、同じアドオンに入れてください (アドオンを組み立てるときに、無ければ止めます)",
+  "convert.ffmpeg_missing": "エラー: ffmpeg が見つかりません: {path} (ffmpeg を入れて PATH に通すか、--ffmpeg でパスを指定してください)",
   "convert.progress": "[MVCodec] 2/2: 変換中 {done}/{total} フレーム ({percent}%)、{fps} フレーム/秒、残り約 {eta}",
   "convert.palette_cpu_retry": "[MVCodec] 警告: 自動パレットを GPU で計算できないため CPU で再計算します: {error}",
   "settings.mode": "表示モード",

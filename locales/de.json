@@ -264,6 +264,7 @@
   "convert.no_frames": "[MVCodec] Keine Eingabebilder.",
   "convert.analyzing": "[MVCodec] 1/2: Szenen werden analysiert (das ganze Video wird gelesen)…",
   "convert.stage_background_note": "Hinweis: Die Hintergrundvideo-ID „{id}“ muss ein Video im selben Add-on sein (der Bau des Add-ons bricht ab, wenn es fehlt)",
+  "convert.ffmpeg_missing": "Fehler: ffmpeg wurde nicht gefunden: {path} (ffmpeg installieren und zum PATH hinzufügen oder den Pfad mit --ffmpeg angeben)",
   "convert.progress": "[MVCodec] 2/2: Konvertiere {done}/{total} Bilder ({percent} %), {fps} Bilder/s, noch etwa {eta}",
   "convert.palette_cpu_retry": "[MVCodec] Warnung: die automatische Palette konnte nicht auf der GPU berechnet werden; neuer Versuch auf der CPU: {error}",
   "settings.mode": "Anzeigemodus",

@@ -264,6 +264,7 @@
   "convert.no_frames": "[MVCodec] Нет входных кадров.",
   "convert.analyzing": "[MVCodec] 1/2: анализ сцен (читается всё видео)…",
   "convert.stage_background_note": "Примечание: видео фона с ID «{id}» должно быть в том же аддоне (сборка аддона остановится, если его нет)",
+  "convert.ffmpeg_missing": "Ошибка: ffmpeg не найден: {path} (установите ffmpeg и добавьте его в PATH или укажите путь через --ffmpeg)",
   "convert.progress": "[MVCodec] 2/2: преобразование {done}/{total} кадров ({percent}%), {fps} кадров/с, осталось около {eta}",
   "convert.palette_cpu_retry": "[MVCodec] Предупреждение: не удалось вычислить автопалитру на GPU; повторный расчёт на CPU: {error}",
   "settings.mode": "Режим отображения",

@@ -264,6 +264,7 @@
   "convert.no_frames": "[MVCodec] No input frames.",
   "convert.analyzing": "[MVCodec] 1/2: Analysing scenes (reading the whole video)…",
   "convert.stage_background_note": "Note: the stage background video ID \"{id}\" must be a video in the same add-on (building the add-on stops if it is missing)",
+  "convert.ffmpeg_missing": "Error: ffmpeg was not found: {path} (install ffmpeg and add it to PATH, or give its path with --ffmpeg)",
   "convert.progress": "[MVCodec] 2/2: Converting {done}/{total} frames ({percent}%), {fps} frames/s, about {eta} left",
   "convert.palette_cpu_retry": "[MVCodec] Warning: the auto palette could not be computed on the GPU; retrying on the CPU: {error}",
   "settings.mode": "Display mode",
