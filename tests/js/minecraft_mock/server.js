@@ -490,9 +490,16 @@ export function fireScriptEvent(id, message = "") {
 
 /** プレイヤーが独自のコマンドを実行する (/badapple:setup face など)。登録されていなければ例外。結果を返す。 */
 /** コマンドブロックなど、決めた origin から独自のコマンドを実行する (/badapple:screen near play をブロックから)。 */
+/** 登録した引数より多い語を渡したら、ゲームと同じく構文エラー (String の引数は空白を含まない 1 語)。 */
+function checkArguments(entry, name, args) {
+  const params = [...(entry.command.mandatoryParameters ?? []), ...(entry.command.optionalParameters ?? [])];
+  if (args.length > params.length) throw new Error(`Syntax error: unexpected "${args[params.length]}" in /${name}`);
+}
+
 export function runCustomCommandFrom(origin, name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);
+  checkArguments(entry, name, args);
   restricted = true;
   try {
     return entry.callback(origin, ...args);
@@ -504,6 +511,7 @@ export function runCustomCommandFrom(origin, name, ...args) {
 export function runCustomCommand(name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);
+  checkArguments(entry, name, args);
   restricted = true;
   try {
     return entry.callback({ sourceEntity: player, sourceType: "Entity" }, ...args);

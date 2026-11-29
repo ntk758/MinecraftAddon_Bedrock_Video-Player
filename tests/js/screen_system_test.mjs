@@ -837,16 +837,16 @@ test("a video that cannot be prepared is skipped, and the owner is told once", a
   assert.equal(m.get(id).mediaId, "c");
   assert.equal(m.get(id).playlistIndex, 2);
   assert.deepEqual(skipped, [["b", true]]);
-  // 全部だめ: 止まり、飛ばしを数え続けない。最初の 1 回だけ first
+  // 全部だめ: 止まり、飛ばしを数え続けない。知らせ (first) は並びを始め直すまで出ない
   for (const v of ["a", "c"]) bad.add(v);
   m.setLoop(id, true);
   skipped.length = 0;
   await m.renderers.get(id).onFinished();
   assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PAUSED);
   assert.equal(m.get(id).switching, false);
-  assert.deepEqual(skipped, [["a", true], ["b", false], ["c", false]]);
+  assert.deepEqual(skipped, [["a", false], ["b", false], ["c", false]]);
   assert.equal((await m.playFromPlaylist(id, 0)).ok, false);
-  assert.equal(skipped.filter(([, first]) => first).length, 2);
+  assert.equal(skipped.filter(([, first]) => first).length, 1);
 });
 
 test("a one-video playlist on loop restarts without preparing again", async () => {
@@ -908,4 +908,64 @@ test("choosing a video directly leaves the playlist, and scaleFor picks the size
   await m.setMedia(id, "z");
   assert.equal(m.get(id).playlistIndex, -1);
   assert.deepEqual(m.get(id).playlist, ["a", "b"]);
+});
+
+test("a looping list with one broken video tells the owner only once", async () => {
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (mediaId === "b"
+    ? Promise.resolve({ ok: false, reason: "no_media", detail: [mediaId] }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b"]);
+  m.setLoop(id, true);
+  const firsts = [];
+  m.onChange = (e) => { if (e.type === "skipped") firsts.push(e.first); };
+  await m.playFromPlaylist(id, 0);
+  for (let i = 0; i < 4; i++) await m.renderers.get(id).onFinished();
+  assert.equal(m.get(id).mediaId, "a");
+  assert.equal(firsts.filter(Boolean).length, 1, JSON.stringify(firsts));
+});
+
+test("the playlist cannot be edited while the screen switches to another video", async () => {
+  let release = null;
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (mediaId === "b"
+    ? new Promise((resolve) => { release = () => resolve(okPrepare(session, scale)); }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b", "c"]);
+  await m.playFromPlaylist(id, 0);
+  const done = m.renderers.get(id).onFinished();
+  await Promise.resolve();
+  for (const result of [m.removeFromPlaylist(id, 0), m.clearPlaylist(id), m.movePlaylistItem(id, 0, 1), m.addToPlaylist(id, "d")]) {
+    assert.equal(result.reason, "busy");
+  }
+  release();
+  await done;
+  assert.deepEqual(m.get(id).playlist, ["a", "b", "c"]);
+  assert.equal(m.get(id).playlistIndex, 1);
+  assert.equal(m.get(id).mediaId, "b");
+});
+
+test("a video that ends while the next one is being prepared does not start a second switch", async () => {
+  let release = null;
+  const { m } = manager({ behavior: { prepare: (session, mediaId, scale) => (mediaId === "c"
+    ? new Promise((resolve) => { release = () => resolve(okPrepare(session, scale)); }) : okPrepare(session, scale)) } });
+  const id = listScreen(m, ["a", "b", "c"]);
+  await m.playFromPlaylist(id, 1);
+  const events = [];
+  m.onChange = (e) => events.push([e.type, e.mediaId ?? null, e.session?.switching ?? null, e.session?.playbackState ?? null]);
+  const stepping = m.stepPlaylist(id, 1);
+  await Promise.resolve();
+  await m.renderers.get(id).onFinished();
+  release();
+  await stepping;
+  assert.equal(events.filter(([type]) => type === "skipped").length, 0, JSON.stringify(events));
+  assert.equal(m.get(id).mediaId, "c");
+  assert.equal(m.get(id).playbackState, PLAYBACK_STATES.PLAYING);
+  const settled = events.filter(([type, , switching]) => type === "state" && switching === false);
+  assert.ok(settled.every(([, , , state]) => state === PLAYBACK_STATES.PLAYING), JSON.stringify(events));
+});
+
+test("an error while switching does not leave the screen marked as switching", async () => {
+  const { m } = manager();
+  const id = listScreen(m, ["a", "b"]);
+  await m.playFromPlaylist(id, 0);
+  m.scaleFor = () => { throw new Error("broken scale"); };
+  await assert.rejects(Promise.resolve(m.renderers.get(id).onFinished()));
+  assert.equal(m.get(id).switching, false);
 });

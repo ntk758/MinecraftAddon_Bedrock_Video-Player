@@ -3253,8 +3253,10 @@ function registerCustomCommands(registry) {
   registry.registerCommand({
     name: `${EVENT_NAMESPACE}:screen`, description: "Control a screen block (number, near or all) from players or command blocks",
     permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: false,
+    // String の引数は 1 語だけなので、list add <ID>・list play <番号> のように値を 3 語まで受ける (空白を含む onend のコマンドは "" で囲む)
     optionalParameters: [{ name: "screen", type: CustomCommandParamType.String }, { name: screenEnum, type: CustomCommandParamType.Enum },
-                         { name: "value", type: CustomCommandParamType.String }],
+                         { name: "value", type: CustomCommandParamType.String }, { name: "value2", type: CustomCommandParamType.String },
+                         { name: "value3", type: CustomCommandParamType.String }],
   }, (origin, ...values) => {
     const player = origin.sourceEntity?.typeId === "minecraft:player" ? origin.sourceEntity : undefined;
     const text = values.filter((v) => v !== undefined).map(String).join(" ");
@@ -3615,7 +3617,7 @@ class BlockScreenRenderer {
       onFinished: () => {
         // ループしないときだけ、最後まで再生したことを操作した人に知らせる
         if (!this.session.loop) this.tell("screen.finished", screenNumber(this.session.screenId));
-        this.onFinished?.();
+        Promise.resolve(this.onFinished?.()).catch((e) => console.warn(`[${EVENT_NAMESPACE}] screen playlist switch failed: ${e}`));
       },
       message: (key, ...args) => {
         // シーク中・シーク完了はリモコン向けの文 (「リモコンの再生で再開」)。スクリーンでは操作画面が結果を知らせる
@@ -4187,7 +4189,7 @@ async function changeScreenScale(screenId, scale) {
   if (!session || !session.mediaId) return screenFail(session ? "no_media_selected" : "no_screen");
   const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
   const at = screenManager.rendererFor(session).position();
-  const result = await screenManager.setMedia(screenId, session.mediaId, { scale });
+  const result = await screenManager.setMedia(screenId, session.mediaId, { scale, keepPlaylist: true });
   if (!result.ok) return result;
   if (wasPlaying) {
     const played = screenManager.play(screenId);

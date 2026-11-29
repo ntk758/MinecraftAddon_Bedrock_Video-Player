@@ -805,6 +805,7 @@ export class ScreenManager {
   addToPlaylist(screenId, mediaId) {
     const session = this.registry.get(screenId);
     if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
     if (typeof mediaId !== "string" || mediaId.length === 0 || mediaId.length > MAX_MEDIA_LENGTH) return fail("no_media", [String(mediaId)]);
     if (session.playlist.length >= MAX_PLAYLIST_LENGTH) return fail("playlist_full", [MAX_PLAYLIST_LENGTH]);
     session.playlist.push(mediaId);
@@ -816,6 +817,7 @@ export class ScreenManager {
   removeFromPlaylist(screenId, index) {
     const session = this.registry.get(screenId);
     if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
     if (!Number.isInteger(index) || index < 0 || index >= session.playlist.length) return fail("playlist_bad_index", [index + 1]);
     session.playlist.splice(index, 1);
     if (index === session.playlistIndex) session.playlistIndex = -1;
@@ -828,6 +830,7 @@ export class ScreenManager {
   movePlaylistItem(screenId, index, delta) {
     const session = this.registry.get(screenId);
     if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
     const to = index + delta;
     if (!Number.isInteger(index) || (delta !== 1 && delta !== -1) || index < 0 || to < 0 || to >= session.playlist.length) {
       return fail("playlist_bad_index", [index + 1]);
@@ -844,6 +847,7 @@ export class ScreenManager {
   clearPlaylist(screenId) {
     const session = this.registry.get(screenId);
     if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
     session.playlist = [];
     session.playlistIndex = -1;
     this.save(session);
@@ -886,6 +890,15 @@ export class ScreenManager {
    * 用意できない 1 本は { type: "skipped" } で知らせる。全部だめなら、今の状態のまま止める。
    */
   async playListFrom(session, start) {
+    try {
+      return await this.playListFromInner(session, start);
+    } finally {
+      // 途中で例外が出ても、切り替え中の印は残さない (残るとスコアが書かれなくなる)
+      session.switching = false;
+    }
+  }
+
+  async playListFromInner(session, start) {
     const n = session.playlist.length;
     let index = start;
     let last = fail("playlist_empty");
@@ -897,15 +910,13 @@ export class ScreenManager {
       const mediaId = session.playlist[index];
       session.switching = true;
       const result = await this.setMedia(session.screenId, mediaId, { scale: this.scaleFor(session, mediaId), keepPlaylist: true });
-      if (this.registry.get(session.screenId) !== session) {
-        session.switching = false;
-        return fail("no_screen");
-      }
+      if (this.registry.get(session.screenId) !== session) return fail("no_screen");
+      // ほかの操作の用意中 (busy) は、この 1 本が悪いのではない。飛ばしと数えずにやめる
+      if (!result.ok && result.reason === "busy") return result;
       if (result.ok) {
         session.playlistIndex = index;
         const played = this.play(session.screenId, { fromStart: true });
         session.switching = false;
-        if (played.ok) session.skipTold = false;
         this.save(session);
         return played.ok ? { ok: true, session } : played;
       }
@@ -924,6 +935,8 @@ export class ScreenManager {
     const session = this.registry.get(screenId);
     if (!session) return;
     this.emit({ type: "ended", session });
+    // 別の動画を用意している間に、前の動画が最後まで行った (次へ・動画を選ぶ・大きさを変える途中)。先は、その操作が決める
+    if (session.busy || session.switching) return undefined;
     const renderer = this.renderers.get(screenId);
     // 並びから再生していて、並びが 2 本以上なら次へ (最後の 1 本の後は、ループなら 1 本目へ)
     const inList = session.playlistIndex >= 0 && session.playlistIndex < session.playlist.length;

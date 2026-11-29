@@ -77,4 +77,4 @@
    `/execute if score screen2 badapple_item matches 3 run setblock 10 70 20 minecraft:redstone_lamp`。
 
 プレイリストの動画のうち用意できないもの (作り直したアドオンから消えた動画など) は飛ばします。理由は Content Log に出て、
-スクリーンの持ち主にもチャットで知らせます (続けて失敗している間は 1 回だけ)。
+スクリーンの持ち主にもチャットで知らせます (プレイリストを再生し始めてから 1 回だけ。ループで何周しても同じ)。

@@ -129,7 +129,7 @@ def test_the_screen_command_is_registered(scene, tmp_path):
     commands = {c["name"]: c for c in out["customCommands"]}
     screen = commands["badapple:screen"]
     assert screen["cheatsRequired"] is False and screen["permissionLevel"] == 1
-    assert [p["type"] for p in screen["optionalParameters"]] == ["String", "Enum", "String"]
+    assert [p["type"] for p in screen["optionalParameters"]] == ["String", "Enum", "String", "String", "String"]
     assert out["customEnums"]["badapple:screen_action"] == [
         "play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"]
 
@@ -194,7 +194,7 @@ def two(path):
     return {"a": path, "b": path}
 
 
-LISTED = READY + [cmd("1", "list", "add a"), cmd("1", "list", "add b"), {"run": 2}]
+LISTED = READY + [cmd("1", "list", "add", "a"), cmd("1", "list", "add", "b"), {"run": 2}]
 
 
 def test_a_playlist_plays_on_and_counts_its_item(scene, tmp_path):
@@ -226,9 +226,9 @@ def test_next_and_prev_move_along_the_playlist(scene, tmp_path):
 def test_the_playlist_can_be_shown_edited_and_refuses_bad_input(scene, tmp_path):
     path, _ = scene
     out = drive(tmp_path / "addon", two(path), READY + [cmd("1", "list"), {"run": 2},
-                                                        cmd("1", "list", "add nothere"), cmd("1", "list", "add a"),
-                                                        cmd("1", "list", "add b"), {"run": 2}, cmd("1", "list"),
-                                                        cmd("1", "list", "remove 9"), cmd("1", "list", "remove 1"), {"run": 2},
+                                                        cmd("1", "list", "add", "nothere"), cmd("1", "list", "add", "a"),
+                                                        cmd("1", "list", "add", "b"), {"run": 2}, cmd("1", "list"),
+                                                        cmd("1", "list", "remove", "9"), cmd("1", "list", "remove", "1"), {"run": 2},
                                                         {"dp": "removed"}, cmd("1", "list", "clear"), {"run": 2}, {"dp": "cleared"},
                                                         cmd("1", "list", "bogus"), {"run": 2}])
     assert out["errors"] == []
@@ -259,3 +259,22 @@ def test_breaking_the_screen_clears_its_item_score(scene, tmp_path):
     out = drive(tmp_path / "addon", two(path), LISTED + [cmd("1", "list", "play"), {"run": 3}, {"breakScreen": BLOCK}, {"run": 5}])
     assert ["badapple_item", "screen1", 1] in out["scoreWrites"]
     assert "screen1" not in out["scores"].get("badapple_item", {})
+
+
+def test_list_play_takes_a_number_as_its_own_word(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", two(path), LISTED + [cmd("1", "list", "play", "2"), {"run": 5}, {"dp": "second"}])
+    assert out["errors"] == []
+    assert screen_record(out, "second")["item"] == 1
+
+
+def test_changing_the_size_keeps_the_screen_in_its_playlist(scene, tmp_path):
+    path, _ = scene
+    settings = 7  # 並びから再生中 (2 本): 一時停止・停止・前へ・次へ・シーク・動画を選ぶ・プレイリスト・設定・取り外す
+    steps = LISTED + [cmd("1", "list", "play"), {"runUntil": "bvp.screen.list_playing", "max": 200},
+                      {"useScreen": BLOCK, "ui": [{"selection": settings}, {"formValues": [100, False, 1]}]},
+                      {"runUntil": "bvp.screen.scale_set", "max": 300}, {"run": 2}, {"dp": "bigger"}]
+    out = drive(tmp_path / "addon", two(path), steps)
+    assert out["errors"] == []
+    bigger = screen_record(out, "bigger")
+    assert (bigger["scale"], bigger["item"]) == (2, 0)

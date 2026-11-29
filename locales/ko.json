@@ -705,7 +705,7 @@
   "addon.screen.error.playlist_empty": "§c재생목록이 비어 있습니다",
   "addon.screen.error.playlist_end": "§c재생목록의 끝입니다 (반복을 켜면 반대쪽 끝으로 넘어갑니다)",
   "addon.screen.error.not_in_playlist": "§c이 스크린은 재생목록에서 재생하고 있지 않습니다",
-  "addon.screen.command_usage": "§e사용법: §f/%1screen <번호|near|all> <play|pause|stop|seek 초|select 동영상ID|loop [on|off]|volume 0-100|onend \"명령어\"|onend clear|info>",
+  "addon.screen.command_usage": "§e사용법: §f/%1screen <번호|near|all> <play|pause|stop|seek 초|select 동영상ID|loop [on|off]|volume 0-100|onend \"명령어\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
   "addon.screen.info": "§b스크린 %1§f: 동영상 %2, 상태 %3, 위치 %4, 반복 %5, 끝날 때의 명령어 %6",
   "addon.screen.onend_set": "§a스크린 %1이 끝날 때의 명령어를 등록했습니다",
   "addon.screen.onend_cleared": "§a스크린 %1이 끝날 때의 명령어를 지웠습니다",

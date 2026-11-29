@@ -705,7 +705,7 @@
   "addon.screen.error.playlist_empty": "§c播放清單是空的",
   "addon.screen.error.playlist_end": "§c已到播放清單的盡頭 (開啟循環可跳到另一端)",
   "addon.screen.error.not_in_playlist": "§c這個螢幕沒有在播放它的播放清單",
-  "addon.screen.command_usage": "§e用法: §f/%1screen <編號|near|all> <play|pause|stop|seek 秒|select 影片ID|loop [on|off]|volume 0-100|onend \"指令\"|onend clear|info>",
+  "addon.screen.command_usage": "§e用法: §f/%1screen <編號|near|all> <play|pause|stop|seek 秒|select 影片ID|loop [on|off]|volume 0-100|onend \"指令\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
   "addon.screen.info": "§b螢幕 %1§f: 影片 %2，狀態 %3，位置 %4，循環 %5，結束時的指令 %6",
   "addon.screen.onend_set": "§a已設定螢幕 %1 結束時的指令",
   "addon.screen.onend_cleared": "§a已清除螢幕 %1 結束時的指令",
