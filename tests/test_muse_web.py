@@ -52,6 +52,17 @@ def test_the_worker_clears_old_frames_before_writing():
     assert "} finally {\n        clearWorkDir(pyodide, dir);" in job.replace("\r\n", "\n")
 
 
+def test_the_worker_keeps_the_frames_that_image_mode_still_needs():
+    """画像モードのアドオンは、ブロックモードの変換の後に同じコマから作る (buildImageAddon)。#174 でコマを Pyodide の
+    MEMFS に写した直後に手放すようにしてから、画像モードは手放した (null の) コマを読み、動画からは必ず作れなくなっていた
+    (v6.41.1〜v6.42.0。リリース前の QA で、組み立てたサイトで実際に作って見つけた)。画像モードのときだけ残す。"""
+    worker = (WEB / "worker.js").read_text(encoding="utf-8")
+    loop = worker[worker.index("job.frames.forEach((ppm, i) => {"):]
+    loop = loop[:loop.index("});")]
+    assert "if (!s.imageMode) job.frames[i] = null;" in loop
+    assert "job.frames[i] = null;" not in loop.replace("if (!s.imageMode) job.frames[i] = null;", "")
+
+
 def test_app_limits_match_the_converter():
     from mvcodec import limits
 
