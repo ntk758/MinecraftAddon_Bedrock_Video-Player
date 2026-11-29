@@ -472,6 +472,7 @@
   "settings.image_mode": "Das Bild-Add-On (Texturen) ebenfalls im selben Ordner erstellen – separate Datei, läuft im Spiel als Textur-Video",
   "build.image_start": "Bild-Add-On wird erstellt: {output} ({width}×{height} px, {fps} fps)",
   "build.image_skipped": "  Im Bildmodus nicht nutzbar (.vox / MMD): {id}",
+  "build.image_still_skipped": "  Standbilder kommen nicht in den Bildmodus (sie sind im Blockmodus): {id}",
   "build.image_mmd": "  Vitrinenfigur wird erstellt (dauert ein paar Minuten): {id}",
   "build.image_none": "Keine Videos für den Bildmodus (.vox und MMD haben keine Bild-Originale)",
   "build.image_done": "Bild-Add-On: {output} ({mib} MiB). Im Spiel: /{ns}:setup, dann /{ns}:start",

@@ -472,6 +472,7 @@
   "settings.image_mode": "画像モードのアドオンも作る (試作・別ファイル。動画をテクスチャで最大 30 fps で再生)",
   "build.image_start": "画像モードのアドオンを作っています: {output} ({width}×{height} 画素, {fps} fps)",
   "build.image_skipped": "  画像モードでは使えません (.vox・MMD): {id}",
+  "build.image_still_skipped": "  画像モードには止まった画像を入れません (ブロックモードには入れました): {id}",
   "build.image_mmd": "  ガラスケースの人物を作ります (数分かかります): {id}",
   "build.image_none": "画像モードでは作れる動画がありません (.vox・MMD は元の映像のコマが無い)",
   "build.image_done": "画像モードのアドオン: {output} ({mib} MiB)。ゲームでは /{ns}:setup → /{ns}:start",

@@ -472,6 +472,7 @@
   "settings.image_mode": "Also build the image-mode add-on (experimental, separate file): plays the video as textures at up to 30 fps",
   "build.image_start": "Building the image-mode add-on: {output} ({width}×{height} px, {fps} fps)",
   "build.image_skipped": "  Not usable in image mode (.vox / MMD): {id}",
+  "build.image_still_skipped": "  Still images are not put in image mode (they are in block mode): {id}",
   "build.image_mmd": "  Building a glass-case figure (this takes a few minutes): {id}",
   "build.image_none": "No videos can be used in image mode (.vox and MMD have no source frames)",
   "build.image_done": "Image-mode add-on: {output} ({mib} MiB). In-game: /{ns}:setup, then /{ns}:start",

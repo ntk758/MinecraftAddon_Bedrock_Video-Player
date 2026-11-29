@@ -131,6 +131,32 @@ def test_an_image_only_build_tells_the_image_mode_commands(tmp_path):
 
 
 @needs_ffmpeg
+def test_a_still_image_is_left_out_of_image_mode_and_the_rest_is_built(tmp_path):
+    """画像モードの変換は 1 枚の画像を読めない (動画の長さが無い)。前は「動画の長さを読めませんでした」で画像モードの
+    アドオン全体が作れなかった (ブラウザ版は作れる)。画像は画像モードから外して知らせ、動画は入れる (リリース前の QA)。"""
+    import subprocess
+
+    from PIL import Image
+
+    clip, still = tmp_path / "clip.mp4", tmp_path / "still.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=64x36:rate=10:duration=1",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True)
+    Image.new("RGB", (32, 18), (200, 80, 40)).save(still)
+    output = tmp_path / "out.mcaddon"
+    app = Headless()
+    gui.PackBuilderApp._build_pack(app, [{"file_path": str(clip), "video_id": "clip", "thumb_sec": 0},
+                                    {"file_path": str(still), "video_id": "still", "thumb_sec": 0}],
+                                   output, "P", "badapple", 16, 9, 10, None, "full", "none", "cpu", image_mode=True)
+    log = []
+    while not app.messages.empty():
+        log.append(app.messages.get())
+    assert [m for m in log if isinstance(m, tuple)][-1][0] == "success", log
+    _, videos = image_videos(tmp_path / f"out{gui.IMAGE_MODE_SUFFIX}.mcaddon")
+    assert [v["id"] for v in videos] == ["clip"]
+    assert any("still" in str(m) and not isinstance(m, tuple) and "image" in str(m).lower() for m in log), log
+
+
+@needs_ffmpeg
 def test_a_failed_render_keeps_the_figure(tmp_path, monkeypatch):
     def broken(*_args, **_kwargs):
         raise mmd_video.RenderError("boom")

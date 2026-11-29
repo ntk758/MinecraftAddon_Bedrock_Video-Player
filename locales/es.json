@@ -472,6 +472,7 @@
   "settings.image_mode": "Crea también el add-on de imágenes (texturas) en la misma carpeta: archivo aparte, se reproduce como vídeo con textura",
   "build.image_start": "Creando el add-on de imágenes: {output} ({width}×{height} px, {fps} fps)",
   "build.image_skipped": "  No usable en el modo de imagen (.vox / MMD): {id}",
+  "build.image_still_skipped": "  Las imágenes fijas no se incluyen en el modo imagen (sí en el modo bloques): {id}",
   "build.image_mmd": "  Creando una figura en vitrina (tarda unos minutos): {id}",
   "build.image_none": "Ningún vídeo sirve para el modo de imagen (.vox y MMD no tienen fotogramas originales)",
   "build.image_done": "Add-on de imágenes: {output} ({mib} MiB). En el juego: /{ns}:setup y luego /{ns}:start",

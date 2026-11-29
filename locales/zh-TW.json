@@ -472,6 +472,7 @@
   "settings.image_mode": "同時生成貼圖影像方式的附加內容（單獨檔案，遊戲中把影像映在貼圖播放）",
   "build.image_start": "正在生成影像方式的附加內容：{output}（{width}×{height} 像素，{fps} fps）",
   "build.image_skipped": "  影像方式無法使用（.vox、MMD）：{id}",
+  "build.image_still_skipped": "  靜態圖片不放入影像模式（已放入方塊模式）：{id}",
   "build.image_mmd": "  正在製作玻璃展示櫃人物（需要幾分鐘）：{id}",
   "build.image_none": "沒有可用於影像方式的影片（.vox、MMD 沒有原始影格）",
   "build.image_done": "影像方式的附加內容：{output}（{mib} MiB）。遊戲中：/{ns}:setup → /{ns}:start",

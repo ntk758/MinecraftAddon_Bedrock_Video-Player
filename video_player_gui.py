@@ -2021,6 +2021,11 @@ class PackBuilderApp(tk.Tk):
                 self.messages.put(self.tr("build.image_mmd", id=entry["video_id"]))
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):
                 self.messages.put(self.tr("build.image_skipped", id=entry["video_id"]))
+            elif path.suffix.lower() in IMAGE_SUFFIXES:
+                # 画像モードの変換は長さの無い 1 枚の画像を読めず、画像モードのアドオン全体が「動画の長さを読めません
+                # でした」で作れなかった (リリース前の QA)。画像は外して知らせ、ほかの動画と人物で作る
+                if include_videos:
+                    self.messages.put(self.tr("build.image_still_skipped", id=entry["video_id"]))
             elif not include_videos:
                 continue
             else:

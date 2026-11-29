@@ -472,6 +472,7 @@
   "settings.image_mode": "텍스처 이미지 방식 애드온도 같은 폴더에 만들기 (별도 파일; 게임에서는 텍스처에 영상을 비추는 다른 재생 방식)",
   "build.image_start": "이미지 방식 애드온을 만드는 중: {output} ({width}×{height} 픽셀, {fps} fps)",
   "build.image_skipped": "  이미지 방식에서는 사용할 수 없습니다 (.vox·MMD): {id}",
+  "build.image_still_skipped": "  정지 이미지는 이미지 모드에 넣지 않습니다 (블록 모드에는 넣었습니다): {id}",
   "build.image_mmd": "  유리 케이스 인물을 만듭니다 (몇 분 걸립니다): {id}",
   "build.image_none": "이미지 방식으로 만들 수 있는 영상이 없습니다 (.vox·MMD는 원본 프레임이 없음)",
   "build.image_done": "이미지 방식 애드온: {output} ({mib} MiB). 게임에서는 /{ns}:setup → /{ns}:start",
