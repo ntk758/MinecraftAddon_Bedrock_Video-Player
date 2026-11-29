@@ -26,7 +26,7 @@
 | 10 | 文書の同期 | 完了 | CHANGELOG・README・TESTING・KNOWN_ISSUES・COMPATIBILITY・PROJECT_STATUS・palette_space |
 | 11 | セキュリティ・配布 | 完了 | 報告書 12 章 |
 | 12 | ローカルの RC | 一部 | EXE zip・web zip・SHA256SUMS。サンプル 3 つはダウンロードの許可待ち |
-| 13 | 最終の監査 | 進行中 | レビュー用エージェントに差分を見せている |
+| 13 | 最終の監査 | 完了 | 指摘 1 件 (D9、.vox と FFmpeg) を直した (0bdf772) |
 | 14 | 判定 | 完了 | NOT RELEASE READY (実機・CI・版・サンプル) |
 
 ## 直したもの (コミット)
@@ -38,6 +38,8 @@
 - 5a9e032 Windows 版で画像があると画像モードが作れなかった (QA で見つけた)
 - e602b41 CHANGELOG に抜けていた 5 つの新機能、README のロードマップ
 - 164df58 TESTING・KNOWN_ISSUES・COMPATIBILITY・PROJECT_STATUS・palette_space
+- 4afc1d7 報告書
+- 0bdf772 .vox だけの画像モードに FFmpeg を求めない (最終の見直しで見つけた)
 
 ## 次にやること (ユーザーの判断が要る)
 - 実機テスト (報告書 8 章の項目)

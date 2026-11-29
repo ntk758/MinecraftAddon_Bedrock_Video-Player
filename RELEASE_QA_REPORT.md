@@ -10,7 +10,7 @@
 ## 1. まとめ
 
 - **判定: NOT RELEASE READY** (14 章)。コードは RC として作れたが、(1) v6.42.0 の後の新しい機能 (撮影用のカメラ・スクリーンのコマンド・プレイリスト・字幕・MMD の見せ方) を**実機の Minecraft で 1 度も動かしていない**、(2) 63 + 9 コミットが GitHub の CI を通っていない (push していない)、(3) サンプルのアドオンを作り直せていない (前のリリースから取ってくる許可待ち) の 3 つが残る。
-- **直した不具合 7 件** (うち 4 件はこの QA で新しく見つけた):
+- **直した不具合 8 件 + 文書 1 件** (うち 5 件はこの QA で新しく見つけた。D9 は最終の見直しで見つけた):
   - 🔴 **ブラウザ版の画像モードが動画から必ず失敗する** (v6.41.1〜v6.42.0 の公開中のサイトにもある回帰)。`web/worker.js`。
   - 🟠 Windows 版で、止まった画像を入れると画像モードのアドオン全体が作れない。
   - 🟠 FFmpeg が無いと、`convert.py`・EXE の `--run-converter`・`convert_image_mode.py` が FFmpeg の名前を出さずに traceback で止まる。
@@ -98,6 +98,7 @@
 | D5 | Low (#222) | `video_player_gui.py:2193` | 案内を動画の一覧の行から作っていた | パックに入れた動画の ID から作る | `test_the_play_guide_lists_only_videos_in_the_pack` | eb10eaf |
 | D6 | Low (#193) | `convert.py:739`・`convert.py:1036` | だまし絵でないと背景の指定を黙って捨てていた。変換だけでは同じパックにあるかは分からない | だまし絵でなければ止める、だまし絵なら「組み立てで確かめる」と知らせる | `test_block_mode_refuses_bad_values[extra16]`・`test_the_cli_says_the_stage_background_is_checked_in_the_pack` | b74f852 |
 | D7 | Medium (#186) | `convert_image_mode.py:1378`・`mvcodec/limits.py:20` | 名前空間の長さを確かめていなかった | 36 文字まで | `test_image_mode_refuses_bad_values[extra16]`・`test_the_image_namespace_fits_the_block_prefix_with_img` | b74f852 |
+| D9 | Low | `convert_image_mode.py:1571` | D3 の FFmpeg の確かめが `.vox` も動画として扱い、FFmpeg の無い PC で `.vox` だけの画像モード (FFmpeg を使わない `_build_impostor`) を止めていた。**13 章の最終の見直しで見つけた** | `.pmx` と `.vox` は確かめない | `test_a_vox_needs_no_ffmpeg` | 0bdf772 |
 | D8 | Medium (文書) | `CHANGELOG.md`・`README.md` | 「Unreleased」に撮影用のカメラ・書き出し・スクリーンのコマンド・プレイリスト・MMD の見せ方が無い。ロードマップの 3 行が「新規」のまま | 書き足し、実機は未確認と書いた | `test_docs_consistency.py` | e602b41 |
 
 調べて不具合ではなかったもの: EXE の隣の `ffmpeg.exe` はコマンドラインでも使われる (Windows は起動したプログラムのフォルダを先に探す。PATH から外して確かめた)。ブラウザ版のログに Python の traceback の全文が出るのは #173 の決まり (利用者への知らせは 1 行)。MMD の人物のシートの一辺 4092 は意図した上限 (`FIGURE_MAX_SHEET = 4096`)。
@@ -184,6 +185,10 @@
 | `docs/research/palette_space.md` | #3 の測り直し |
 | 版 | `pack_metadata.py` は 6.42.0 のまま (版は上げていない。リリースの前に上げる。13 章) |
 
+## 10.1 最終の見直し (13 章のフェーズ)
+
+修正の差分 (Python と JS) を、別のレビュー用エージェント (feature-dev:code-reviewer) に見せた。指摘は 1 件 (確度 80%): D9。確かめて正しかったので、テストを先に書いて直した (`tests/test_image_impostor.py` と `tests/test_muse_cli.py` の 77 件、画像モードの 246 件が通った)。ほかに確かめて問題なしとされた点: `needs_ffmpeg` の入力ごとの扱い、`--stage-background` のすべての呼び出し元、worker.js の変更、GUI の案内、10 言語の文。D9 は `convert_image_mode.main` だけの変更で、EXE (GUI は `build` を直接呼ぶ) とブラウザ版 (`build_files`) は通らないので、164df58 で作った RC はそのまま使える。
+
 ARCHITECTURE.md は変えていない (7 章のスクリーンシステムまでで、新しいコマンドの章は無い。13 章)。
 
 ## 11. テストの結果
@@ -252,8 +257,8 @@ CI (GitHub) は動かしていない (push していない)。
 | 場所 | 状態 |
 |---|---|
 | メインのチェックアウト `D:\MinecraftAddon_Bedrock_Video-Player` | `main` a55c3b8 のまま。未追跡はユーザーの 5 つ (`.dsh-docs/`、`docs/research/*_design_2026-11.md` 3 つ、`wp1_listen/`) だけで、触っていない |
-| QA の worktree `D:\bvp_work\wt_rcqa` | ブランチ `qa/release-readiness-2026-11`、a55c3b8 の上に 8 コミット + この報告のコミット (26 ファイル、+321/−12。報告を除く) |
+| QA の worktree `D:\bvp_work\wt_rcqa` | ブランチ `qa/release-readiness-2026-11`、a55c3b8 の上に 10 コミット (修正・文書 9 + 報告 1) (26 ファイル、+321/−12。報告を除く) |
 | `origin` | 何も push していない。`origin/main` は dc5abcc (v6.42.0) のまま。タグ・リリース・issue への書き込みも無し |
 | そのほか | `D:\claude\.claude\launch.json` に QA 用のサーバーの設定 `web-rcqa` を 1 つ足した (ポート 8771) |
 
-QA のコミット (古い順): eb10eaf (#221・#222)、b74f852 (#186・#193)、10247d2 (CHANGELOG)、d62043c (FFmpeg)、137ac7b (ブラウザ版の画像モード)、5a9e032 (画像と画像モード)、e602b41 (CHANGELOG・README)、164df58 (TESTING・KNOWN_ISSUES など)。
+QA のコミット (古い順): eb10eaf (#221・#222)、b74f852 (#186・#193)、10247d2 (CHANGELOG)、d62043c (FFmpeg)、137ac7b (ブラウザ版の画像モード)、5a9e032 (画像と画像モード)、e602b41 (CHANGELOG・README)、164df58 (TESTING・KNOWN_ISSUES など)、4afc1d7 (この報告)、0bdf772 (D9)。
