@@ -17,7 +17,7 @@ SUBTITLE_SUFFIXES = (".srt", ".vtt")
 
 _TIME = r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})"
 _TIMING = re.compile(rf"^\s*{_TIME}\s*-->\s*{_TIME}")
-_TAG = re.compile(r"<[^>]*>|\{[^}]*\}")
+_TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
 
 
 def _decode(data: bytes) -> str | None:

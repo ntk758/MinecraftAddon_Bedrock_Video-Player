@@ -570,7 +570,7 @@
   "web.toast_added": "一覧に追加しました: {count} 件",
   "web.subtitle_badge": "字幕",
   "web.subtitle_added": "字幕 {name} を「{title}」に付けました",
-  "web.subtitle_unmatched": "{name}: 同じ名前の動画が一覧にありません (動画と一緒に選んでください)",
+  "web.subtitle_unmatched": "{name}: 同じ名前の動画がまだ一覧にありません (後で同じ名前の動画を加えると付きます)",
   "web.group_quality": "画質と大きさ",
   "web.group_time": "フレームレートと長さ",
   "web.group_display": "表示モードと奥行き",

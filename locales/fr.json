@@ -570,7 +570,7 @@
   "web.toast_added": "Ajouté à la liste : {count}",
   "web.subtitle_badge": "sous-titres",
   "web.subtitle_added": "Sous-titres {name} ajoutés à « {title} »",
-  "web.subtitle_unmatched": "{name} : aucune vidéo du même nom dans la liste (choisissez-le avec la vidéo)",
+  "web.subtitle_unmatched": "{name} : aucune vidéo du même nom dans la liste pour l'instant (ils seront ajoutés quand vous en ajouterez une)",
   "web.group_quality": "Qualité et taille",
   "web.group_time": "Images par seconde et durée",
   "web.group_display": "Mode d'affichage et profondeur",

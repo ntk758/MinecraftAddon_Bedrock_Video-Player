@@ -48,21 +48,15 @@ const videos = []; // { file, url, id, title, width, height, duration, vox }
 const isVox = (file) => /\.vox$/i.test(file.name);
 // 画像は 1 コマの動画にする (再生が終わってもブロックはそのまま残るので、止まったブロックアートになる)
 const isImage = (file) => /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name);
-// 字幕 (.srt・.vtt)。ブラウザは動画の横のファイルを読めないので、一緒に選んだ (落とした) ものから同じ名前の動画に付ける
-const isSubtitle = (file) => /\.(srt|vtt)$/i.test(file.name);
-const baseName = (name) => name.replace(/\.[^.]+$/, "").toLowerCase();
+// 字幕 (.srt・.vtt)。同じ名前の動画に付ける (web/subtitle_match.js)。合う動画がまだ無い字幕は、後で動画が加わるまで待つ
+const isSubtitle = (file) => SubtitleMatch.isSubtitle(file);
+const waitingSubtitles = [];
 
-/** 字幕のファイルを、同じ名前 (拡張子を除く) の動画に付ける。合う動画が無ければログに出す。 */
+/** 選んだ字幕のファイルを、同じ名前の動画に付けてログに出す (前に選んで待っていた字幕も)。 */
 function attachSubtitles(files) {
-  for (const file of files) {
-    const v = videos.find((o) => o.file && !isSubtitle(o.file) && baseName(o.file.name) === baseName(file.name));
-    if (v) {
-      v.subtitle = file;
-      log(t("web.subtitle_added", { name: file.name, title: v.title }));
-    } else {
-      log(t("web.subtitle_unmatched", { name: file.name }));
-    }
-  }
+  const { attached, waiting } = SubtitleMatch.attach(videos, files, waitingSubtitles);
+  for (const [name, title] of attached) log(t("web.subtitle_added", { name, title }));
+  for (const name of waiting) log(t("web.subtitle_unmatched", { name }));
 }
 let worker = null;
 let lastDownloadUrl = null;

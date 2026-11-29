@@ -87,3 +87,49 @@ def test_the_flat_half_of_a_background_pair_shows_the_3d_video_s_subtitles(scene
                 listing_extra={"demo_flat": {"audio_from": "demo_bg", "subtitles_from": "demo"}})
     assert out["errors"] == []
     assert "hello" in [text for _, text in shown(out)]
+
+
+def test_a_video_named_like_an_object_property_plays(scene, tmp_path):
+    path, _ = scene
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "constructor"}, {"tick": 40}]
+    out = drive(tmp_path / "addon", {"constructor": path}, steps)
+    # 以前は SUBTITLES["constructor"] が Object を返し、描くたびに TypeError (warnings に出る) で画面が止まった
+    assert out["errors"] == [] and out["warnings"] == [], out["warnings"]
+    assert not [text for _, text in shown(out) if text]
+
+
+def test_stopping_clears_the_subtitle_at_once(scene, tmp_path):
+    path, _ = scene
+    steps = START + [{"tick": 20}, {"tickMark": "stop"}, {"event": "badapple:stop"}, {"tick": 5}]
+    out = drive(tmp_path / "addon", {"demo": path}, steps, subtitles={"demo": [(0, 7000, "hello")]})
+    assert out["errors"] == []
+    after = [text for tick, text in shown(out) if tick >= out["tickMarks"]["stop"]]
+    assert after == [""], shown(out)
+
+
+def _slow_redraw(work):
+    """描き直しを何 tick もかける (1 tick に 500 マス) のと、字幕を 2 tick ごとに出し直す。"""
+    main = work / "main.js"
+    text = main.read_text(encoding="utf-8")
+    for old, new in [("const TICK_TIME_BUDGET_MS = 30;", "const TICK_TIME_BUDGET_MS = 1e9;"),
+                     ("const MAX_YIELDS_PER_TICK = MAX_BLOCKS_PER_TICK / BLOCKS_PER_YIELD;", "const MAX_YIELDS_PER_TICK = 1;"),
+                     ("const SUBTITLE_REFRESH_TICKS = 20;", "const SUBTITLE_REFRESH_TICKS = 2;")]:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    main.write_text(text, encoding="utf-8")
+
+
+def test_subtitles_keep_showing_while_an_anamorphic_view_is_redrawn(tmp_path_factory, tmp_path):
+    from test_anamorphic import FAR, PAUSE, START as STAGE_START, WATCH, busy as busy_fixture
+
+    path, _data, _volumes = busy_fixture.__wrapped__(tmp_path_factory)[1]
+    # 止めている間に目を動かして描き直しを始め、すぐ再開する (再生中に描き直しが続く)
+    steps = [dict(STAGE_START), {"event": "badapple:setup"}, dict(WATCH), {"event": "badapple:start"}, {"tick": 6},
+             {"settle": 3}, PAUSE, dict(FAR), {"tick": 1}, PAUSE, {"tickMark": "move"}, {"tick": 12},
+             {"tickMark": "later"}]
+    out = drive(tmp_path / "addon", {"stage": path}, steps, prepare=_slow_redraw,
+                subtitles={"stage": [(0, 60000, "line")]})
+    assert out["errors"] == []
+    move, later = out["tickMarks"]["move"], out["tickMarks"]["later"]
+    during = [tick for tick, text in shown(out) if move < tick <= later and text == "line"]
+    assert len(during) >= 4, shown(out)

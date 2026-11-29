@@ -570,7 +570,7 @@
   "web.toast_added": "Adicionados à lista: {count}",
   "web.subtitle_badge": "legendas",
   "web.subtitle_added": "Legendas {name} adicionadas a \"{title}\"",
-  "web.subtitle_unmatched": "{name}: nenhum vídeo com o mesmo nome na lista (escolha junto com o vídeo)",
+  "web.subtitle_unmatched": "{name}: ainda não há vídeo com o mesmo nome na lista (as legendas entram quando você adicionar um)",
   "web.group_quality": "Qualidade e tamanho",
   "web.group_time": "Taxa de quadros e duração",
   "web.group_display": "Modo de exibição e profundidade",

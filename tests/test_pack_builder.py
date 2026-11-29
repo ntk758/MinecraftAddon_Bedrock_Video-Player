@@ -130,7 +130,7 @@ def subtitles_of(archive, name):
 
 
 def test_subtitles_go_into_the_add_on_only_for_videos_that_have_them(frames_js):
-    tricky = 'say "hi" \ </script>' + chr(10) + "二行目"
+    tricky = 'say "hi" \\ </script>' + chr(10) + "二行目"
     videos = [{"id": "clip", "title": "Clip", "frames_js": frames_js, "sounds": [], "subtitles": [(500, 2000, tricky), (3000, 4000, "b")]},
               {"id": "plain", "title": "Plain", "frames_js": frames_js, "sounds": []}]
     archive = zipfile.ZipFile(io.BytesIO(build_addon_bytes(videos, "My Pack", "movie")))

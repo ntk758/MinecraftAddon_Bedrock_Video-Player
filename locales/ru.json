@@ -570,7 +570,7 @@
   "web.toast_added": "Добавлено в список: {count}",
   "web.subtitle_badge": "субтитры",
   "web.subtitle_added": "Субтитры {name} добавлены к «{title}»",
-  "web.subtitle_unmatched": "{name}: в списке нет видео с тем же именем (выберите вместе с видео)",
+  "web.subtitle_unmatched": "{name}: в списке пока нет видео с тем же именем (субтитры добавятся, когда вы его добавите)",
   "web.group_quality": "Качество и размер",
   "web.group_time": "Частота кадров и длина",
   "web.group_display": "Режим отображения и глубина",

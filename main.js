@@ -94,6 +94,12 @@ function setSubtitles(player, message) {
   notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
 }
 
+/** その動画の字幕の並び。無ければ undefined (SUBTITLES はただのオブジェクトなので "constructor" などの ID に注意)。 */
+function ownCues(id) {
+  if (!id || !Object.prototype.hasOwnProperty.call(SUBTITLES, id)) return undefined;
+  return Array.isArray(SUBTITLES[id]) ? SUBTITLES[id] : undefined;
+}
+
 /** ms の時点で出す字幕 (重なったら後から始まったもの)。無ければ null。cues は始まりの順。 */
 function activeCue(cues, ms) {
   let lo = 0;
@@ -1669,7 +1675,7 @@ class VideoPlayer {
   get subtitleCues() {
     if (this.subtitleCache?.id !== this.videoId) {
       const entry = VIDEO_LIST.find((v) => v.id === this.videoId);
-      this.subtitleCache = { id: this.videoId, cues: SUBTITLES[this.videoId] ?? SUBTITLES[entry?.subtitles_from] ?? SUBTITLES[entry?.audio_from] ?? [] };
+      this.subtitleCache = { id: this.videoId, cues: ownCues(this.videoId) ?? ownCues(entry?.subtitles_from) ?? ownCues(entry?.audio_from) ?? [] };
     }
     return this.subtitleCache.cues;
   }
@@ -1691,6 +1697,19 @@ class VideoPlayer {
       if (subtitlesOff(viewer)) continue;
       try {
         viewer.onScreenDisplay.setActionBar(cue ? cue[2] : "");
+      } catch (e) { /* 抜けた・出せない */ }
+    }
+  }
+
+  /** 出ている字幕を消す (止めたとき。数秒残らないように)。字幕が出ていなければ何もしない。 */
+  clearSubtitle() {
+    if (!this.subtitleCue) return;
+    this.subtitleCue = null;
+    const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
+    for (const viewer of audience) {
+      if (subtitlesOff(viewer)) continue;
+      try {
+        viewer.onScreenDisplay.setActionBar("");
       } catch (e) { /* 抜けた・出せない */ }
     }
   }
@@ -1738,6 +1757,8 @@ class VideoPlayer {
     // だまし絵の描き直しの途中なら、それを先に進める (再生中は時計も進める)
     if (this.viewIterator) {
       if (this.running && this.startDelayTicks === 0 && this.chunkWaitTicks === 0) this.elapsedTicks++;
+      // 描き直しの間も、出ている字幕を出し直す (止めると actionbar が数秒で消える)
+      if (this.running) this.updateSubtitles();
       if (this.advanceJob(this.viewIterator, budget)) this.viewIterator = null;
       return;
     }
@@ -1946,6 +1967,7 @@ class VideoPlayer {
    * ふだんの停止は、画面が消えたと分かるよう平面をパレットの先頭のブロックで塗る)。
    */
   stopAndClear(keepBox = null, announce = true, toAir = false, onDone = null) {
+    this.clearSubtitle();
     // onDone: 片付けが終わったら (片付ける物が無ければすぐ) 呼ぶ。途中で止められたら呼ばない
     const done = () => {
       if (onDone) onDone();

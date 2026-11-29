@@ -111,3 +111,9 @@ def test_dropped_cues_are_counted_in_a_warning():
     cues, warnings = load_subtitles(text.encode("utf-8"), "movie.srt")
     assert [c[2] for c in cues] == ["先"]
     assert any("1" in w and "movie.srt" in w for w in warnings), warnings
+
+
+def test_only_ass_style_overrides_in_braces_are_removed():
+    text = NL.join(["00:00:01,000 --> 00:00:02,000", "{\\an8}上 {not a tag}"])
+    cues, _ = load_subtitles(text.encode("utf-8"), "movie.srt")
+    assert cues[0][2] == "上 {not a tag}"

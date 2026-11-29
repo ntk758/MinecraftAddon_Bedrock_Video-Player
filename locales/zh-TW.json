@@ -570,7 +570,7 @@
   "web.toast_added": "已加入清單：{count} 個",
   "web.subtitle_badge": "字幕",
   "web.subtitle_added": "已將字幕 {name} 加到「{title}」",
-  "web.subtitle_unmatched": "{name}: 清單中沒有同名的影片 (請與影片一起選擇)",
+  "web.subtitle_unmatched": "{name}: 清單中還沒有同名的影片 (之後加入同名的影片即可附上)",
   "web.group_quality": "畫質與尺寸",
   "web.group_time": "影格率與長度",
   "web.group_display": "顯示模式與深度",
