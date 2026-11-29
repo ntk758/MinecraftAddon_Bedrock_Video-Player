@@ -120,3 +120,39 @@ def test_vox_animation_addon(tmp_path):
     archive = zipfile.ZipFile(io.BytesIO(addon))
     assert archive.read("RP/pack_icon.png") == thumbnail
     assert '"depth":3' in archive.read("BP/scripts/videos.js").decode("utf-8").replace(" ", "")
+
+
+def subtitles_of(archive, name):
+    text = archive.read(name).decode("utf-8")
+    prefix = "export const SUBTITLES = "
+    assert text.startswith(prefix)
+    return json.loads(text[len(prefix):].strip().rstrip(";"))
+
+
+def test_subtitles_go_into_the_add_on_only_for_videos_that_have_them(frames_js):
+    tricky = 'say "hi" \ </script>' + chr(10) + "二行目"
+    videos = [{"id": "clip", "title": "Clip", "frames_js": frames_js, "sounds": [], "subtitles": [(500, 2000, tricky), (3000, 4000, "b")]},
+              {"id": "plain", "title": "Plain", "frames_js": frames_js, "sounds": []}]
+    archive = zipfile.ZipFile(io.BytesIO(build_addon_bytes(videos, "My Pack", "movie")))
+    names = set(archive.namelist())
+    assert "BP/scripts/subs_clip.js" in names and "BP/scripts/subs_plain.js" not in names
+    assert subtitles_of(archive, "BP/scripts/subs_clip.js") == [[500, 2000, tricky], [3000, 4000, "b"]]
+    videos_js = archive.read("BP/scripts/videos.js").decode("utf-8")
+    assert 'import { SUBTITLES as subs_clip } from "./subs_clip.js";' in videos_js
+    assert 'export const SUBTITLES = { "clip": subs_clip };' in videos_js
+    listing = build_addon(io.BytesIO(), videos, "My Pack", "movie")
+    assert [e.get("subtitles", False) for e in listing] == [True, False]
+
+
+def test_an_add_on_without_subtitles_still_exports_an_empty_list(frames_js):
+    videos = [{"id": "plain", "title": "Plain", "frames_js": frames_js, "sounds": [], "subtitles": []}]
+    archive = zipfile.ZipFile(io.BytesIO(build_addon_bytes(videos, "My Pack", "movie")))
+    assert "export const SUBTITLES = {};" in archive.read("BP/scripts/videos.js").decode("utf-8")
+    assert not any(n.startswith("BP/scripts/subs_") for n in archive.namelist())
+
+
+def test_the_web_version_gets_the_subtitle_reader():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from build_web import APP_FILES
+
+    assert "subtitles.py" in APP_FILES

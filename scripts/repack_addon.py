@@ -51,6 +51,11 @@ def videos_of(archive):
         for key in ("hidden", "audio_from"):
             if entry.get(key):
                 video[key] = entry[key]
+        # 字幕 (subs_<ID>.js の JSON) もそのまま入れ直す
+        subs = f"BP/scripts/subs_{vid}.js"
+        if subs in names:
+            text = archive.read(subs).decode("utf-8").strip()
+            video["subtitles"] = [tuple(row) for row in json.loads(text[len("export const SUBTITLES = "):].rstrip(";"))]
         videos.append(video)
     return videos
 
