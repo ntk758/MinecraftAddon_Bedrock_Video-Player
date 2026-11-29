@@ -1828,7 +1828,7 @@ class PackBuilderApp(tk.Tk):
                             "frames_js": frames_js, "thumbnail": thumbnail.read_bytes(), "sounds": sounds,
                             "width": video_width, "height": video_height,
                             # 字幕 (同じ名前の .srt・.vtt か、選んだもの)。平面版はゲームの中で audio_from の字幕を使う
-                            "subtitles": read_subtitles_for(video, self.subtitle_choices,
+                            "subtitles": read_subtitles_for(video, getattr(self, "subtitle_choices", {}),
                                                             lambda text: self.messages.put("  " + text)),
                         })
                         if pair:
