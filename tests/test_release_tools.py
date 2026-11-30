@@ -32,8 +32,9 @@ def old_addon(tmp_path_factory):
     path = tmp / "Old Sample.mcaddon"
     pack_builder.build_addon(path, [
         {"id": "clip", "title": "Clip", "frames_js": frames_js, "thumbnail": b"\x89PNG-icon",
-         "sounds": [(0, "ogg", b"OggS-a"), (1, "ogg", b"OggS-b")]},
-        {"id": "clip_flat", "title": "Clip (2D)", "frames_js": frames_js, "sounds": [], "audio_from": "clip"},
+         "sounds": [(0, "ogg", b"OggS-a"), (1, "ogg", b"OggS-b")], "subtitles": [(0, 1000, "字幕")]},
+        {"id": "clip_flat", "title": "Clip (2D)", "frames_js": frames_js, "sounds": [], "audio_from": "clip",
+         "subtitles_from": "clip"},
         {"id": "clip_bg", "title": "bg", "frames_js": frames_js, "sounds": [], "hidden": True},
     ], "Block Video Player Sample", "badapple", main_text=old_main)
     return path
@@ -55,6 +56,9 @@ def test_repack_keeps_the_data_and_replaces_the_addon_code(old_addon, tmp_path):
         assert json.loads(b.read("BP/manifest.json"))["header"]["name"] == f"Block Video Player Sample v{version_text()}"
         listing = repack_addon.read_listing(b)
     assert listing[1]["audio_from"] == "clip" and listing[2]["hidden"] is True
+    assert listing[1]["subtitles_from"] == "clip"
+    # 字幕もそのまま
+    assert listing[0]["subtitles"] is True
 
 
 def test_pack_name_strips_the_version():

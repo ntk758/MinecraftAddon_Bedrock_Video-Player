@@ -26,6 +26,20 @@ def _subprocess_kwargs():
     return {}
 
 
+def ffmpeg_found(ffmpeg: str) -> bool:
+    """ffmpeg (名前かパス) を起動できるか。PATH と、Windows では起動したプログラム (EXE・python.exe) と同じフォルダを見る
+    (Windows はそのフォルダを PATH より先に探すので、EXE の隣に置いた ffmpeg.exe も起動できる)。"""
+    import shutil
+    from pathlib import Path
+
+    if shutil.which(ffmpeg):
+        return True
+    if os.name == "nt" and not os.path.dirname(ffmpeg):
+        folder = Path(sys.executable).parent
+        return any((folder / name).is_file() for name in (ffmpeg, f"{ffmpeg}.exe"))
+    return False
+
+
 def use_utf8_for_pipes():
     """GUI などからパイプ経由で起動された時、ログの日本語を UTF-8 で書き出す (cp932 で化けるのを防ぐ)。"""
     for stream in (sys.stdout, sys.stderr):

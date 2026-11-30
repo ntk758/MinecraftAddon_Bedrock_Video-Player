@@ -162,6 +162,17 @@ def test_vox_input_builds_a_looping_impostor_addon(tmp_path):
     assert meta["methods"] == ["a"]
 
 
+def test_a_vox_needs_no_ffmpeg(tmp_path):
+    """立体 (.vox) は ffmpeg を使わずに作るので、ffmpeg が無くても止めない (ffmpeg の確かめを足したときに、.vox も動画と
+    して扱っていた。リリース前の QA の最終の見直しで見つけた)。"""
+    source = tmp_path / "fig.vox"
+    write_figure_vox(source)
+    output = tmp_path / "fig_image.mcaddon"
+    assert convert_image_mode.main([str(source), "-o", str(output), "--views", "4", "--height", "32",
+                                    "--figure-blocks", "3", "--ffmpeg", str(tmp_path / "no_ffmpeg.exe")]) == 0
+    assert output.is_file()
+
+
 def test_vox_and_videos_cannot_be_mixed(tmp_path, capsys):
     source = tmp_path / "fig.vox"
     write_figure_vox(source)

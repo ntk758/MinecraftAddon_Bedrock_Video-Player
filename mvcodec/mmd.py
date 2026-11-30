@@ -278,6 +278,12 @@ def read_pmx(path):
 
 # モーフの種類 (PMX 2.0 / 2.1)
 MORPH_GROUP, MORPH_VERTEX, MORPH_BONE, MORPH_UV, MORPH_MATERIAL, MORPH_FLIP, MORPH_IMPULSE = 0, 1, 2, 3, 8, 9, 10
+# 材質モーフの値 28 個 (PMX 2.0) の並び: 名前 → 場所。乗算の値 (1 が変えない) と加算の値 (0 が変えない) を同じ並びで持つ
+MATERIAL_MORPH_LAYOUT = {name: slice(start, stop) for name, (start, stop) in {
+    "diffuse": (0, 4), "specular": (4, 7), "shininess": (7, 8), "ambient": (8, 11), "edge_colour": (11, 15),
+    "edge_size": (15, 16), "texture": (16, 20), "sphere": (20, 24), "toon": (24, 28)}.items()}
+MATERIAL_MORPH_SIZE = 28
+MORPH_OP_MULTIPLY, MORPH_OP_ADD = 0, 1
 # 剛体の形と動き方
 SHAPE_SPHERE, SHAPE_BOX, SHAPE_CAPSULE = 0, 1, 2
 RIGID_FOLLOW_BONE, RIGID_PHYSICS, RIGID_PHYSICS_BONE_POSITION = 0, 1, 2
@@ -318,14 +324,23 @@ def _read_pmx_tail(r, model, text, index, header):
                 if 0 <= bone < len(model.bones) and np.isfinite(move).all() and np.isfinite(turn).all():
                     bones.append((bone, move.astype(np.float64), turn.astype(np.float64)))
             morph["bones"] = bones
-        elif MORPH_UV <= kind <= 7:
+        elif MORPH_UV <= kind <= 7:  # UV (3) と追加 UV 1〜4 (4〜7)。動きは (x, y, z, w) の 4 つ。UV (3) は x, y を使う
+            ids = np.zeros(n, np.int64)
+            offsets = np.zeros((n, 4), np.float32)
+            for i in range(n):
+                ids[i] = vertex_index()
+                offsets[i] = r.floats(4)
+            keep = (ids >= 0) & (ids < len(model.positions)) & np.isfinite(offsets).all(axis=1)
+            morph["vertices"], morph["offsets"] = ids[keep], offsets[keep]
+        elif kind == MORPH_MATERIAL:  # [(材質の番号 (-1 は全部), 演算 (0 乗算・1 加算), 値 28 個)…]
+            items = []
             for _ in range(n):
-                vertex_index()
-                r.take(16)
-        elif kind == MORPH_MATERIAL:
-            for _ in range(n):
-                index(material_size)
-                r.take(1 + 28 * 4)
+                target = index(material_size)
+                op = r.byte()
+                values = r.floats(MATERIAL_MORPH_SIZE).astype(np.float64)
+                if -1 <= target < len(model.materials) and op in (MORPH_OP_MULTIPLY, MORPH_OP_ADD)                         and np.isfinite(values).all():
+                    items.append((target, op, values))
+            morph["materials"] = items
         elif kind == MORPH_IMPULSE:
             for _ in range(n):
                 index(rigid_size)
@@ -475,6 +490,39 @@ def morph_vertex_offsets(model, weights):
         if m["kind"] == MORPH_VERTEX and weight:
             np.add.at(offsets, m["vertices"], m["offsets"] * weight)
     return offsets
+
+
+def morph_uv_offsets(model, weights, kind=MORPH_UV):
+    """モーフの重みから、頂点ごとの UV の動き (V, 4) を求める。kind は MORPH_UV (3) か、追加 UV 1〜4 の 4〜7。グループモーフは
+    morph_vertex_offsets と同じに中のモーフへ広げる。動きは (x, y, z, w) で、普通の UV は x, y。"""
+    offsets = np.zeros((len(model.positions), 4), np.float64)
+    for morph, weight in _expand_morphs(model, weights).items():
+        m = model.morphs[morph]
+        if m["kind"] == kind and weight:
+            np.add.at(offsets, m["vertices"], m["offsets"] * weight)
+    return offsets
+
+
+def morph_material_effect(model, weights):
+    """材質モーフの重みから、材質ごとの変え方を求める: (乗算 (M, 28), 加算 (M, 28))。並びは MATERIAL_MORPH_LAYOUT。
+    材質の値 = 元の値 × 乗算 + 加算 (MMD と同じ)。乗算のモーフは lerp(1, 値, 重み) (重み 0 で 1、重み 1 で値)、加算のモーフは
+    値 × 重み。乗算は重ねて掛け、加算は足すので、モーフの順番に関係しない。対象の材質が -1 のモーフは全部の材質に効く。
+    グループモーフの重みは中のモーフへ渡る (_expand_morphs)。動いている材質モーフが無ければ None。"""
+    count = len(model.materials)
+    mul = add = None
+    for morph, weight in _expand_morphs(model, weights).items():
+        m = model.morphs[morph]
+        if m["kind"] != MORPH_MATERIAL or not weight:
+            continue
+        if mul is None:
+            mul, add = np.ones((count, MATERIAL_MORPH_SIZE)), np.zeros((count, MATERIAL_MORPH_SIZE))
+        for target, op, values in m["materials"]:
+            rows = slice(None) if target < 0 else target
+            if op == MORPH_OP_MULTIPLY:
+                mul[rows] *= 1.0 + (values - 1.0) * weight
+            else:
+                add[rows] += values * weight
+    return None if mul is None else (mul, add)
 
 
 def morph_bone_offsets(model, weights):

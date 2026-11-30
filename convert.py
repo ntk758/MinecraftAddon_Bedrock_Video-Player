@@ -59,7 +59,7 @@ from mvcodec.planes import (
     volume_change_ratio,
     volume_to_planes,
 )
-from mvcodec.resources import use_utf8_for_pipes
+from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from mvcodec.volume import (
     AIR_LEVEL,
     RELIEF_HYSTERESIS,
@@ -736,6 +736,9 @@ def parse_args(argv=None):
     if args.stage_background is not None and not (SAFE_NAME.fullmatch(args.stage_background)
                                                    and len(args.stage_background) <= MAX_ID_LENGTH):
         parser.error(f"--stage-background は動画 ID (小文字の英数字と _、{MAX_ID_LENGTH} 文字以内) にしてください")
+    if args.stage_background is not None and args.view != "anamorphic":
+        # 背景の映像はだまし絵の後ろの壁にだけ流す。ほかの見せ方では黙って捨てていた (#193)
+        parser.error("--stage-background は --view anamorphic (だまし絵) と一緒に使ってください")
     # 出力を入力と同じファイルにすると、変換の後に元の動画を上書きして消していた (#158)
     output = _resolved(args.output)
     for option, value in (("--input-video", args.input_video), ("--input-vox", args.input_vox),
@@ -1012,11 +1015,25 @@ def convert_vox(args):
     return 0
 
 
+def needs_ffmpeg(args) -> bool:
+    """この変換が ffmpeg を起動するか (動画の入力と、マスク・奥行き・重みの動画)。画像 1 枚 (Pillow で読む)・連番の画像・
+    .vox は使わない。"""
+    video = args.input_video and Path(args.input_video).suffix.lower() not in IMAGE_EXTENSIONS
+    return bool(video or args.mask_video or args.depth_video or args.palette_weight_mask)
+
+
 def main(argv=None):
     global _tr
     use_utf8_for_pipes()
     args = parse_args(argv)
     _tr = Translator(args.lang or detect_system_language())
+    if needs_ffmpeg(args) and not ffmpeg_found(args.ffmpeg):
+        # 見つからないと、ffmpeg の名前を出さない FileNotFoundError のトレースバックで止まっていた (リリース前の QA)
+        print(_tr("convert.ffmpeg_missing", path=args.ffmpeg), file=sys.stderr)
+        return 1
+    if args.stage_background:
+        # 変換だけではアドオンの中身が分からない。無い ID はアドオンを組み立てるとき (build_addon) に断る (#193)
+        print(_tr("convert.stage_background_note", id=args.stage_background))
     if args.mode == "vox":
         return convert_vox(args)
 

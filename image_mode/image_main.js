@@ -14,6 +14,8 @@
 import { world, system, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IMAGE_VIDEOS, NAMESPACE } from "./image_videos.js";
+// 撮影用のカメラのショットの計算 (Minecraft の API を使わない。ブロックモードのパックと同じファイル)
+import { filmDuration, filmPose } from "./film_shots.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -71,6 +73,11 @@ const cameraViewers = new Set();
 let cameraShown = false;
 // カメラを動かすときの、前の位置からのなめらかさ (秒。1 tick より少し長くして、tick のゆれを目立たなくする)
 const CAMERA_EASE_SECONDS = 0.08;
+// 元の視点に戻した直後の clear は、直前のイーズ付きの setCamera に上書きされて効かないことがある (ブロックモードの撮影で、
+// 実機 1.26.65 で視点が最後のカメラの位置のまま固まった)。イーズが終わった後に、その間カメラを動かしていなければもう一度 clear する
+const CAMERA_CLEAR_AGAIN_TICKS = 4;
+// プレイヤーの id -> カメラを動かした回数 (clear の後に動かしたかを見る)
+const cameraMoves = new Map();
 
 function defaultState() {
   return { videoId: IMAGE_VIDEOS[0]?.id ?? null, method: IMAGE_VIDEOS[0]?.methods?.[0] ?? "a", entityId: null,
@@ -104,6 +111,19 @@ function tr(key, ...args) {
 
 function notify(key, ...args) {
   world.sendMessage(tr(key, ...args));
+}
+
+/**
+ * 再生の出来事 (置く・始める・止める・シーク・音声のチャンク・終わり・スクリーンが書けない…) を 1 行ずつ記録する。
+ * 実機の確認で、録画の時刻や Content Log の時刻と合わせるためのもの (docs/research/rendered_mmd_runtime_2026-11.md)。
+ * console.log なので、設定 > クリエイター > Content Log の「ファイル」を Info 以上にしたときだけ出る (画面の警告には出ない)。
+ * now は Date.now() (ms)。再生位置 playMs と並べると、サーバーの時計の進みが分かる。記録で動作を変えない (例外は握りつぶす)。
+ */
+function trace(event, extra = "") {
+  try {
+    console.log(`[${NAMESPACE}] ${event} video=${state.videoId} frame=${currentFrame()} playMs=${Math.round(state.playMs)} `
+                + `now=${Date.now()}${extra}`);
+  } catch (e) { /* 記録できなくても再生は続ける */ }
 }
 
 function currentVideo() {
@@ -158,6 +178,7 @@ function syncScreen() {
   const video = currentVideo();
   const entity = screenEntity();
   if (!video || !entity) {
+    if (!dirty) trace("entity_unavailable", " reason=not_loaded");
     dirty = true;
     return false;
   }
@@ -170,9 +191,11 @@ function syncScreen() {
     entity.setProperty(PROPERTY.seq, seq);
   } catch (e) {
     console.warn(`[${NAMESPACE}] could not update the screen: ${e}`);
+    if (!dirty) trace("entity_unavailable", " reason=write_failed");
     dirty = true;
     return false;
   }
+  if (dirty) trace("entity_available");
   dirty = false;
   ticksSinceSync = 0;
   return true;
@@ -260,10 +283,24 @@ function playerById(id) {
   return world.getAllPlayers().find((p) => p.id === id);
 }
 
+/** カメラの視点に動かす (MMD のカメラ・撮影の両方)。 */
+function moveCamera(player, pose) {
+  player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+  cameraMoves.set(player.id, (cameraMoves.get(player.id) ?? 0) + 1);
+}
+
 function clearCamera(player) {
+  if (!player) return;
   try {
-    player?.camera?.clear();
+    player.camera?.clear();
   } catch (e) { /* 抜けた */ }
+  const moves = cameraMoves.get(player.id) ?? 0;
+  system.runTimeout(() => {
+    if ((cameraMoves.get(player.id) ?? 0) !== moves) return;
+    try {
+      player.camera?.clear();
+    } catch (e) { /* 抜けた */ }
+  }, CAMERA_CLEAR_AGAIN_TICKS);
 }
 
 /** カメラの視点で見ているプレイヤーの視点を、今の時刻に合わせる。止めた・カメラの無い動画では元に戻す。 */
@@ -295,7 +332,7 @@ function updateCameras() {
       continue;
     }
     try {
-      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+      moveCamera(player, pose);
     } catch (e) {
       console.warn(`[${NAMESPACE}] could not move the camera: ${e}`);
       cameraViewers.delete(id);
@@ -307,6 +344,8 @@ function updateCameras() {
 function toggleCamera(player) {
   if (!player) return;
   const video = currentVideo();
+  // 撮影用のカメラ (film) と取り合わない: MMD のカメラを始めるなら、その人の撮影を止める
+  if (!cameraViewers.has(player.id) && filmViewers.has(player.id) && cameraOf(video) && screenEntity()) endFilm(player.id, null);
   if (cameraViewers.has(player.id)) {
     cameraViewers.delete(player.id);
     clearCamera(player);
@@ -324,6 +363,90 @@ function toggleCamera(player) {
   cameraViewers.add(player.id);
   player.sendMessage(tr(state.mode === STOPPED ? "camera_waiting" : "camera_on", NAMESPACE));
   updateCameras();
+}
+
+// --- 撮影用のカメラ (/<ns>:film [速さ] [秒]) ---
+// 打った人の視点だけを、画面 (水槽ならケースの外の箱) のまわりで決まったカメラワーク (film_shots.js) で動かす。
+// もう一度打つ・stop・世界を出た・生き返った・時間が過ぎたときに元に戻す。MMD のカメラ (mmdcamera) とは同時に使わない。
+// 時間は tick で数える (TPS が下がると、その分ゆっくり動く。飛ばない)。ワールドを開き直したら元の視点 (保存しない)。
+const filmViewers = new Map(); // プレイヤーの ID -> { box, ticks, total }
+
+/** 今の画面の箱: 中心・大きさ・見る人の側の向き。エンティティの位置は下端の中心、向き (state.rotation) の -z が正面。 */
+function filmBoxOfScreen() {
+  const video = currentVideo();
+  if (!video || !state.location) return null;
+  const yaw = (state.rotation * Math.PI) / 180;
+  const front = { x: -Math.sin(yaw), y: 0, z: Math.cos(yaw) };
+  // glass.box は [幅, 奥行き, 高さ] (ブロック)
+  const box = video.glass?.box;
+  const [width, height, depth] = box ? [box[0], box[2], box[1]] : [video.screen_blocks[0], video.screen_blocks[1], 0];
+  const at = state.location;
+  return { center: { x: at.x, y: at.y + height / 2, z: at.z }, size: { x: width, y: height, z: depth }, front };
+}
+
+function endFilm(id, messageKey) {
+  filmViewers.delete(id);
+  const player = playerById(id);
+  if (!player) return;
+  clearCamera(player);
+  if (messageKey) player.sendMessage(tr(messageKey, NAMESPACE));
+}
+
+/** stop・生き返ったとき (id が無ければ全員)。 */
+function endFilms(id) {
+  for (const viewer of [...filmViewers.keys()]) if (id === undefined || viewer === id) endFilm(viewer, "film_off");
+}
+
+/** 撮っている人ごとに、今の tick のカメラの位置を置く。 */
+function updateFilm() {
+  if (filmViewers.size === 0) return;
+  if (!screenEntity()) {
+    endFilms();
+    return;
+  }
+  for (const [id, shot] of [...filmViewers]) {
+    const player = playerById(id);
+    if (!player) {
+      filmViewers.delete(id); // 世界を出た (戻す視点は無い)
+      continue;
+    }
+    if (player.dimension?.id !== state.dimension) {
+      endFilm(id, "film_off"); // 別のディメンションへ行った
+      continue;
+    }
+    const pose = filmPose(shot.box, shot.ticks / TICKS_PER_SECOND, shot.total);
+    shot.ticks++;
+    if (!pose) {
+      endFilm(id, "film_done");
+      continue;
+    }
+    try {
+      moveCamera(player, pose);
+    } catch (e) {
+      console.warn(`[${NAMESPACE}] could not move the camera: ${e}`);
+      filmViewers.delete(id);
+    }
+  }
+}
+
+/** /<ns>:film [速さ] [秒]: 撮り始める / 撮っていれば止める (打った人だけ)。 */
+function toggleFilm(player, args) {
+  if (!player) return;
+  if (filmViewers.has(player.id)) {
+    endFilm(player.id, "film_off");
+    return;
+  }
+  const box = screenEntity() && state.mode !== STOPPED ? filmBoxOfScreen() : null;
+  if (!box) {
+    player.sendMessage(tr("film_none", NAMESPACE));
+    return;
+  }
+  // MMD のカメラの視点で見ていたら、そちらを止める (戻す視点は撮影が終わったときに戻す)
+  cameraViewers.delete(player.id);
+  const total = filmDuration(String(args ?? "").trim().split(/\s+/).filter(Boolean));
+  filmViewers.set(player.id, { box, ticks: 0, total });
+  player.sendMessage(tr("film_on", Math.round(total), NAMESPACE));
+  updateFilm();
 }
 
 // --- 音声 ---
@@ -353,6 +476,7 @@ function updateAudio(video) {
   stopAudio(video);
   for (const player of world.getAllPlayers()) playChunkFor(player, video, chunk);
   playedChunk = chunk;
+  trace("audio_chunk", ` chunk=${chunk} of=${video.audio_chunks}`);
 }
 
 function playChunkFor(player, video, chunk) {
@@ -441,7 +565,10 @@ function setup(player, args) {
   state.mode = PAUSED;
   state.pausedFrame = 0;
   stopAudio();
-  if (spawnScreen()) notify("setup_done", video.id, state.method.toUpperCase(), NAMESPACE);
+  if (spawnScreen()) {
+    trace("setup", ` method=${state.method} frames=${video.frame_count} sheets=${video.sheets ?? "?"}`);
+    notify("setup_done", video.id, state.method.toUpperCase(), NAMESPACE);
+  }
 }
 
 function start() {
@@ -455,6 +582,7 @@ function start() {
   state.playMs = 0;
   uncountedMs = 0;
   saveState();
+  trace("start");
   syncScreen();
   updateAudio(video);
   notify("playing", video.id);
@@ -466,6 +594,7 @@ function pause() {
   state.mode = PAUSED;
   stopAudio();
   saveState();
+  trace("pause");
   syncScreen();
   notify("paused", state.pausedFrame);
 }
@@ -479,6 +608,7 @@ function resume() {
   state.mode = PLAYING;
   uncountedMs = 0;
   saveState();
+  trace("resume");
   syncScreen();
   updateAudio(video);
   notify("resumed");
@@ -489,8 +619,10 @@ function stop() {
   state.mode = STOPPED;
   state.pausedFrame = 0;
   saveState();
+  trace("stop");
   syncScreen();
   notify("stopped");
+  endFilms(); // リモコンの停止でも撮影を止める
 }
 
 function seek(args) {
@@ -513,6 +645,7 @@ function seek(args) {
   }
   uncountedMs = 0;
   saveState();
+  trace("seek", ` to=${frame}`);
   syncScreen();
   if (state.mode === PLAYING) updateAudio(video);
   notify("seek_done", (frame / video.fps).toFixed(1));
@@ -632,6 +765,7 @@ function runAction(action, args, player) {
     case "stats": showStats(); break;
     case "remote": showRemote(player); break;
     case "mmdcamera": toggleCamera(player); break;
+    case "film": toggleFilm(player, args); break;
     default: break;
   }
 }
@@ -786,6 +920,7 @@ system.runInterval(() => {
   const video = currentVideo();
   if (dirty && state.mode !== PLAYING) syncScreen();
   updateCameras();
+  updateFilm();
   if (!video || state.mode !== PLAYING) return;
   state.playMs += elapsed;
   uncountedMs += passed - elapsed;
@@ -805,6 +940,7 @@ system.runInterval(() => {
     state.mode = PAUSED;
     stopAudio(video);
     saveState();
+    trace("end", ` uncountedMs=${Math.round(uncountedMs)}`);
     syncScreen();
     return;
   }
@@ -818,6 +954,7 @@ system.runInterval(() => {
 world.afterEvents.worldLoad.subscribe(() => {
   state = loadState();
   loaded = true;
+  trace("world_load", ` mode=${state.mode}`);
   if (state.mode === PLAYING && currentVideo()) {
     system.runTimeout(() => {
       syncScreen();
@@ -841,6 +978,8 @@ world.afterEvents.entityLoad.subscribe((event) => {
 
 // 途中で入ってきた人には、間に合えば今の音を鳴らす
 world.afterEvents.playerSpawn?.subscribe((event) => {
+  // 死んで生き返った: 撮影を止めて元の視点に戻す
+  if (loaded && !event.initialSpawn) endFilms(event.player.id);
   if (!loaded || !event.initialSpawn) return;
   playForLateJoiner(event.player);
   // 入ってきた人のクライアントは、プロパティを見た時刻を起点に進めるので、書いてから見るまでの分だけ遅れる。
@@ -857,7 +996,7 @@ system.afterEvents.scriptEventReceive.subscribe((event) => {
     event.sourceEntity?.typeId === "minecraft:player" ? event.sourceEntity : undefined);
 });
 
-// [操作, 説明, 引数の型]。引数の型は "text" (文字)・"number" (秒など、小数も可)・"int"・"video" (動画 ID の候補)・null
+// [操作, 説明, 引数の型]。引数の型は "text" (文字)・"number" (秒など、小数も可)・"numbers" (速さ・秒の 2 つ)・"int"・"video" (動画 ID の候補)・null
 // 数を "text" (String) で登録すると、/<ns>:seek 7 のように数だけを入れたときに構文エラーになる (実機の確認、2026-11-12)
 const COMMANDS = [
   ["setup", "Place the screen (options: video ID, face, wall, align)", "text"],
@@ -875,6 +1014,7 @@ const COMMANDS = [
   // Minecraft に /camera があるので、camera という名前だと短い呼び名が作れず、ワールドを開くたびに警告が出た
   // (実機 2026-11-23。/list も同じ警告が出るが、v6.33.0 から公開しているので名前は変えない)
   ["mmdcamera", "Watch from the MMD camera (run again to stop)", null],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
 ];
 
 // String の引数は 1 語だけなので、setup face align のように並べられるよう、文字の引数は TEXT_WORDS 個まで受ける
@@ -885,6 +1025,9 @@ function parametersFor(kind, videoEnum) {
   if (kind === "text") {
     return Array.from({ length: TEXT_WORDS }, (_, i) => ({ name: i === 0 ? "options" : `option${i + 1}`,
                                                           type: CustomCommandParamType.String }));
+  }
+  if (kind === "numbers") {
+    return [{ name: "speed", type: CustomCommandParamType.Float }, { name: "seconds", type: CustomCommandParamType.Float }];
   }
   const parameter = parameterFor(kind, videoEnum);
   return parameter ? [parameter] : [];

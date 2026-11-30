@@ -13,9 +13,12 @@
 //   {"snap": "名前"}                                  いま選ばれている動画の盤面 (各マスのブロック) を記録する
 //   {"world": "名前"}                                 ワールドに置かれたブロックをすべて記録する (だまし絵の舞台は snap の範囲に収まらない)
 //   {"mark": "名前"}                                  いま数えている projectToStage の呼び出し回数を記録する (marks)
+//   {"command": "badapple:screen", "args": ["near", "stop"], "fromBlock": {"x": 0, "y": 64, "z": 95}}  コマンドブロックから
 //   {"command": "badapple:setup", "args": ["face"]}   独自のコマンド (/badapple:setup face) を実行する (処理は次の tick)
 //   {"spawn": true}                                   プレイヤーがワールドに入る (playerSpawn、initialSpawn)
 //   {"secondPlayer": "join"} / {"secondPlayer": "leave"}  2 人目が入る (playerSpawn) / 抜ける
+//   {"dimensionId": "minecraft:nether"}             1 人目が別のディメンションへ行ったことにする
+//   {"firstPlayerGone": true}                       1 人目がワールドを出たことにする (getAllPlayers から外す)
 //   {"forgetTicking": true}                           ワールドを開き直したときのように、常時読み込みの区画を消す
 // スクリーンブロック (Promise を待つ手順は、tick のたびにマイクロタスクも進める):
 //   {"run": 10}                                       10 tick 進める (tick ごとに Promise の続きも進める)
@@ -37,9 +40,12 @@ import {
   secondPlayer, setBlockSilently, world,
 } from "@minecraft/server";
 
-import { droppedItems, particles } from "@minecraft/server";
+import { actionBars, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
+// console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
+const warnings = [];
+console.warn = (...args) => warnings.push(args.map(String).join(" "));
 let ticks = 0;
 function tick() {
   ticks++;
@@ -97,7 +103,11 @@ for (const step of steps) {
       } else {
         const args = [...(step.args ?? [])];
         if (isSetup && !step.preview) args.push("now");
-        commandResults.push(runCustomCommand(step.command, ...args));
+        // fromBlock: コマンドブロック (その位置、1 人目と同じディメンション) から打つ
+        if (step.fromBlock) {
+          commandResults.push(runCustomCommandFrom({ sourceType: "Block", sourceBlock: { location: step.fromBlock, dimension: player.dimension } },
+            step.command, ...args));
+        } else commandResults.push(runCustomCommand(step.command, ...args));
       }
       if (step.preview) for (let i = 0; i < 10; i++) await Promise.resolve();
     }
@@ -153,6 +163,10 @@ for (const step of steps) {
     else if ("unloadedZ" in step) options.unloadedZ = step.unloadedZ ?? undefined;
     else if ("tickingOnly" in step) options.tickingOnly = step.tickingOnly;
     else if ("inventoryFull" in step) options.inventoryFull = step.inventoryFull;
+    else if ("failCommands" in step) options.failCommands = step.failCommands;
+    else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;
+    // 1 人目が別のディメンションへ行った (id だけ変える)
+    else if (step.dimensionId) player.dimension = { ...player.dimension, id: step.dimensionId };
     else if (step.view) player.viewDirection = { y: 0, ...step.view };
     else if ("y" in step || "x" in step || "z" in step) Object.assign(player.location, step);
     else if (step.snap) snap(step.snap, step.video ?? Object.keys(VIDEOS)[0]);
@@ -166,7 +180,10 @@ for (const step of steps) {
 const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map(Number), id]);
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
-  dps, intervalCounts, tickMarks,
+  dps, intervalCounts, tickMarks, warnings,
+  scoreWrites,
+  actionBars,
+  scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),
   commandResults,
   sounds,
   forms,
@@ -174,6 +191,8 @@ process.stdout.write(JSON.stringify({
   particleBox: particles.length === 0 ? null : ["x", "y", "z"].map((k) => [Math.min(...particles.map((p) => p[k])), Math.max(...particles.map((p) => p[k]))]),
   inventory: (player.inventory?.slots ?? []).filter(Boolean).map((item) => ({ typeId: item.typeId, pages: item.book?.pages ?? null, signed: item.book?.signed ?? null, lore: item.lore })),
   droppedItems,
+  // player.camera の呼び出し (撮影用のカメラ)
+  cameraCalls: player.cameraCalls,
   customCommands: [...customCommands.values()].map(({ command }) => command),
   customEnums: Object.fromEntries(customEnums),
   // テストが codec.js の projectToStage を包んで数えた回数 (包んでいなければ null)

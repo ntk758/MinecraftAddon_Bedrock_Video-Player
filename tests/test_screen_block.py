@@ -19,8 +19,8 @@ BLOCK = {"x": 0, "y": 64, "z": 90}
 SCREEN_ID = "badapple:video_screen"
 
 # 操作画面のボタンの位置
-IDLE_LIBRARY, IDLE_SETTINGS, IDLE_REMOVE = 0, 1, 2
-PLAY_OR_PAUSE, STOP, SEEK, LIBRARY, SETTINGS, REMOVE = 0, 1, 2, 3, 4, 5
+IDLE_LIBRARY, IDLE_PLAYLIST, IDLE_SETTINGS, IDLE_REMOVE = 0, 1, 2, 3
+PLAY_OR_PAUSE, STOP, SEEK, LIBRARY, PLAYLIST, SETTINGS, REMOVE = 0, 1, 2, 3, 4, 5, 6
 
 
 def rotate_cell(facing, lx, lz):
@@ -116,9 +116,9 @@ def test_place_use_choose_and_play(scene, tmp_path):
     end = screen_record(out, "end")
     assert end["media"] == "a" and end["state"] == "paused" and end["w"] == data["width"] and end["h"] == data["height"]
     assert end["box"] == [-12, 65, 90, 11, 80, 90]
-    # 操作画面: 何も映していないときは「動画を選ぶ・設定・削除」
+    # 操作画面: 何も映していないときは「動画を選ぶ・プレイリスト・設定・削除」
     menus = [f for f in out["forms"] if "bvp.screen.title" in json.dumps(f["title"])]
-    assert len(menus[0]["buttons"]) == 3
+    assert len(menus[0]["buttons"]) == 4
     # 音は、このスクリーンの動画のチャンク (近くにいる人へ)
     assert "badapple.a.chunk_0" in out["sounds"]
     assert_texts_are_translated(out)

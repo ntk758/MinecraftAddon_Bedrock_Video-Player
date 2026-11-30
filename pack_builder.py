@@ -29,7 +29,8 @@ CODEC_SCRIPT = APP_DIR / "codec.js"
 SCREEN_SYSTEM_SCRIPT = APP_DIR / "screen_system.js"
 SCREEN_UI_SCRIPT = APP_DIR / "screen_ui.js"
 # アドオンの scripts/ に入れるファイル (テストもこの一覧でモックの作業フォルダに並べる)
-ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js")
+FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
+ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js")
 # main.js にこの印があれば、スクリーンブロック (BP/blocks・テクスチャ・ブロック名) も入れる。旧版向けの出力
 # (legacy_target.py) は印の範囲ごと消すので、ブロックも入れない (カスタムコンポーネント V2 は Script API 2.x から)
 SCREEN_BLOCK_MARKER = "// <legacy:screens>"
@@ -149,12 +150,21 @@ def vox_thumbnail_png(vox_path, size: int = 256, palette: str = "auto") -> bytes
     return out.getvalue()
 
 
-def videos_js(entries: list[dict]) -> str:
-    """動画の一覧 (videos.js)。"""
+def subtitles_js(cues) -> str:
+    """1 本の動画の字幕 (subs_<ID>.js)。[[始まりのミリ秒, 終わりのミリ秒, "文"], ...] を JSON で書く。"""
+    rows = [[int(start), int(end), str(text)] for start, end, text in cues]
+    return f"export const SUBTITLES = {json.dumps(rows, ensure_ascii=False, separators=(',', ':'))};" + chr(10)
+
+
+def videos_js(entries: list[dict], subtitled_ids=()) -> str:
+    """動画の一覧 (videos.js)。字幕のある動画は、その字幕も SUBTITLES に入れる (無ければ空の {})。"""
     lines = [f'import {{ FRAME_DATA as video_{e["id"]} }} from "./frames_{e["id"]}.js";' for e in entries]
+    lines += [f'import {{ SUBTITLES as subs_{video_id} }} from "./subs_{video_id}.js";' for video_id in subtitled_ids]
     lines.append("")
     members = ", ".join(f'"{e["id"]}": video_{e["id"]}' for e in entries)
     lines.append(f"export const VIDEOS = {{ {members} }};")
+    subtitle_members = ", ".join(f'"{video_id}": subs_{video_id}' for video_id in subtitled_ids)
+    lines.append(f"export const SUBTITLES = {{ {subtitle_members} }};" if subtitled_ids else "export const SUBTITLES = {};")
     lines.append("")
     lines.append(f"export const VIDEO_LIST = {json.dumps(entries, ensure_ascii=False, separators=(',', ':'))};")
     lines.append("")
@@ -278,6 +288,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         hidden      True なら、ゲーム内の動画の一覧とリモコンの「次の動画」に出さない (だまし絵の背景の映像)
         audio_from  ほかの動画の ID。その動画の音声を鳴らす (同じ動画の立体版と平面版をセットで入れるとき、音声を
                     2 回入れない)。この動画の sounds は使わない
+        subtitles_from  ほかの動画の ID。その動画の字幕を出す (立体版と平面版のセットの平面版。だまし絵では
+                    audio_from が背景の映像になるので、字幕の元ははっきり書く)
 
     lang_transform: 翻訳の .lang の文字列を書き換える関数 (ブラウザ版の旧版向けの出力。legacy_target.lang_text)
     """
@@ -302,6 +314,7 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         # 同じ ID が 2 つあると videos.js の import がぶつかり、アドオン全体が読み込めなくなる
         raise ValueError(f"動画 ID が重複しています / duplicate video IDs: {', '.join(duplicates)}")
     entries = []
+    subtitled_ids = []
     sound_definitions = {}
     icon = None
     for video in videos:
@@ -328,6 +341,17 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         if video.get("hidden"):
             # だまし絵の背景の映像など、人物の動画と一緒に再生するので一覧に出さない
             entry["hidden"] = True
+        subtitles_from = video.get("subtitles_from")
+        if subtitles_from:
+            if not any(v["id"] == subtitles_from for v in videos):
+                raise ValueError(f"subtitles_from の動画がありません: {video_id} -> {subtitles_from}")
+            entry["subtitles_from"] = subtitles_from
+        # 字幕 (subtitles.load_subtitles の並び)。ある動画だけ subs_<ID>.js を入れる
+        cues = video.get("subtitles") or []
+        if cues:
+            entry["subtitles"] = True
+            subtitled_ids.append(video_id)
+            put(f"BP/scripts/subs_{video_id}.js", subtitles_js(cues))
         entries.append(entry)
         put(f"BP/scripts/frames_{video_id}.js", video["frames_js"])
         if icon is None and video.get("thumbnail"):
@@ -352,7 +376,7 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         if with_screen_block and relative_path.endswith(".lang"):
             text += screen_block_lang_line(namespace, _language_of_lang_file(relative_path, addon_language))
         put(f"RP/{relative_path}", text)
-    put("BP/scripts/videos.js", videos_js(entries))
+    put("BP/scripts/videos.js", videos_js(entries, subtitled_ids))
 
     bp_uuid = stable_pack_uuid(namespace, pack_name, "bp")
     rp_uuid = stable_pack_uuid(namespace, pack_name, "rp")
@@ -381,6 +405,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     put("BP/scripts/codec.js", codec_text)
     # main.js が import するので、旧版向けの出力にも入れる (スクリーンブロックを使わなくても読み込みに要る)
     put("BP/scripts/screen_system.js", SCREEN_SYSTEM_SCRIPT.read_text(encoding="utf-8"))
+    # 撮影用のカメラ (/<接頭辞>:film) のショットの計算。main.js が import する (旧版向けの出力にも要る)
+    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     if with_screen_block:
         put("BP/scripts/screen_ui.js", SCREEN_UI_SCRIPT.read_text(encoding="utf-8"))
         for path, content in screen_block_files(namespace, pack_name).items():

@@ -232,8 +232,9 @@ def test_mmd_dialog_settings_and_checks():
         settings.update(motion=dance)
         assert gui_mmd.validate(settings) is None
     glass = gui_mmd.glass_settings({**settings, "face_motions": ["C:/m/lip.vmd"], "audio": ""})
-    assert glass == {"audio": None, "case_image": None, "face_motions": ["C:/m/lip.vmd"], "physics": "standard",
-                     "camera_motion": None, "expressions": True, "detail": "high", "block": False}
+    expected = {"audio": None, "case_image": None, "face_motions": ["C:/m/lip.vmd"], "physics": "standard",
+                "camera_motion": None, "expressions": True, "detail": "high", "block": False}
+    assert {key: glass[key] for key in expected} == expected
 
 
 class FakeTree:
@@ -271,14 +272,17 @@ def test_mmd_settings_become_a_row_with_its_kind(tmp_path):
                 "case_image": None, "block": False, "detail": "high", "expressions": True, "physics": "full"}
     video_id = gui.PackBuilderApp.apply_mmd_settings(app, settings)
     [row] = app.video_tree.rows.values()
-    assert row == [video_id, str(model), "0", "MMD (image mode)"]
+    assert row == [video_id, str(model), "0", "MMD: glass case"]
     assert app.mmd_motions[str(model)] == str(tmp_path / "dance.vmd")
     assert app.mmd_glass[str(model)]["physics"] == "full" and app.mmd_glass[str(model)]["block"] is False
     # 選び直す (同じ行): ブロックモードも作る
     [iid] = app.video_tree.rows
     gui.PackBuilderApp.apply_mmd_settings(app, {**settings, "block": True}, iid)
-    assert list(app.video_tree.rows.values()) == [[video_id, str(model), "0", "MMD (image mode + blocks)"]]
+    assert list(app.video_tree.rows.values()) == [[video_id, str(model), "0", "MMD: glass case + blocks"]]
     # ほかの種類
+    # 動画に描くだけ
+    gui.PackBuilderApp.apply_mmd_settings(app, {**settings, "figure": False, "rendered": True}, iid)
+    assert list(app.video_tree.rows.values())[0][3] == "MMD: video"
     assert gui.PackBuilderApp._kind_label(app, tmp_path / "a.mp4") == "Video"
     assert gui.PackBuilderApp._kind_label(app, tmp_path / "a.PNG") == "Image"
     assert gui.PackBuilderApp._kind_label(app, tmp_path / "a.vox") == "3D (.vox)"

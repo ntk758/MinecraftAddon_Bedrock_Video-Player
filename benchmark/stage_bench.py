@@ -311,8 +311,8 @@ def git(*args):
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
 
 
-# main.js が import するスクリプト (スクリーンシステム。これより古い版には無く、main.js も import しない)
-SCREEN_MODULES = ("screen_system.js", "screen_ui.js")
+# main.js が import するスクリプト (スクリーンシステムと撮影用のカメラ。これより古い版には無く、main.js も import しない)
+SCREEN_MODULES = ("screen_system.js", "screen_ui.js", "film_shots.js")
 
 
 def resolve_tree(ref, out_dir):

@@ -48,6 +48,16 @@ const videos = []; // { file, url, id, title, width, height, duration, vox }
 const isVox = (file) => /\.vox$/i.test(file.name);
 // 画像は 1 コマの動画にする (再生が終わってもブロックはそのまま残るので、止まったブロックアートになる)
 const isImage = (file) => /^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name);
+// 字幕 (.srt・.vtt)。同じ名前の動画に付ける (web/subtitle_match.js)。合う動画がまだ無い字幕は、後で動画が加わるまで待つ
+const isSubtitle = (file) => SubtitleMatch.isSubtitle(file);
+const waitingSubtitles = [];
+
+/** 選んだ字幕のファイルを、同じ名前の動画に付けてログに出す (前に選んで待っていた字幕も)。 */
+function attachSubtitles(files) {
+  const { attached, waiting } = SubtitleMatch.attach(videos, files, waitingSubtitles);
+  for (const [name, title] of attached) log(t("web.subtitle_added", { name, title }));
+  for (const name of waiting) log(t("web.subtitle_unmatched", { name }));
+}
 let worker = null;
 let lastDownloadUrl = null;
 // 作っている間 (動画の一覧は変えられない)・中止を押した
@@ -117,7 +127,12 @@ async function addFiles(fileList) {
   const hadVideo = videos.some((v) => !v.vox);
   const before = videos.length;
   const used = new Set(videos.map((v) => v.id));
+  const subtitleFiles = [];
   for (const file of fileList) {
+    if (isSubtitle(file)) {
+      subtitleFiles.push(file);
+      continue;
+    }
     if (isVox(file)) {
       // MagicaVoxel の立体アニメ: 大きさ・コマ数は .vox のまま (設定は FPS とパレットだけを使う)
       const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -144,6 +159,7 @@ async function addFiles(fileList) {
       log(e.message);
     }
   }
+  attachSubtitles(subtitleFiles);
   renderList();
   fillDuration();
   if (videos.length > before) UI.toast(t("web.toast_added", { count: videos.length - before }), "file");
@@ -734,11 +750,20 @@ async function build() {
   }
   checkCancel();
   if (jobs.length === 0) throw new Error(skipped.length ? skipped[0].error : t("web.cannot_open", { name: "" }));
+  // 字幕は中身をそのまま渡し、読むのは Python (subtitles.py。Windows 版と同じ)
+  for (const job of jobs) {
+    const v = videos.find((o) => o.id === job.id);
+    if (v?.subtitle) {
+      job.subtitle = new Uint8Array(await v.subtitle.arrayBuffer());
+      job.subtitleName = v.subtitle.name;
+    }
+  }
   const transfer = [];
   for (const job of jobs) {
     for (const f of job.frames) transfer.push(f.buffer);
     if (job.thumbnail) transfer.push(job.thumbnail.buffer);
     if (job.vox) transfer.push(job.vox.buffer);
+    if (job.subtitle) transfer.push(job.subtitle.buffer);
     if (job.mmd) transfer.push(job.mmd.motion.buffer, ...job.mmd.files.map(([, bytes]) => bytes.buffer));
     for (const [, , bytes] of job.sounds) transfer.push(bytes.buffer);
     for (const [, , bytes] of job.imageSounds ?? []) transfer.push(bytes.buffer);

@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import json
+import multiprocessing
 import os
 import queue
 import re
@@ -21,6 +22,7 @@ import conversion_profiles
 from gui_i18n import (
     LOCALES, Translator, available_languages, initial_language, load_settings, save_settings,
 )
+from subtitles import read_subtitles_for, subtitle_for
 from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前からこのモジュールにあった名前)
     AUDIO_CHUNK_SECONDS,
     BUILD_STAMP_EPOCH,
@@ -37,6 +39,7 @@ from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前から
 )
 from mvcodec import truncation
 from mvcodec.fileio import work_dir
+from gui_mmd import normalize_show
 from mvcodec.limits import MAX_ID_LENGTH, shorten_id
 from mvcodec.stage import stage_geometry
 from pack_metadata import PACK_VERSION, RELEASE_NOTES, version_text  # noqa: F401 (PACK_VERSION はテストが使う)
@@ -59,6 +62,22 @@ class BuildCancelled(Exception):
     """作っている途中で、中止のボタンかウィンドウを閉じて止めた。"""
 
 
+RENDERED_SUFFIX = "_video"
+
+
+def rendered_video_id(video_id: str) -> str:
+    """MMD を動画に描いたものの動画 ID (<ID>_video)。同じモデルの水槽の人物 (<ID>) と並べられ、MAX_ID_LENGTH に収まる。"""
+    return f"{video_id[:MAX_ID_LENGTH - len(RENDERED_SUFFIX)]}{RENDERED_SUFFIX}"
+
+
+def _hex_colour(text: str | None, default=(32, 36, 48)) -> tuple:
+    text = (text or "").lstrip("#")
+    try:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4)) if len(text) == 6 else default
+    except ValueError:
+        return default
+
+
 def planned_video_ids(entries: list[dict], mode: str, anamorphic: bool, stage_background: str | None,
                       pair_flat: bool) -> list[str]:
     """アドオンに入る動画 ID (_build_pack が足す、立体と平面のセットの <ID>_flat と、だまし絵の背景の <ID>_bg も)。
@@ -72,6 +91,8 @@ def planned_video_ids(entries: list[dict], mode: str, anamorphic: bool, stage_ba
         is_vox = suffix in (VOX_SUFFIX, PMX_SUFFIX)
         three_d = is_vox or mode != "screen"
         background = entry.get("stage_background", stage_background) or (mode in PERSON_MODES and not is_vox)
+        if suffix == PMX_SUFFIX and normalize_show(entry.get("glass"))["rendered"]:
+            ids.append(rendered_video_id(video_id))  # MMD を描いた見せ場 (画像モード)
         if pair_flat and mode != "screen" and not is_vox:
             ids.append(f"{video_id}{FLAT_PAIR_SUFFIX}")
         if entry.get("anamorphic", anamorphic) and three_d and background:
@@ -103,6 +124,16 @@ def kill_process_tree(process: subprocess.Popen) -> None:
             process.kill()
     except (OSError, subprocess.SubprocessError):
         pass
+
+
+def _in_image_pack(entry: dict, image_mode: bool) -> bool:
+    """画像モードのアドオンに入るか (描いた見せ場・水槽を選んだ MMD・「画像モードも作る」のときの普通の動画)。"""
+    suffix = Path(entry["file_path"]).suffix.lower()
+    if entry.get("rendered"):
+        return True
+    if suffix == PMX_SUFFIX:
+        return bool(entry.get("glass")) and normalize_show(entry["glass"])["figure"]
+    return image_mode and suffix != VOX_SUFFIX
 
 
 def _cancelled(app) -> bool:
@@ -639,6 +670,8 @@ class PackBuilderApp(tk.Tk):
         super().__init__()
         self.settings = load_settings()
         self.tr = Translator(language or initial_language(self.settings))
+        # 動画ごとに選んだ字幕 (動画のパスの文字列 → ファイル、None は外した)。無ければ同じ名前の .srt・.vtt を使う
+        self.subtitle_choices: dict = {}
         self.title(self.tr("app.title"))
         self.minsize(780, 700)
         self.columnconfigure(0, weight=1)
@@ -705,6 +738,9 @@ class PackBuilderApp(tk.Tk):
         # 作ったアドオンのプレビューの GIF (mvcodec/preview.py)。building_previews は作っている途中の分
         self.last_previews: list[Path] = []
         self.building_previews: list[Path] = []
+        # 書き出せる動画 (gui_preview_export の source: ブロックの動画のプレビューと、MMD を描いた見せ場)
+        self.last_exports: list[dict] = []
+        self.building_exports: list[dict] = []
         self.wizard = None
         self._set_option_labels(DEFAULT_PALETTE, DEFAULT_DITHER, DEFAULT_DEVICE, DEFAULT_MODE)
         self.namespace_var.trace_add("write", lambda *_: self._update_command_hint())
@@ -859,6 +895,13 @@ class PackBuilderApp(tk.Tk):
         ttk.Button(btn_frame, text=tr("videos.remove"), command=self._remove_selected).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_id"), command=self._edit_video_id).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_thumb"), command=self._edit_thumb_sec).pack(side="left", padx=4)
+        # 字幕 (.srt・.vtt): 選んだ動画の字幕を選ぶ・外す。下に今の字幕を出す
+        ttk.Button(btn_frame, text=tr("videos.subtitle_choose"), command=self._choose_subtitle).pack(side="left", padx=4)
+        ttk.Button(btn_frame, text=tr("videos.subtitle_remove"), command=self._remove_subtitle).pack(side="left", padx=4)
+        self.subtitle_var = tk.StringVar(value="")
+        ttk.Label(video_frame, textvariable=self.subtitle_var).grid(row=2, column=0, columnspan=2, sticky="w", padx=10,
+                                                                    pady=(0, 6))
+        self.video_tree.bind("<<TreeviewSelect>>", lambda _event: self._show_subtitle())
 
         # --- 出力先 ---
         out_frame = ttk.Frame(self)
@@ -1042,6 +1085,8 @@ class PackBuilderApp(tk.Tk):
             ttk.Button(build_bar, text=tr("after.open_folder"), command=self.open_output_folder, state=after_state),
             ttk.Button(build_bar, text=tr("after.import"), command=self.import_output, state=after_state),
             ttk.Button(build_bar, text=tr("after.guide_button"), command=self._show_play_guide, state=after_state),
+            ttk.Button(build_bar, text=tr("after.export"), command=self.export_preview_video,
+                       state="normal" if self.last_exports else "disabled"),
             ttk.Button(build_bar, text=tr("after.preview"), command=self.open_preview,
                        state="normal" if self.last_previews else "disabled"),
         ]
@@ -1084,7 +1129,8 @@ class PackBuilderApp(tk.Tk):
     def _add_mmd(self, initial: dict | None = None, iid: str | None = None) -> None:
         """「MMD のダンスを追加」の画面を開き、選んだものを動画リストに足す (iid があれば、その行を選び直す)。"""
         from gui_mmd import MmdDialog
-        dialog = MmdDialog(self, self.tr, initial)
+        dialog = MmdDialog(self, self.tr, initial, tier=int(self.image_tier_key), priority=self.image_priority_key,
+                           ffmpeg=get_ffmpeg_path())
         self.wait_window(dialog)
         if dialog.result is not None:
             self.apply_mmd_settings(dialog.result, iid)
@@ -1108,16 +1154,18 @@ class PackBuilderApp(tk.Tk):
         path = self._row(iid)[1]
         if Path(path).suffix.lower() != PMX_SUFFIX:
             return
-        glass = self.mmd_glass.get(path, {})
+        from gui_mmd import normalize_show
+        glass = normalize_show(self.mmd_glass.get(path))
         initial = {"pmx": path, "motion": self.mmd_motions.get(path, ""), **glass}
         self._add_mmd(initial, iid)
 
     def _kind_label(self, path) -> str:
-        """動画リストの「種類」の欄 (動画・画像・立体・MMD (画像モード / 画像モード + ブロック))。"""
+        """動画リストの「種類」の欄 (動画・画像・立体・MMD: 選んだ見せ方 (水槽・動画・ブロック))。"""
         suffix = Path(path).suffix.lower()
         if suffix == PMX_SUFFIX:
+            from gui_mmd import kind_key
             glass = getattr(self, "mmd_glass", {}).get(str(Path(path)))
-            return self.tr("kind.mmd_both" if glass is None or glass.get("block", True) else "kind.mmd_image")
+            return "MMD: " + " + ".join(self.tr(key) for key in kind_key(glass))
         if suffix == VOX_SUFFIX:
             return self.tr("kind.vox")
         if suffix in IMAGE_SUFFIXES:
@@ -1150,6 +1198,46 @@ class PackBuilderApp(tk.Tk):
         if len(self.video_tree.get_children()) == 1:
             self.video_tree.selection_set(self.video_tree.get_children()[0])
         return video_id
+
+    def _selected_video_path(self) -> Path | None:
+        selected = self.video_tree.selection()
+        return Path(self._row(selected[0])[1]) if selected else None
+
+    def _show_subtitle(self) -> None:
+        """選んだ動画の字幕を、動画の一覧の下に出す。"""
+        video = self._selected_video_path()
+        if video is None:
+            self.subtitle_var.set("")
+            return
+        path = subtitle_for(video, self.subtitle_choices)
+        if path is None:
+            key = "videos.subtitle_removed" if self.subtitle_choices.get(str(video), False) is None else "videos.subtitle_none"
+            self.subtitle_var.set(self.tr(key))
+        elif str(video) in self.subtitle_choices:
+            self.subtitle_var.set(self.tr("videos.subtitle_chosen", name=path.name))
+        else:
+            self.subtitle_var.set(self.tr("videos.subtitle_auto", name=path.name))
+
+    def _choose_subtitle(self) -> None:
+        video = self._selected_video_path()
+        if video is None:
+            messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
+            return
+        path = filedialog.askopenfilename(
+            title=self.tr("dialog.subtitle_title"),
+            filetypes=[(self.tr("dialog.subtitle_files"), "*.srt *.vtt"), (self.tr("dialog.all_files"), "*.*")],
+        )
+        if path:
+            self.subtitle_choices[str(video)] = Path(path)
+        self._show_subtitle()
+
+    def _remove_subtitle(self) -> None:
+        video = self._selected_video_path()
+        if video is None:
+            messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
+            return
+        self.subtitle_choices[str(video)] = None
+        self._show_subtitle()
 
     def _remove_selected(self) -> None:
         selected = self.video_tree.selection()
@@ -1617,6 +1705,7 @@ class PackBuilderApp(tk.Tk):
         anamorphic: bool = False, stage_background: str | None = None, mmd_extreme: bool = False,
         pair_flat: bool = False, image_mode: bool = False,
     ) -> None:
+        self.building_exports = []
         try:
             ffmpeg = get_ffmpeg_path()
             if not ffmpeg:
@@ -1648,7 +1737,7 @@ class PackBuilderApp(tk.Tk):
                         thumbnail = temp / f"thumb_{video_id}.png"
 
                         glass = entry.get("glass")
-                        if video.suffix.lower() == PMX_SUFFIX and glass and not glass.get("block", True):
+                        if video.suffix.lower() == PMX_SUFFIX and glass and not normalize_show(glass)["block"]:
                             # MMD は画像モードの人物が主。ブロックモードの立体は、選んだときだけ作る
                             self.messages.put(self.tr("build.mmd_image_only", id=video_id))
                             continue
@@ -1738,6 +1827,9 @@ class PackBuilderApp(tk.Tk):
                             "id": video_id, "title": PAIR_TITLE_3D.format(title=video.stem) if pair else video.stem,
                             "frames_js": frames_js, "thumbnail": thumbnail.read_bytes(), "sounds": sounds,
                             "width": video_width, "height": video_height,
+                            # 字幕 (同じ名前の .srt・.vtt か、選んだもの)。平面版はゲームの中で subtitles_from (立体版) の字幕を使う
+                            "subtitles": read_subtitles_for(video, getattr(self, "subtitle_choices", {}),
+                                                            lambda text: self.messages.put("  " + text)),
                         })
                         if pair:
                             flat_id = f"{video_id}{FLAT_PAIR_SUFFIX}"
@@ -1752,7 +1844,8 @@ class PackBuilderApp(tk.Tk):
                             videos.append({
                                 "id": flat_id, "title": PAIR_TITLE_2D.format(title=video.stem),
                                 "frames_js": flat_data.read_text(encoding="utf-8"), "thumbnail": thumbnail.read_bytes(),
-                                "sounds": [], "audio_from": background_id or video_id, "width": width, "height": height,
+                                "sounds": [], "audio_from": background_id or video_id, "subtitles_from": video_id,
+                                "width": width, "height": height,
                             })
                         if background_id:
                             videos.append(self._convert_stage_background(
@@ -1776,6 +1869,12 @@ class PackBuilderApp(tk.Tk):
                     self.messages.put(self.tr("build.videos_index"))
                     video_index_entries = build_addon(output, videos, pack_name, namespace, addon_language)
                     self.building_previews = self._write_previews(output, videos)
+                    # 書き出せるもの: 一覧に出す動画。音は元の動画から (2D 版の対などは音を借りる動画の元から)
+                    sources = {str(entry["video_id"]): entry["file_path"] for entry in video_entries}
+                    self.building_exports += [
+                        {"kind": "preview", "id": v["id"], "frames_js": v["frames_js"],
+                         "audio": sources.get(v["id"]) or sources.get(v.get("audio_from"))}
+                        for v in videos if not v.get("hidden")]
 
             # MMD の人物 (画像モードのガラスケース) があれば、画面の「画像モードも作る」が無くても画像モードを作る
             if image_mode or any(entry.get("glass") for entry in video_entries):
@@ -1783,6 +1882,26 @@ class PackBuilderApp(tk.Tk):
                 _check_cancel(self)
                 failed_ids = {video_id for video_id, _ in failures}
                 image_entries = [entry for entry in video_entries if entry["video_id"] not in failed_ids]
+                # MMD の「動画に描く」: 見せ場を MP4 に描き、普通の動画として同じ画像モードのアドオンに入れる
+                for entry in list(image_entries):
+                    glass = entry.get("glass")
+                    if Path(entry["file_path"]).suffix.lower() != PMX_SUFFIX or not normalize_show(glass)["rendered"]:
+                        continue
+                    total_videos += 1
+                    clip_id = rendered_video_id(str(entry["video_id"]))
+                    try:
+                        clip = self._render_mmd_clip(entry, output, ffmpeg)
+                    except BuildCancelled:
+                        raise
+                    except Exception as failure:  # noqa: BLE001 (描けなくても、ほかの見せ方と動画は作る。#197 と同じ)
+                        failures.append((clip_id, failure))
+                        self.messages.put(self.tr("build.mmd_render_failed", id=clip_id, error=str(failure)))
+                        continue
+                    self.building_exports.append({"kind": "clip", "id": clip_id, "path": str(clip)})
+                    from mvcodec.mmd_video import RENDER_PRESETS
+                    size = RENDER_PRESETS[normalize_show(glass).get("render_preset", "standard")][:2]
+                    image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True,
+                                          "render_size": size})
                 image_output = self._build_image_pack(image_entries, output, pack_name, namespace, width, height,
                                                       duration, ffmpeg, image_mode)
                 if image_output and not block_needed:
@@ -1793,14 +1912,22 @@ class PackBuilderApp(tk.Tk):
                         report.replace(output.with_suffix(".report.json"))
                     self.messages.put(self.tr("build.image_only", output=output))
                     video_index_entries = [{"id": entry["video_id"]} for entry in image_entries
-                                           if image_mode or entry.get("glass")]
+                                           if _in_image_pack(entry, image_mode)]
                 elif image_output and self.image_combine_var.get():
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
+                    # 何も作れなかった。描くのに失敗していれば、その理由を伝える
+                    if failures:
+                        raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
+            # できたときの文と「再生のしかた」の案内は、実際にアドオンに入れた分で作る。画像モードだけなら
+            # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)
+            guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
+            self.building_guide = {"namespace": guide_namespace,
+                                   "ids": [e["id"] for e in video_index_entries if not e.get("hidden")]}
             video_names = ", ".join(e["id"] for e in video_index_entries)
             text = self.tr("build.success", output=output, videos=video_names, count=total_videos - len(failures),
-                           ns=namespace)
+                           ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
@@ -1812,6 +1939,40 @@ class PackBuilderApp(tk.Tk):
                 self.messages.put(("cancelled", self.tr("build.cancelled")))
             else:
                 self.messages.put(("error", str(error)))
+
+    def _render_mmd_clip(self, entry: dict, output: Path, ffmpeg: str) -> Path:
+        """MMD の見せ場を、出力の隣の <出力の名前>_<ID>.mp4 に描く。中止なら BuildCancelled、失敗なら例外のまま。"""
+        from mvcodec import mmd_video
+
+        glass = normalize_show(entry.get("glass"))
+        clip = output.with_name(f"{output.stem}_{entry['video_id']}.mp4")
+        stamp = clip.with_name(clip.name + ".json")  # 描いた設定。同じなら描き直さない
+        job = mmd_video.VideoJob(
+            pmx=str(entry["file_path"]), motion=entry.get("motion"), output=str(clip), audio=glass.get("audio"),
+            face_motions=list(glass.get("face_motions") or []), camera_motion=glass.get("camera_motion"),
+            preset=glass.get("render_preset", "standard"), seconds=float(glass.get("clip_seconds", 15.0)),
+            start=float(glass.get("clip_start", 0.0)), physics=glass.get("physics", "standard"),
+            expressions=bool(glass.get("expressions", True)), edges=bool(glass.get("edges", True)),
+            self_shadow=bool(glass.get("shadows", True)), ground_shadow=bool(glass.get("shadows", True)),
+            background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg)
+        fingerprint = json.loads(json.dumps(mmd_video.job_fingerprint(job)))
+        try:
+            same = clip.is_file() and json.loads(stamp.read_text(encoding="utf-8")) == fingerprint
+        except (OSError, ValueError):
+            same = False
+        if same:
+            self.messages.put(self.tr("build.mmd_render_reused", path=clip))
+            return clip
+        stamp.unlink(missing_ok=True)
+        self.messages.put(self.tr("build.mmd_rendering", id=entry["video_id"],
+                                  seconds=f"{float(glass.get('clip_seconds', 15.0)):g}"))
+        try:
+            mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
+                                   cancel=lambda: _cancelled(self))
+        except mmd_video.RenderCancelled:
+            raise BuildCancelled() from None
+        stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
+        return clip
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""
@@ -1845,7 +2006,12 @@ class PackBuilderApp(tk.Tk):
         figures = []
         for entry in video_entries:
             path = Path(entry["file_path"])
-            if path.suffix.lower() == PMX_SUFFIX and entry.get("glass"):
+            if entry.get("rendered"):
+                # MMD を描いた見せ場の動画は、「画像モードも作る」を選んでいなくても入れる
+                sources.append((path, str(entry["video_id"])))
+            elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass") and not normalize_show(entry["glass"])["figure"]:
+                continue  # 水槽を選んでいない (動画に描く・ブロックだけ)
+            elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass"):
                 glass = entry["glass"]
                 figures.append({"id": str(entry["video_id"]), "title": path.stem, "pmx": str(path),
                                 "motion": entry.get("motion"), "audio": glass.get("audio"),
@@ -1855,6 +2021,11 @@ class PackBuilderApp(tk.Tk):
                 self.messages.put(self.tr("build.image_mmd", id=entry["video_id"]))
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):
                 self.messages.put(self.tr("build.image_skipped", id=entry["video_id"]))
+            elif path.suffix.lower() in IMAGE_SUFFIXES:
+                # 画像モードの変換は長さの無い 1 枚の画像を読めず、画像モードのアドオン全体が「動画の長さを読めません
+                # でした」で作れなかった (リリース前の QA)。画像は外して知らせ、ほかの動画と人物で作る
+                if include_videos:
+                    self.messages.put(self.tr("build.image_still_skipped", id=entry["video_id"]))
             elif not include_videos:
                 continue
             else:
@@ -1863,6 +2034,11 @@ class PackBuilderApp(tk.Tk):
             self.messages.put(self.tr("build.image_none"))
             return None
         tex_width, tex_height = image_mode_size(width, height)
+        rendered_sizes = [entry["render_size"] for entry in video_entries if entry.get("render_size")]
+        if rendered_sizes:
+            # 描いた見せ場は、描いた大きさで入れる (予算の計算がさらに縮めることはある)。同じアドオンの普通の動画も
+            # この大きさになる (コマの大きさはアドオンで 1 つ)
+            tex_width, tex_height = max(rendered_sizes, key=lambda size: size[0] * size[1])
         image_namespace = f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
         priority, tier = self.image_priority_key, self.image_tier_key
         # 明るさ・--snap・PNG の最適化 (画面に無い古い呼び出し元では既定)
@@ -1940,11 +2116,15 @@ class PackBuilderApp(tk.Tk):
                     ok = kind == "success"
                     if ok:
                         self.last_output = self.building_output
+                        self.last_guide = getattr(self, "building_guide", None)
                         self.last_previews = list(self.building_previews)
+                        self.last_exports = list(getattr(self, "building_exports", []))
                         for button in self.after_buttons:
                             button.configure(state="normal")
                         if not self.last_previews:
                             self.after_buttons[-1].configure(state="disabled")
+                        if not self.last_exports:
+                            self.after_buttons[-2].configure(state="disabled")
                         self._append_log(text)
                         self._append_log(self.play_guide_text())
                     else:
@@ -2006,11 +2186,16 @@ class PackBuilderApp(tk.Tk):
         return self._video_ids()
 
     def play_guide_text(self) -> str:
-        """作ったアドオンを Minecraft に入れて再生するまでの案内。"""
+        """作ったアドオンを Minecraft に入れて再生するまでの案内。作った後は、そのアドオンに入れた動画と接頭辞で書く
+        (_build_pack の building_guide。動画の一覧の行や画面の接頭辞は、パックの中身と違うことがある。#221・#222)。"""
         from gui_wizard import play_commands
 
-        namespace = self.namespace_var.get().strip() or "badapple"
-        commands = "\n".join("  " + command for command in play_commands(namespace, self.video_ids() or ["<ID>"]))
+        guide = getattr(self, "last_guide", None)
+        if guide:
+            namespace, video_ids = guide["namespace"], guide["ids"]
+        else:
+            namespace, video_ids = self.namespace_var.get().strip() or "badapple", self.video_ids()
+        commands = "\n".join("  " + command for command in play_commands(namespace, video_ids or ["<ID>"]))
         return self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
 
     def open_output_folder(self) -> None:
@@ -2032,6 +2217,49 @@ class PackBuilderApp(tk.Tk):
         for path in written:
             self.messages.put(self.tr("build.preview", path=path))
         return written
+
+    def export_preview_video(self) -> None:
+        """「動画を書き出す」: 書き出すもの・形・クレジットを選び、保存先を決めて、別のスレッドで MP4 にする。"""
+        from tkinter import filedialog
+
+        from gui_preview_export import ExportDialog, default_output
+
+        if not self.last_exports or self.last_output is None:
+            messagebox.showinfo(self.tr("export.title"), self.tr("export.none"))
+            return
+        dialog = ExportDialog(self, self.tr, self.last_exports)
+        self.wait_window(dialog)
+        if not dialog.result:
+            return
+        choice = dialog.result
+        suggested = default_output(self.last_output, choice["source"], choice["aspect"])
+        target = filedialog.asksaveasfilename(
+            title=self.tr("export.title"), initialdir=str(suggested.parent), initialfile=suggested.name,
+            defaultextension=".mp4", filetypes=[("MP4", "*.mp4")])
+        if not target:
+            return
+        ffmpeg = get_ffmpeg_path()
+        if not ffmpeg:
+            messagebox.showerror(self.tr("export.title"), self.tr("build.ffmpeg_missing"))
+            return
+        self._export_in_background(choice["source"], Path(target), choice["aspect"], choice["credit"], ffmpeg)
+
+    def _export_in_background(self, source: dict, output: Path, aspect: str, credit: str, ffmpeg: str):
+        """書き出しを別のスレッドで行い、始めた・できた・失敗したをログ (messages の文字) に出す。スレッドを返す。"""
+        import gui_preview_export
+
+        def work():
+            self.messages.put(self.tr("export.running", id=source["id"], path=output))
+            try:
+                written = gui_preview_export.export_source(source, output, aspect=aspect, credit=credit, ffmpeg=ffmpeg)
+            except Exception as error:  # noqa: BLE001 (書き出せなくても、アドオンと画面はそのまま使える)
+                self.messages.put(self.tr("export.failed", id=source["id"], error=error))
+                return
+            self.messages.put(self.tr("export.done", path=written))
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        return thread
 
     def open_preview(self) -> None:
         from gui_wizard import open_file
@@ -2151,6 +2379,8 @@ def run_self_check_mode(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    # EXE で MMD を描く子プロセス (ProcessPoolExecutor) が、画面をもう 1 つ開かずに描く処理だけを動かすように
+    multiprocessing.freeze_support()
     if len(sys.argv) > 1 and sys.argv[1] == SELF_CHECK_FLAG:
         sys.exit(run_self_check_mode(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == RUN_CONVERTER_FLAG:
