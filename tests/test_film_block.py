@@ -54,6 +54,29 @@ def test_film_moves_the_camera_and_toggles_off(scene, tmp_path):
     assert said(out, "film_on") and said(out, "film_off")
 
 
+def test_film_clears_the_camera_again_after_the_ease(scene, tmp_path):
+    """止めた直後の clear は、直前のイーズ付きの setCamera に上書きされて効かないことがある (実機 1.26.65 で、止めても視点が
+    最後のカメラの位置のまま固まった。2026-11-30 の実機テスト)。イーズが終わった後にもう一度 clear する。"""
+    path, _ = scene
+    steps = SETUP + [{"command": "badapple:film"}, {"tick": 5}, {"command": "badapple:film"}, {"tick": 1}, {"mark": "now"}]
+    soon = drive(tmp_path / "soon", {"demo": path}, steps)
+    later = drive(tmp_path / "later", {"demo": path}, steps + [{"tick": 10}])
+    assert soon["errors"] == [] and later["errors"] == []
+    assert len(clears(later)) == len(clears(soon)) + 1
+    assert later["cameraCalls"][-1] == {"op": "clear"}
+    assert len(sets(later)) == len(sets(soon))
+
+
+def test_the_second_clear_does_not_end_a_new_film(scene, tmp_path):
+    """止めてすぐ撮り直したら、前の撮影の遅れた clear で新しい撮影を消さない。"""
+    path, _ = scene
+    steps = SETUP + [{"command": "badapple:film"}, {"tick": 5}, {"command": "badapple:film"}, {"tick": 1},
+                     {"command": "badapple:film"}, {"tick": 10}]
+    out = drive(tmp_path / "addon", {"demo": path}, steps)
+    assert out["errors"] == []
+    assert out["cameraCalls"][-1]["op"] == "set"
+
+
 def test_film_looks_at_the_screen(scene, tmp_path):
     """注視点は画面の箱の中心、カメラは画面の手前 (setup の向きの、見る人の側) の上から始まる。"""
     path, data = scene

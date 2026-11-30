@@ -3162,6 +3162,10 @@ function filmTargetFor(player) {
   return best;
 }
 
+// 止めた直後の clear は、直前のイーズ付きの setCamera に上書きされて効かないことがある (実機 1.26.65 で、視点が最後の
+// カメラの位置のまま固まった)。イーズ (FILM_EASE_SECONDS) が終わった後に、撮り直していなければもう一度 clear する
+const FILM_CLEAR_AGAIN_TICKS = 4;
+
 function endFilm(id, messageKey) {
   filmViewers.delete(id);
   const player = world.getAllPlayers().find((p) => p.id === id);
@@ -3169,6 +3173,12 @@ function endFilm(id, messageKey) {
     try {
       player.camera.clear();
     } catch (e) { /* 抜けた・カメラの無い版 */ }
+    system.runTimeout(() => {
+      if (filmViewers.has(id)) return;
+      try {
+        player.camera.clear();
+      } catch (e) { /* 抜けた */ }
+    }, FILM_CLEAR_AGAIN_TICKS);
     if (messageKey) notifyPlayer(player, messageKey, EVENT_PREFIX);
   }
   if (filmViewers.size === 0 && filmLoop !== null) {

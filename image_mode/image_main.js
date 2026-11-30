@@ -73,6 +73,11 @@ const cameraViewers = new Set();
 let cameraShown = false;
 // カメラを動かすときの、前の位置からのなめらかさ (秒。1 tick より少し長くして、tick のゆれを目立たなくする)
 const CAMERA_EASE_SECONDS = 0.08;
+// 元の視点に戻した直後の clear は、直前のイーズ付きの setCamera に上書きされて効かないことがある (ブロックモードの撮影で、
+// 実機 1.26.65 で視点が最後のカメラの位置のまま固まった)。イーズが終わった後に、その間カメラを動かしていなければもう一度 clear する
+const CAMERA_CLEAR_AGAIN_TICKS = 4;
+// プレイヤーの id -> カメラを動かした回数 (clear の後に動かしたかを見る)
+const cameraMoves = new Map();
 
 function defaultState() {
   return { videoId: IMAGE_VIDEOS[0]?.id ?? null, method: IMAGE_VIDEOS[0]?.methods?.[0] ?? "a", entityId: null,
@@ -278,10 +283,24 @@ function playerById(id) {
   return world.getAllPlayers().find((p) => p.id === id);
 }
 
+/** カメラの視点に動かす (MMD のカメラ・撮影の両方)。 */
+function moveCamera(player, pose) {
+  player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+  cameraMoves.set(player.id, (cameraMoves.get(player.id) ?? 0) + 1);
+}
+
 function clearCamera(player) {
+  if (!player) return;
   try {
-    player?.camera?.clear();
+    player.camera?.clear();
   } catch (e) { /* 抜けた */ }
+  const moves = cameraMoves.get(player.id) ?? 0;
+  system.runTimeout(() => {
+    if ((cameraMoves.get(player.id) ?? 0) !== moves) return;
+    try {
+      player.camera?.clear();
+    } catch (e) { /* 抜けた */ }
+  }, CAMERA_CLEAR_AGAIN_TICKS);
 }
 
 /** カメラの視点で見ているプレイヤーの視点を、今の時刻に合わせる。止めた・カメラの無い動画では元に戻す。 */
@@ -313,7 +332,7 @@ function updateCameras() {
       continue;
     }
     try {
-      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+      moveCamera(player, pose);
     } catch (e) {
       console.warn(`[${NAMESPACE}] could not move the camera: ${e}`);
       cameraViewers.delete(id);
@@ -402,7 +421,7 @@ function updateFilm() {
       continue;
     }
     try {
-      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: CAMERA_EASE_SECONDS } });
+      moveCamera(player, pose);
     } catch (e) {
       console.warn(`[${NAMESPACE}] could not move the camera: ${e}`);
       filmViewers.delete(id);

@@ -43,6 +43,35 @@ def test_film_moves_the_camera_and_toggles_off(tmp_path):
 
 
 @needs_node
+def test_film_clears_the_camera_again_after_the_ease(tmp_path):
+    """止めた直後の clear は、直前のイーズ付きの setCamera に上書きされることがある (ブロックモードで実機 1.26.65 で確かめた)。
+    イーズが終わった後にもう一度 clear する。"""
+    steps = READY + [{"cmd": "film"}, {"tick": 5}, {"cmd": "film"}, {"tick": 1}]
+    soon = run(tmp_path / "soon", steps)
+    later = run(tmp_path / "later", steps + [{"tick": 10}])
+    count = lambda out: sum(1 for c in out["log"]["cameras"] if c == ["clear"])  # noqa: E731
+    assert count(later) == count(soon) + 1
+    assert later["log"]["cameras"][-1] == ["clear"]
+
+
+@needs_node
+def test_the_second_clear_does_not_end_a_new_film(tmp_path):
+    out = run(tmp_path, READY + [{"cmd": "film"}, {"tick": 5}, {"cmd": "film"}, {"tick": 1}, {"cmd": "film"}, {"tick": 10}])
+    assert out["log"]["cameras"][-1][0] == "minecraft:free"
+
+
+@needs_node
+def test_mmdcamera_clears_the_camera_again_after_the_ease(tmp_path):
+    steps = [{"cmd": "setup"}, {"tick": 1}, {"cmd": "start"}, {"cmd": "mmdcamera"}, {"tick": 10}, {"cmd": "mmdcamera"},
+             {"tick": 1}]
+    soon = run(tmp_path / "soon", steps, videos=[CAMERA_VIDEO])
+    later = run(tmp_path / "later", steps + [{"tick": 10}], videos=[CAMERA_VIDEO])
+    count = lambda out: sum(1 for c in out["log"]["cameras"] if c == ["clear"])  # noqa: E731
+    assert count(later) == count(soon) + 1
+    assert later["log"]["cameras"][-1] == ["clear"]
+
+
+@needs_node
 def test_film_looks_at_the_screen_from_the_front(tmp_path):
     """プレイヤー (0, 64, 0) は北を見て setup: 画面は北へ 16 ブロック、下端が足元。注視点は画面の中心、カメラは南 (手前) 側。"""
     out = run(tmp_path, READY + [{"cmd": "film"}, {"tick": 1}])
