@@ -9,7 +9,7 @@
 
 動画を Minecraft 統合版のアドオン (`.mcaddon`、ビヘイビアーパックとリソースパック) に変換して、ゲーム内で再生するツールとアドオンです。
 
-- **最新バージョン**: `v6.42.0` (版の唯一の管理場所は `pack_metadata.py` の `PACK_VERSION`)
+- **最新バージョン**: `v6.43.0` (版の唯一の管理場所は `pack_metadata.py` の `PACK_VERSION`)
 - **アドオン**:
   - `@minecraft/server` 2.6.0 / `@minecraft/server-ui` 2.0.0 (安定版の API だけ)
   - `min_engine_version` 1.26.10
@@ -55,6 +55,17 @@
 | 方式 C (自作マテリアル、`--method c`) | 🧪 | 既定では入れない。将来の更新で壊れるリスクがある |
 | 予算 (Tier 2 = 225 MB / Tier 5 = 800 MB) を超えたときのスマートフォンの動き | ⚠️ | PC では 872 MB でも読み込めた |
 | 画面は 1 つ | ❌ | 状態はワールドで 1 つ |
+
+### v6.43.0 で足したもの
+
+| 機能 | 状態 | メモ |
+|---|---|---|
+| 撮影用のカメラ (`/<接頭辞>:film`、画像モードは `/<接頭辞>_img:film`) | ✅ | Windows 11 の PC・Minecraft 1.26.65 で確かめた (2026-11-30)。止めると視点が戻る・`film 1 3`・画像モードも |
+| スクリーンのコマンド (`/<接頭辞>:screen`・スコアボード・終わったときのコマンド) | ✅ | Windows 11 の PC・Minecraft 1.26.65 で確かめた (2026-11-30)。screen・screennear・screenall・screenset ([docs/SCREEN_COMMANDS.md](docs/SCREEN_COMMANDS.md)) |
+| プレイリスト (スクリーンブロック) | ✅ | Windows 11 の PC・Minecraft 1.26.65 で確かめた (2026-11-30) (2 本を続けて再生・`_item`・`_ends`) |
+| 字幕 (.srt・.vtt を actionbar に) | ✅ | Windows 11 の PC・Minecraft 1.26.65 で確かめた (2026-11-30) (壁の画面・スクリーンブロック・`subtitles off`) ([docs/SUBTITLES.md](docs/SUBTITLES.md)) |
+| MMD の見せ方を選ぶ・描いた見せ場を画像モードに入れる (Windows 版) | 🧪 | 描いた動画のサブパックは PC の実機で確かめた記録がある (docs/TESTING.md の v6.42.0)。Windows 版の画面からの組み立ては自動テストだけ |
+| プレビューの動画を書き出す (Windows 版) | 🧪 | 自動テストだけ |
 
 ## 3. 変換
 

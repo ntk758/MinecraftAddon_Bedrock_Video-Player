@@ -4,7 +4,8 @@ MMD の人物を初期姿勢で 1 回だけボクセルにし、各ボクセル�
 面の板 (planes.py) にして geometry のボーンに入れ、踊りはボーンのアニメーションで動かす (アニメーションの書き出しは別)。
 
 - rest_grid: 初期姿勢の高さを voxels ボクセルにする格子 (MMD の床 y = 0 がボクセルの境目に来る)
-- surface_voxels: 表面のボクセルの色 (mvcodec.mmd.voxel_colours と同じ) と、多数決で決めた部品のボーン
+- surface_voxels: 表面のボクセルの色 (mvcodec.mmd.voxel_colours と同じ)、面ごとの色 (その面を向く三角形の点だけの平均)、
+  多数決で決めた部品のボーン
 - fill_interior: 閉じた中を埋める。中のボクセルは一番近い表面のボクセルの色・ボーンを受け継ぐ
 - MotionCheck・choose_bones: 踊りで (親から見て) 動かないボーンを、親にまとめる
 - part_members: 部品ごとのボクセル。関節 (ウェイトが 2 本のボーンに分かれている所) は隣の部品にも重ねる (重ね代)
@@ -36,7 +37,10 @@ DEFAULT_VOXELS = 128
 MAX_VOXELS = 512
 # 動かないボーンを調べるときの姿勢の間隔 (1 秒あたり)
 DEFAULT_CHECK_RATE = 10
-_SIDES = [(axis, step) for axis in range(3) for step in (1, -1)]
+_SIDES = planes.SIDES
+side_index = planes.side_index
+# 三角形がボクセルの面を向くとみなす、向きの成分 (単位の法線) の下限。0 ちょうどの面 (横を向く) は数えない
+FACING_MIN = 1e-6
 
 
 @dataclass(frozen=True)
@@ -116,13 +120,15 @@ def triangle_bones(model, joint_share: float = JOINT_SHARE) -> tuple[np.ndarray,
 @dataclass
 class RestVoxels:
     """初期姿勢のボクセル。cells (N, 3) の格子の位置、rgb (N, 3) の色 (0〜255)、bone (N,) 部品のボーン (PMX の番号)、
-    second (N,) 関節の相手のボーン (-1 は関節でない)、surface (N,) 表面か (偽は中を埋めたボクセル)。"""
+    second (N,) 関節の相手のボーン (-1 は関節でない)、surface (N,) 表面か (偽は中を埋めたボクセル)、
+    faces (N, 6, 3) 面ごとの色 (planes.SIDES の順。板の画素はこの色。None なら rgb)。"""
     grid: RestGrid
     cells: np.ndarray
     rgb: np.ndarray
     bone: np.ndarray
     second: np.ndarray
     surface: np.ndarray
+    faces: np.ndarray | None = None
 
 
 def _majority(keys: np.ndarray, labels: np.ndarray, unique_keys: np.ndarray) -> np.ndarray:
@@ -142,12 +148,15 @@ def _majority(keys: np.ndarray, labels: np.ndarray, unique_keys: np.ndarray) -> 
 
 def surface_voxels(model, materials, grid: RestGrid, vertices=None, tri_bones=None, face_mask=None) -> RestVoxels:
     """表面のボクセル。色は mvcodec.mmd.voxel_colours と同じ (三角形の上の点の色の平均。透明な所は数えない)。
+    面ごとの色は、その面の外を向く三角形 (表の向きの法線の、面の外向きの成分が正) の点だけの平均。向く点が無い面は
+    全部の点の平均。髪の表 (外を向く) と裏 (頭の側を向く) の層が 1 ボクセルより近くても、正面の面に裏の色が混ざらない
+    (docs/research/mmd_hair_layers_2026-11.md)。三角形の表は PMX と同じく、MMD の座標での (p1 - p0) × (p2 - p0) の向き。
     部品のボーンは、そのボクセルに入った点の三角形の、一番強いボーンの多数決。関節の相手も同じく多数決。
     face_mask (三角形ごとの真偽) があれば、真の三角形だけをボクセルにする (表情の差し替えで、顔の周りだけを作り直す)。"""
     vertices = model.positions if vertices is None else vertices
     dominant, second = triangle_bones(model) if tri_bones is None else tri_bones
     width, depth, height = grid.size
-    keys_all, rgb_all, bone_all, second_all = [], [], [], []
+    keys_all, rgb_all, bone_all, second_all, facing_all = [], [], [], [], []
     for start, end, texture, diffuse in materials.ranges:
         if end <= start or diffuse[3] <= 0.01:
             continue
@@ -157,6 +166,13 @@ def surface_voxels(model, materials, grid: RestGrid, vertices=None, tri_bones=No
         faces = model.faces[chosen]
         tri = grid.to_voxel(np.asarray(vertices, np.float64)[faces])
         points, uvs, owners = mmd._triangle_points(tri, model.uvs[faces], 0.5)
+        # 三角形の表の向き。to_voxel は y と z を入れ替える (裏返し) ので、外積の順も入れ替える
+        normal = np.cross(tri[:, 2] - tri[:, 0], tri[:, 1] - tri[:, 0])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        bits = np.zeros(len(tri), np.uint8)
+        for j, (axis, step) in enumerate(_SIDES):
+            bits |= ((step * normal[:, axis] > FACING_MIN).astype(np.uint8) << j)
+        facing = bits[owners]
         owners = chosen[owners] - start
         if texture is not None:
             th, tw = texture.shape[:2]
@@ -165,12 +181,13 @@ def surface_voxels(model, materials, grid: RestGrid, vertices=None, tri_bones=No
             rgba = texture[ty, tx].astype(np.float64)
             visible = rgba[:, 3] >= 128
             colours = rgba[visible, :3] * np.clip(diffuse[:3], 0, 1)[None]
-            points, owners = points[visible], owners[visible]
+            points, owners, facing = points[visible], owners[visible], facing[visible]
         else:
             colours = np.tile(np.clip(diffuse[:3], 0, 1) * 255, (len(points), 1))
         cells = np.floor(points).astype(np.int64)
         inside = ((cells >= 0) & (cells < np.array([width, depth, height]))).all(axis=1)
         cells, colours, owners = cells[inside], colours[inside], owners[inside] + start
+        facing_all.append(facing[inside])
         keys_all.append((cells[:, 0] * depth + cells[:, 1]) * height + cells[:, 2])
         rgb_all.append(colours)
         bone_all.append(dominant[owners])
@@ -184,6 +201,7 @@ def surface_voxels(model, materials, grid: RestGrid, vertices=None, tri_bones=No
     unique, inverse, counts = np.unique(keys, return_inverse=True, return_counts=True)
     colour = np.stack([np.bincount(inverse, weights=rgb[:, c], minlength=len(unique)) for c in range(3)], axis=1)
     colour /= counts[:, None]
+    face_rgb = _face_colours(inverse, rgb, np.concatenate(facing_all), colour)
     bone = _majority(keys, bones, unique)
     joint = seconds >= 0
     partner = _majority(keys[joint], seconds[joint], unique)
@@ -191,7 +209,23 @@ def surface_voxels(model, materials, grid: RestGrid, vertices=None, tri_bones=No
     x, rest = np.divmod(unique, depth * height)
     y, z = np.divmod(rest, height)
     cells = np.stack([x, y, z], axis=1)
-    return RestVoxels(grid, cells, colour, bone, partner, np.ones(len(cells), bool))
+    return RestVoxels(grid, cells, colour, bone, partner, np.ones(len(cells), bool), face_rgb)
+
+
+def _face_colours(inverse: np.ndarray, rgb: np.ndarray, facing: np.ndarray, mean: np.ndarray) -> np.ndarray:
+    """ボクセルの面ごとの色 (U, 6, 3)。inverse は点のボクセル、facing は点の三角形が向く面 (SIDES の順のビット)。
+    面を向く点が無い面は mean (全部の点の平均)。"""
+    count = len(mean)
+    faces = np.repeat(mean[:, None, :], len(_SIDES), axis=1).astype(np.float32)
+    for j in range(len(_SIDES)):
+        pick = (facing >> j) & 1 == 1
+        where = inverse[pick]
+        n = np.bincount(where, minlength=count)
+        has = n > 0
+        for c in range(3):
+            total = np.bincount(where, weights=rgb[pick, c], minlength=count)
+            faces[has, j, c] = total[has] / n[has]
+    return faces
 
 
 def fine_grid(grid: RestGrid, texels: int) -> RestGrid:
@@ -202,20 +236,24 @@ def fine_grid(grid: RestGrid, texels: int) -> RestGrid:
 
 @dataclass
 class FineSurface:
-    """板の画素を細かくするための、texels 倍に細かい格子の表面の色。keys は細かいボクセルの番号 (小さい順)。"""
+    """板の画素を細かくするための、texels 倍に細かい格子の表面の色。keys は細かいボクセルの番号 (小さい順)。
+    faces は面ごとの色 (keys の順、(M, 6, 3)。None なら rgb)。"""
     texels: int
     size: tuple[int, int, int]
     keys: np.ndarray
     rgb: np.ndarray
+    faces: np.ndarray | None = None
 
-    def lookup(self, cells: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """細かいボクセル (N, 3) の (色 (N, 3), あるか (N,))。"""
+    def lookup(self, cells: np.ndarray, sides: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """細かいボクセル (N, 3) の (色 (N, 3), あるか (N,))。sides (N,) があれば、その面 (SIDES の番号) の色。"""
         sx, sy, sz = self.size
         cells = np.asarray(cells, np.int64)
         inside = ((cells >= 0) & (cells < np.array(self.size))).all(axis=1)
         keys = (cells[:, 0] * sy + cells[:, 1]) * sz + cells[:, 2]
         at = np.clip(np.searchsorted(self.keys, keys), 0, max(0, len(self.keys) - 1))
         hit = inside & (len(self.keys) > 0) & (self.keys[at] == keys if len(self.keys) else False)
+        if sides is not None and self.faces is not None and len(self.keys):
+            return self.faces[at, sides], hit
         return self.rgb[at], hit
 
 
@@ -227,19 +265,20 @@ def fine_surface(model, materials, grid: RestGrid, texels: int, vertices=None, f
     try:
         surface = surface_voxels(model, materials, fine, vertices=vertices, face_mask=face_mask)
     except ValueError:
-        return FineSurface(texels, fine.size, np.zeros(0, np.int64), np.zeros((0, 3)))
+        return FineSurface(texels, fine.size, np.zeros(0, np.int64), np.zeros((0, 3)), np.zeros((0, len(_SIDES), 3)))
     sx, sy, sz = fine.size
     keys = (surface.cells[:, 0] * sy + surface.cells[:, 1]) * sz + surface.cells[:, 2]
     order = np.argsort(keys)
-    return FineSurface(texels, fine.size, keys[order], surface.rgb[order])
+    return FineSurface(texels, fine.size, keys[order], surface.rgb[order], surface.faces[order])
 
 
 def supersample_quad(quad: planes.Quad, volume: np.ndarray, lo, rgb: np.ndarray, fine: FineSurface,
-                     shade: bool = True) -> planes.Quad:
+                     shade: bool = True, faces: np.ndarray | None = None) -> planes.Quad:
     """板 1 枚の画像を、細かい表面の色で texels 倍にする (板の位置と大きさは同じ。画像だけ細かい)。
 
     板の画素ごとに、面を持つボクセル (板の両側のうち中身のある方) の中を、面の側から奥へ細かいボクセルを探し、最初に
-    見つかった色を使う。見つからなければ粗いボクセルの色のまま。volume は部品の局所の格子 (ボクセルの番号 + 1)、
+    見つかった色を使う。見つからなければ粗いボクセルの色のまま。色はどちらも、その面の向きの色 (faces・fine.faces が
+    あれば。RestVoxels.faces)。volume は部品の局所の格子 (ボクセルの番号 + 1)、
     lo はその格子の原点の粗い格子の位置 (quad の k・a0・b0 は局所の値で渡す)。"""
     t = fine.texels
     axis = quad.axis
@@ -262,13 +301,19 @@ def supersample_quad(quad: planes.Quad, volume: np.ndarray, lo, rgb: np.ndarray,
     owner_k = np.where(positive, quad.k - 1, quad.k)
     owner = np.where(positive, below, above)
     present = owner > 0
-    base = np.asarray(rgb, np.float64)[np.clip(owner - 1, 0, len(rgb) - 1)]   # (w, h, 3)
+    side = np.where(positive, side_index(axis, 1), side_index(axis, -1))   # 画素の面の向き (w, h)
+    index = np.clip(owner - 1, 0, len(rgb) - 1)
+    if faces is None:
+        base = np.asarray(rgb, np.float64)[index]   # (w, h, 3)
+    else:
+        base = np.asarray(faces, np.float64)[index, side]
     # 細かい画素 (w*t, h*t)
     fa = (a[:, :, None, None] + int(lo[pa])) * t + np.arange(t)[None, None, :, None]
     fb = (b[:, :, None, None] + int(lo[pb])) * t + np.arange(t)[None, None, None, :]
     fa, fb = np.broadcast_arrays(fa, fb)
     colour = np.broadcast_to(base[:, :, None, None, :], fa.shape + (3,)).copy()
     found = np.zeros(fa.shape, bool)
+    sides = np.broadcast_to(side[:, :, None, None], fa.shape).reshape(-1)
     for depth in range(t):
         # 面の側から奥へ: +axis 向きなら細かい格子の上から、-axis 向きなら下から
         layer = np.where(positive, (owner_k + int(lo[axis])) * t + (t - 1 - depth), (owner_k + int(lo[axis])) * t + depth)
@@ -277,7 +322,7 @@ def supersample_quad(quad: planes.Quad, volume: np.ndarray, lo, rgb: np.ndarray,
         cells[..., axis] = layer
         cells[..., pa] = fa
         cells[..., pb] = fb
-        got, hit = fine.lookup(cells.reshape(-1, 3))
+        got, hit = fine.lookup(cells.reshape(-1, 3), sides)
         hit = hit.reshape(fa.shape) & ~found
         colour[hit] = got.reshape(fa.shape + (3,))[hit]
         found |= hit
@@ -334,10 +379,14 @@ def fill_interior(rest: RestVoxels) -> RestVoxels:
             break
     inner = np.argwhere(cavity & ~todo)
     origin = source[inner[:, 0], inner[:, 1], inner[:, 2]] - 1
+    faces = None
+    if rest.faces is not None:  # 中のボクセルは受け継いだ色 (平均) をどの面にも持つ (関節の切り口に見える)
+        inner_faces = np.repeat(rest.rgb[origin][:, None, :], len(_SIDES), axis=1).astype(rest.faces.dtype)
+        faces = np.concatenate([rest.faces, inner_faces])
     return RestVoxels(rest.grid, np.concatenate([rest.cells, inner + lo]),
                       np.concatenate([rest.rgb, rest.rgb[origin]]), np.concatenate([rest.bone, rest.bone[origin]]),
                       np.concatenate([rest.second, rest.second[origin]]),
-                      np.concatenate([rest.surface, np.zeros(len(inner), bool)]))
+                      np.concatenate([rest.surface, np.zeros(len(inner), bool)]), faces)
 
 
 def ancestors(parents, bone: int) -> list[int]:
@@ -615,21 +664,23 @@ def part_quads(rig: Rig, bone: int, split: str = planes.DEFAULT_PLANE_SPLIT, sha
     """部品 1 つの面の板 (格子の位置)。色は 1 ボクセルずつの色 (パレットはボクセルの色そのもの)。rig.fine があれば、
     画像はボクセルの面 1 つにつき texels × texels 画素 (細かい表面の色)。"""
     voxels = rig.members_v[rig.members_p == bone]
-    return cell_quads(rig.rest.cells[voxels], rig.rest.rgb[voxels], rig.fine, split, shade)
+    faces = None if rig.rest.faces is None else rig.rest.faces[voxels]
+    return cell_quads(rig.rest.cells[voxels], rig.rest.rgb[voxels], rig.fine, split, shade, faces)
 
 
 def cell_quads(cells: np.ndarray, rgb: np.ndarray, fine: FineSurface | None = None,
-               split: str = planes.DEFAULT_PLANE_SPLIT, shade: bool = True) -> list[planes.Quad]:
-    """ボクセルの集まり (格子の位置 (N, 3)・色 (N, 3)) の面の板 (格子の位置)。"""
+               split: str = planes.DEFAULT_PLANE_SPLIT, shade: bool = True,
+               faces: np.ndarray | None = None) -> list[planes.Quad]:
+    """ボクセルの集まり (格子の位置 (N, 3)・色 (N, 3)) の面の板 (格子の位置)。faces (N, 6, 3) があれば面ごとの色。"""
     if len(cells) == 0:
         return []
     lo = cells.min(axis=0)
     volume = np.zeros(tuple(cells.max(axis=0) - lo + 1), np.int64)
     local = cells - lo
     volume[local[:, 0], local[:, 1], local[:, 2]] = np.arange(len(cells)) + 1
-    quads = planes.frame_quads(volume, rgb, split, shade)
+    quads = planes.frame_quads(volume, rgb, split, shade, faces)
     if fine is not None:
-        quads = [supersample_quad(quad, volume, lo, rgb, fine, shade) for quad in quads]
+        quads = [supersample_quad(quad, volume, lo, rgb, fine, shade, faces) for quad in quads]
     out = []
     for quad in quads:
         pa, pb = planes.PLANE_AXES[quad.axis]
@@ -648,7 +699,7 @@ def rig_figure(rig: Rig, *, figure_blocks: float, split: str = planes.DEFAULT_PL
     placing = rig_placing(rig, figure_blocks, extent)
     quads_of = {bone: part_quads(rig, bone, split, shade) for bone in rig.bones}
     # 表情の差し替え (顔の場所 r の状態 s)。部品と同じシートに入れる
-    patch_quads = [[cell_quads(cells, rgb, fine, split, shade) for cells, rgb, fine in patch.states]
+    patch_quads = [[cell_quads(cells, rgb, fine, split, shade, faces) for cells, rgb, fine, faces in patch.states]
                    for patch in rig.patches]
     images = [planes.oriented_image(q, mapping) for bone in rig.bones for q in quads_of[bone]]
     images += [planes.oriented_image(q, mapping) for states in patch_quads for quads in states for q in quads]

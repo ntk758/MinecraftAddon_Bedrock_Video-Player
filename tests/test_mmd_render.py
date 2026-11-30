@@ -371,3 +371,95 @@ def test_split_subpacks_puts_only_differences_in_subpacks():
     assert entries == [{"folder_name": "tier2", "name": "Tier 2: 400x200", "memory_tier": 0},
                        {"folder_name": "tier5", "name": "Tier 5: 800x400", "memory_tier": 32}]
     assert [e["tier"] for e in subpacks] == [2, 5]
+
+
+def test_a_new_renderer_version_does_not_reuse_old_frames(tmp_path, monkeypatch):
+    """描き方を変えた版 (材質モーフ・影など) では、前の版が描いたコマを使い回さない (2026-11-23 の監査)。"""
+    job = _job(tmp_path)
+    before = mmd_video.job_fingerprint(job)
+    assert before["renderer"] == mmd_render.RENDERER_VERSION
+    monkeypatch.setattr(mmd_render, "RENDERER_VERSION", mmd_render.RENDERER_VERSION + 1)
+    assert mmd_video.job_fingerprint(job) != before
+
+
+def test_subpacks_are_refused_for_figures_and_voxels(tmp_path):
+    """サブパックは普通の動画と描いた動画だけ。MMD の人物・ガラスケース・立体 (.vox) に付けたら黙って無視せず止める (2026-11-23 の監査)。"""
+    import convert_image_mode
+    pmx, vmd = fixture.write_doll(tmp_path, STILL)
+    code = convert_image_mode.main([str(pmx), "--motion", str(vmd), "-o", str(tmp_path / "a.mcaddon"),
+                                    "--subpack-tiers", "2,5", "--figure-voxels", "32"])
+    assert code != 0 and not (tmp_path / "a.mcaddon").exists()
+
+
+# --- 区間 (見せ場だけを描く) と中止 (Windows 版の画面から描くとき) ---
+
+@needs_ffmpeg
+def test_start_renders_only_the_clip_and_cuts_the_song(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 2.0)
+    job = _job(tmp_path, audio=str(song), start=1.0, seconds=0.5)
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["frames"] == 5 and report["start"] == 1.0
+    assert abs(report["probe"]["audio_duration"] - 0.5) < 0.05
+
+
+@needs_ffmpeg
+def test_start_past_the_song_is_refused(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    with pytest.raises(mmd_video.RenderError):
+        mmd_video.render_video(_job(tmp_path, audio=str(song), start=1.5, seconds=1.0), log=lambda *_: None)
+
+
+@needs_ffmpeg
+def test_clip_longer_than_the_song_stops_at_the_song(tmp_path):
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    report = mmd_video.render_video(_job(tmp_path, audio=str(song), start=0.5, seconds=3.0), log=lambda *_: None)
+    assert report["frames"] == 5
+
+
+@needs_ffmpeg
+def test_cancel_stops_and_keeps_the_frames_for_next_time(tmp_path):
+    calls = iter([False, False, True])
+    job = _job(tmp_path, seconds=1.0, keep_frames=True)
+    with pytest.raises(mmd_video.RenderCancelled):
+        mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
+    kept = list((tmp_path / "doll.frames").glob("frame_*.png"))
+    assert 1 <= len(kept) < 10 and not Path(job.output).exists()
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["frames_reused"] == len(kept)
+
+
+def test_start_is_part_of_the_resume_fingerprint(tmp_path):
+    a = mmd_video.job_fingerprint(_job(tmp_path, start=0.0))
+    b = mmd_video.job_fingerprint(_job(tmp_path, start=2.0))
+    assert a != b
+
+
+@needs_ffmpeg
+def test_cancel_also_stops_parallel_workers(tmp_path):
+    calls = iter([False, False])
+    job = _job(tmp_path, seconds=1.0, jobs=2)
+    with pytest.raises(mmd_video.RenderCancelled):
+        mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
+    assert not Path(job.output).exists()
+
+
+def test_render_mmd_cli_takes_a_start():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import render_mmd
+    args = render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4", "--start", "12.5", "--seconds", "15"])
+    assert args.start == 12.5 and args.seconds == 15
+
+
+@needs_ffmpeg
+def test_without_ffprobe_the_check_uses_ffmpeg(tmp_path):
+    """Windows 版 (EXE) には ffprobe が無い。ffmpeg だけでも、できた動画を確かめられる。"""
+    song = tmp_path / "song.wav"
+    _wav(song, 1.0)
+    job = _job(tmp_path, audio=str(song), ffprobe=str(tmp_path / "no-ffprobe.exe"))
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    probe = report["probe"]
+    assert probe["frames"] == 10 and (probe["width"], probe["height"]) == (96, 64)
+    assert abs(probe["video_duration"] - 1.0) < 0.15 and abs(probe["audio_duration"] - 1.0) < 0.1

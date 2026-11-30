@@ -97,6 +97,16 @@ function boxFromArray(value) {
 // 保存から読み戻せる動画 ID の長さ。変換器は 64 文字までしか作らない (mvcodec/limits.py) が、前の版で作った長い ID の
 // アドオンも読み戻せるように、余裕を持たせる (128 文字では開き直したときにスクリーンが消えていた。#199)
 export const MAX_MEDIA_LENGTH = 256;
+// 終わったときのコマンド (/<接頭辞>:screen <番号> onend) の長さの上限
+export const MAX_ON_END_LENGTH = 256;
+// 1 つのスクリーンのプレイリスト (動画の並び) の本数の上限
+export const MAX_PLAYLIST_LENGTH = 32;
+
+/** 保存した並びを確かめる。おかしければ null (呼ぶ側は空の並びにして、スクリーンは残す)。 */
+function validPlaylist(list) {
+  if (!Array.isArray(list) || list.length > MAX_PLAYLIST_LENGTH) return null;
+  return list.every((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_MEDIA_LENGTH) ? [...list] : null;
+}
 
 export class ScreenSession {
   constructor(fields) {
@@ -119,6 +129,15 @@ export class ScreenSession {
     // v6.41.0 で置いたスクリーンには無い (null)
     this.ownerId = fields.ownerId ?? null;
     this.ownerName = fields.ownerName ?? null;
+    // 最後まで再生したとき (ループなら 1 周ごと) に実行するコマンド (地図の仕掛け用)。無ければ null
+    this.onEnd = fields.onEnd ?? null;
+    // プレイリスト (動画 ID の並び) と、今どれを再生しているか (0 から。並びから再生していなければ -1)
+    this.playlist = fields.playlist ? [...fields.playlist] : [];
+    this.playlistIndex = fields.playlistIndex ?? -1;
+    // 並びの次の動画へ切り替えている間 true (保存しない)。main.js はその間の状態をスコアに書かない
+    this.switching = false;
+    // 用意できない動画を飛ばしたことを、もう知らせたか (保存しない)。1 本うまく再生するか、並びを始め直すと戻る
+    this.skipTold = false;
     // 今の画面の範囲 (無ければ null) と、前の画面のうち片付け終わっていない範囲
     this.box = fields.box ?? null;
     this.pendingClear = fields.pendingClear ?? [];
@@ -156,6 +175,9 @@ export class ScreenSession {
       box: this.box ? boxToArray(this.box) : null,
       pending: this.pendingClear.map(boxToArray),
       owner: this.ownerId ? [this.ownerId, this.ownerName ?? ""] : null,
+      onend: this.onEnd,
+      list: [...this.playlist],
+      item: this.playlistIndex,
     };
   }
 
@@ -190,6 +212,14 @@ export class ScreenSession {
     const owner = value.owner ?? null;
     if (owner !== null && !(Array.isArray(owner) && owner.length === 2 && owner.every((s) => typeof s === "string" && s.length <= 64)
                             && owner[0].length > 0)) return null;
+    // 終わったときのコマンドは v6.42 までの保存には無い (undefined)。おかしな値 (上限の違う版の保存など) でもスクリーンは捨てず、
+    // コマンドだけ無しにする (捨てるとスクリーンのブロックまで消える)
+    let onEnd = value.onend ?? null;
+    if (onEnd !== null && !(typeof onEnd === "string" && onEnd.length > 0 && onEnd.length <= MAX_ON_END_LENGTH)) onEnd = null;
+    // プレイリストも v6.42 までの保存には無い。おかしな値でもスクリーンは捨てず、並びを空・位置を -1 にする
+    const playlist = value.list === undefined ? [] : validPlaylist(value.list) ?? [];
+    const item = value.item;
+    const playlistIndex = Number.isInteger(item) && item >= 0 && item < playlist.length ? item : -1;
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
@@ -198,7 +228,7 @@ export class ScreenSession {
       position: { x: value.pos[0], y: value.pos[1], z: value.pos[2] }, facing: value.facing, playbackState: state,
       playbackPosition: value.at, volume: value.volume, loop: value.loop, scale: value.scale, screenWidth: value.w,
       screenHeight: value.h, creationTime: value.created, box, pendingClear,
-      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null,
+      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd, playlist, playlistIndex,
     });
   }
 }
@@ -373,7 +403,10 @@ function fail(reason, detail = []) {
  */
 export class ScreenManager {
   constructor({ storage, createRenderer, checkMount = () => "ok", scheduler = null, now = () => Date.now(),
-                limits = DEFAULT_LIMITS, keyPrefix = "bvp:", log = () => {}, onDropped = () => {} }) {
+                limits = DEFAULT_LIMITS, keyPrefix = "bvp:", log = () => {}, onDropped = () => {},
+                scaleFor = (session) => session.scale }) {
+    // 並びの次の動画を、どの大きさで用意するか (main.js は動画ごとに置ける大きさを選ぶ)
+    this.scaleFor = scaleFor;
     // 読み戻せなかった (壊れた) 記録の、ブロックを置いたかもしれない範囲 (dimensionId, boxes)。main.js が片付け残しに入れる
     this.onDropped = onDropped;
     this.storage = storage;
@@ -390,6 +423,19 @@ export class ScreenManager {
     this.nextId = 1;
     this.restored = false;
     this.housekeepingTicks = 0;
+    // 状態の変化・終わり・削除を外 (main.js のスコアボードと、終わったときのコマンド) へ知らせる。
+    // event: { type: "state", session } (保存するたび) / { type: "ended", session } / { type: "removed", screenId }
+    this.onChange = null;
+  }
+
+  /** onChange へ知らせる (知らせた先の失敗で、スクリーンの操作は止めない)。 */
+  emit(event) {
+    if (!this.onChange) return;
+    try {
+      this.onChange(event);
+    } catch (e) {
+      this.log(`screen onChange failed: ${e}`);
+    }
   }
 
   // --- 保存と復元 ---
@@ -473,6 +519,7 @@ export class ScreenManager {
   save(session) {
     if (this.registry.get(session.screenId) !== session) return;
     this.storage.write(this.sessionKey(session.screenId), JSON.stringify(session.toJSON()));
+    this.emit({ type: "state", session });
   }
 
   // --- 登録と削除 ---
@@ -574,6 +621,7 @@ export class ScreenManager {
     this.renderers.delete(screenId);
     this.registry.unregister(screenId);
     this.storage.write(this.sessionKey(screenId), undefined);
+    this.emit({ type: "removed", screenId });
     this.saveIndex();
     session.busy = null;
     session.playbackState = PLAYBACK_STATES.IDLE;
@@ -602,7 +650,7 @@ export class ScreenManager {
    * 動画を選ぶ (切り替える)。レンダラーが置く場所を調べて空の画面を用意する (Promise)。scale を渡すと大きさも変える。
    * 失敗したときは前の動画と画面のまま。
    */
-  async setMedia(screenId, mediaId, { scale = null } = {}) {
+  async setMedia(screenId, mediaId, { scale = null, keepPlaylist = false } = {}) {
     this.restore();
     const session = this.registry.get(screenId);
     const unusable = this.checkUsable(session);
@@ -638,6 +686,8 @@ export class ScreenManager {
     }
     session.playbackState = PLAYBACK_STATES.STOPPED;
     session.playbackPosition = 0;
+    // 1 本を直接選んだら、並びの外になる (並びそのものは変えない)
+    if (!keepPlaylist) session.playlistIndex = -1;
     this.save(session);
     return { ok: true, session };
   }
@@ -737,11 +787,166 @@ export class ScreenManager {
     return { ok: true, session };
   }
 
+  /** 終わったときのコマンドを登録する (null なら消す)。 */
+  setOnEnd(screenId, command) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    const text = command === null || command === undefined ? null : String(command).trim() || null;
+    if (text !== null && text.length > MAX_ON_END_LENGTH) return fail("on_end_too_long", [MAX_ON_END_LENGTH]);
+    session.onEnd = text;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  // --- プレイリスト (動画の並び) の編集 ---
+
+  /** 並びの最後に足す (再生はしない)。 */
+  addToPlaylist(screenId, mediaId) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
+    if (typeof mediaId !== "string" || mediaId.length === 0 || mediaId.length > MAX_MEDIA_LENGTH) return fail("no_media", [String(mediaId)]);
+    if (session.playlist.length >= MAX_PLAYLIST_LENGTH) return fail("playlist_full", [MAX_PLAYLIST_LENGTH]);
+    session.playlist.push(mediaId);
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びの index 番目 (0 から) を外す。今の 1 本を外したら、並びの外 (-1) になる (今の動画はそのまま)。 */
+  removeFromPlaylist(screenId, index) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
+    if (!Number.isInteger(index) || index < 0 || index >= session.playlist.length) return fail("playlist_bad_index", [index + 1]);
+    session.playlist.splice(index, 1);
+    if (index === session.playlistIndex) session.playlistIndex = -1;
+    else if (index < session.playlistIndex) session.playlistIndex -= 1;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びの index 番目を 1 つ上 (delta -1) か下 (+1) へ動かす。今の位置は同じ動画についていく。 */
+  movePlaylistItem(screenId, index, delta) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
+    const to = index + delta;
+    if (!Number.isInteger(index) || (delta !== 1 && delta !== -1) || index < 0 || to < 0 || to >= session.playlist.length) {
+      return fail("playlist_bad_index", [index + 1]);
+    }
+    const list = session.playlist;
+    [list[index], list[to]] = [list[to], list[index]];
+    if (session.playlistIndex === index) session.playlistIndex = to;
+    else if (session.playlistIndex === to) session.playlistIndex = index;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 並びを空にする。 */
+  clearPlaylist(screenId) {
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (session.busy || session.switching) return fail("busy");
+    session.playlist = [];
+    session.playlistIndex = -1;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  // --- プレイリストからの再生 ---
+
+  /** 並びの index 番目 (0 から) から再生する。用意できない動画は飛ばす。 */
+  async playFromPlaylist(screenId, index = 0) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    const unusable = this.checkUsable(session);
+    if (unusable) return unusable;
+    if (session.playlist.length === 0) return fail("playlist_empty");
+    if (!Number.isInteger(index) || index < 0 || index >= session.playlist.length) return fail("playlist_bad_index", [index + 1]);
+    session.skipTold = false;
+    return this.playListFrom(session, index);
+  }
+
+  /** 並びの次 (delta +1) か前 (-1) へ。端では、ループならもう一方の端へ、そうでなければ断る。 */
+  async stepPlaylist(screenId, delta) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    const unusable = this.checkUsable(session);
+    if (unusable) return unusable;
+    const n = session.playlist.length;
+    if (session.playlistIndex < 0 || session.playlistIndex >= n) return fail("not_in_playlist");
+    let to = session.playlistIndex + delta;
+    if (to < 0 || to >= n) {
+      if (!session.loop) return fail("playlist_end");
+      to = (to + n) % n;
+    }
+    session.skipTold = false;
+    return this.playListFrom(session, to);
+  }
+
+  /**
+   * 並びの start 番目から、用意できる 1 本を探して先頭から再生する (並びの本数まで試す。最後を越えるのはループのときだけ)。
+   * 用意できない 1 本は { type: "skipped" } で知らせる。全部だめなら、今の状態のまま止める。
+   */
+  async playListFrom(session, start) {
+    try {
+      return await this.playListFromInner(session, start);
+    } finally {
+      // 途中で例外が出ても、切り替え中の印は残さない (残るとスコアが書かれなくなる)
+      session.switching = false;
+    }
+  }
+
+  async playListFromInner(session, start) {
+    const n = session.playlist.length;
+    let index = start;
+    let last = fail("playlist_empty");
+    for (let tries = 0; tries < n; tries++) {
+      if (index >= n) {
+        if (!session.loop) break;
+        index = 0;
+      }
+      const mediaId = session.playlist[index];
+      session.switching = true;
+      const result = await this.setMedia(session.screenId, mediaId, { scale: this.scaleFor(session, mediaId), keepPlaylist: true });
+      if (this.registry.get(session.screenId) !== session) return fail("no_screen");
+      // ほかの操作の用意中 (busy) は、この 1 本が悪いのではない。飛ばしと数えずにやめる
+      if (!result.ok && result.reason === "busy") return result;
+      if (result.ok) {
+        session.playlistIndex = index;
+        const played = this.play(session.screenId, { fromStart: true });
+        session.switching = false;
+        this.save(session);
+        return played.ok ? { ok: true, session } : played;
+      }
+      this.emit({ type: "skipped", session, mediaId, result, first: !session.skipTold });
+      session.skipTold = true;
+      last = result;
+      index += 1;
+    }
+    session.switching = false;
+    this.save(session);
+    return last;
+  }
+
   /** レンダラーが「最後まで再生した」と知らせたとき。ループなら先頭から、そうでなければ止めた状態にする。 */
   handleFinished(screenId) {
     const session = this.registry.get(screenId);
     if (!session) return;
+    this.emit({ type: "ended", session });
+    // 別の動画を用意している間に、前の動画が最後まで行った (次へ・動画を選ぶ・大きさを変える途中)。先は、その操作が決める
+    if (session.busy || session.switching) return undefined;
     const renderer = this.renderers.get(screenId);
+    // 並びから再生していて、並びが 2 本以上なら次へ (最後の 1 本の後は、ループなら 1 本目へ)
+    const inList = session.playlistIndex >= 0 && session.playlistIndex < session.playlist.length;
+    const next = session.playlistIndex + 1;
+    if (inList && session.playlist.length > 1 && (next < session.playlist.length || session.loop)) {
+      session.playbackPosition = renderer ? renderer.duration() : session.playbackPosition;
+      session.playbackState = PLAYBACK_STATES.PAUSED;
+      session.switching = true;
+      return this.playListFrom(session, next);
+    }
     if (session.loop && renderer) {
       renderer.play({ fromStart: true, position: 0 });
       session.playbackPosition = 0;

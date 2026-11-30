@@ -19,7 +19,8 @@ from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフ�
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
-ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats"}
+ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats", "film", "screen", "screennear", "screenall", "screenset",
+           "subtitles"}
 
 
 def test_manifest_uses_script_api_2():
@@ -35,9 +36,12 @@ def test_commands_are_registered_without_cheats(scene, tmp_path):
                 listing_extra={"other": {"hidden": True}})
     commands = {c["name"]: c for c in out["customCommands"]}
     assert set(commands) == {f"badapple:{a}" for a in ACTIONS}
-    assert all(c["cheatsRequired"] is False and c["permissionLevel"] == 1 for c in commands.values())
+    # 字幕の切り替えは打った本人のことだけなので、だれでも使える。ほかはオペレーター (GameDirectors)
+    assert all(c["cheatsRequired"] is False for c in commands.values())
+    assert commands.pop("badapple:subtitles")["permissionLevel"] == 0
+    assert all(c["permissionLevel"] == 1 for c in commands.values())
     # 動画 ID は候補に出る (一覧に出さない動画は除く)
-    assert out["customEnums"] == {"badapple:video": ["demo"]}
+    assert out["customEnums"]["badapple:video"] == ["demo"]
     assert commands["badapple:play"]["optionalParameters"] == [{"name": "badapple:video", "type": "Enum"}]
     # setup face align のように 4 語まで並べられる (String の引数は 1 語だけなので 4 個)
     assert commands["badapple:setup"]["optionalParameters"] == [
@@ -89,3 +93,26 @@ def test_play_does_not_take_builtin_names_for_videos(scene, tmp_path):
     assert sum("bvp.video_not_found" in m for m in out["messages"]) == len(names)
     # 選んだ動画は変わらず、そのまま最後まで再生できる
     assert any("bvp.playback_finished" in m for m in out["messages"])
+
+
+def syntax_errors(out):
+    return [e for e in out["errors"] if "Syntax error" in e]
+
+
+def test_a_bare_number_in_a_text_argument_is_a_syntax_error(scene, tmp_path):
+    """ゲームと同じく、String の引数に数だけの語を入れると構文エラー (実機 1.26.65、2026-11-30: 1・50・1.5・-5・#1・50% は
+    エラー、10s・s1・near は通る)。モックがこれを見逃したので、film 1 3・screen 1 info の不具合がテストで見つからなかった。"""
+    path, _ = scene
+    for i, word in enumerate(["1", "1.5", "-5", "#1", "50%"]):
+        out = drive(tmp_path / f"bad{i}", {"demo": path}, [{"command": "badapple:setup", "args": [word]}])
+        assert syntax_errors(out), word
+    out = drive(tmp_path / "ok", {"demo": path}, [{"command": "badapple:render", "args": ["10s"]}, {"tick": 1}])
+    assert syntax_errors(out) == []
+
+
+def test_film_takes_numbers(scene, tmp_path):
+    """/badapple:film 1 3 (速さ・秒) は数の型で受ける。"""
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"demo": path}, [])
+    film = {c["name"]: c for c in out["customCommands"]}["badapple:film"]
+    assert film["optionalParameters"] == [{"name": "speed", "type": "Float"}, {"name": "seconds", "type": "Float"}]

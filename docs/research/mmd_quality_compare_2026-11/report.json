@@ -1,0 +1,4348 @@
+{
+ "schema": 1,
+ "created": "2026-11-23 19:26:29",
+ "command": [
+  "C:\\Users\\nakat\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+  "scripts/compare_mmd_quality.py",
+  "--pmx",
+  "D:/bvp_work/assets/alicia/MMD/Alicia_solid.pmx",
+  "--motion",
+  "D:/bvp_work/assets/alicia/MMD Motion/2分ループステップ1.vmd",
+  "-o",
+  "docs/research/mmd_quality_compare_2026-11",
+  "--images-dir",
+  "docs/images",
+  "--prefix",
+  "compare",
+  "--times",
+  "1.5,4.0,6.5",
+  "--jobs",
+  "4",
+  "--body-px",
+  "400",
+  "--crop-px",
+  "160",
+  "--work-dir",
+  "D:/bvp_work/tmp_dt_compare/work_full",
+  "--keep-work"
+ ],
+ "environment": {
+  "hardware": {
+   "cpu": "Genuine Intel(R) 0000",
+   "cpu_cores_physical": 24,
+   "cpu_threads": 32,
+   "ram_gib": 31.7,
+   "ram_available_gib": 15.0,
+   "gpu": [
+    "Virtual Display Driver",
+    "AMD Radeon RX 9070 XT"
+   ],
+   "os": "Windows-11-10.0.26300-SP0"
+  },
+  "software": {
+   "python": "3.13.14",
+   "numpy": "2.4.6",
+   "pillow": "13.0.0",
+   "psutil": "7.2.2",
+   "ffmpeg": "ffmpeg version 9.0.1-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+   "git_commit": "36a1277fc337d3dded655b2aaf3ee8fdbf078785",
+   "git_dirty": false
+  }
+ },
+ "inputs": {
+  "pmx": {
+   "path": "D:/bvp_work/assets/alicia/MMD/Alicia_solid.pmx",
+   "name": "Alicia_solid.pmx",
+   "bytes": 1482421,
+   "sha256_12": "c2ca7b34717d"
+  },
+  "motion": {
+   "path": "D:/bvp_work/assets/alicia/MMD Motion/2分ループステップ1.vmd",
+   "name": "2分ループステップ1.vmd",
+   "bytes": 10054734,
+   "sha256_12": "b039caa58444"
+  }
+ },
+ "config": {
+  "times_s": [
+   1.5,
+   4.0,
+   6.5
+  ],
+  "frames": [
+   45,
+   120,
+   195
+  ],
+  "fps": 30,
+  "physics": "standard",
+  "expressions": false,
+  "canvas": [
+   1920,
+   1080
+  ],
+  "reference": {
+   "render": [
+    3840,
+    2160
+   ],
+   "supersample": 2
+  },
+  "variants": [
+   {
+    "id": "block_64",
+    "track": "block",
+    "label": "Block 64",
+    "voxels": 64,
+    "sequence": true
+   },
+   {
+    "id": "block_128",
+    "track": "block",
+    "label": "Block 128",
+    "voxels": 128,
+    "sequence": true
+   },
+   {
+    "id": "block_192",
+    "track": "block",
+    "label": "Block 192",
+    "voxels": 192,
+    "sequence": true
+   },
+   {
+    "id": "block_256",
+    "track": "block",
+    "label": "Block 256",
+    "voxels": 256,
+    "sequence": true
+   },
+   {
+    "id": "block_384",
+    "track": "block",
+    "label": "Block 384",
+    "voxels": 384,
+    "sequence": true
+   },
+   {
+    "id": "block_512",
+    "track": "block",
+    "label": "Block 512",
+    "voxels": 512,
+    "sequence": true
+   },
+   {
+    "id": "render_720p",
+    "track": "render",
+    "label": "Rendered 720p",
+    "size": [
+     1280,
+     720
+    ],
+    "supersample": 2,
+    "sequence": true
+   },
+   {
+    "id": "render_1080p",
+    "track": "render",
+    "label": "Rendered 1080p",
+    "size": [
+     1920,
+     1080
+    ],
+    "supersample": 2,
+    "sequence": true
+   },
+   {
+    "id": "render_1440p",
+    "track": "render",
+    "label": "Rendered 1440p",
+    "size": [
+     2560,
+     1440
+    ],
+    "supersample": 2,
+    "sequence": false
+   },
+   {
+    "id": "render_2160p",
+    "track": "render",
+    "label": "Rendered 2160p",
+    "size": [
+     3840,
+     2160
+    ],
+    "supersample": 1,
+    "sequence": false
+   }
+  ],
+  "block_finest": "block_512",
+  "jobs": 4,
+  "thresholds": {
+   "missing": {
+    "warn": 0.02,
+    "fail": 0.08
+   },
+   "lost_parts": {
+    "warn": 0,
+    "fail": 2
+   },
+   "bleeding": {
+    "warn": 0.03,
+    "fail": 0.1
+   },
+   "flicker": {
+    "warn": 2.0,
+    "fail": 4.0
+   }
+  },
+  "metrics": {
+   "edge_threshold": 20.0,
+   "lost_part_min_area_fraction": 3e-05,
+   "region_erode_px_1080": 3
+  },
+  "sequence": {
+   "start_frame": 45,
+   "frames": 8,
+   "baseline": "render_1080p"
+  },
+  "camera": {
+   "eye": [
+    2.189349044027594,
+    10.419710580769994,
+    -46.8508272385876
+   ],
+   "target": [
+    2.189349044027594,
+    10.419710580769994,
+    0.5126341714595917
+   ],
+   "up": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "fov": 30.0
+  },
+  "labels": {
+   "hair": "hair",
+   "ribbon": "clothes",
+   "body": "skin",
+   "pants": "clothes",
+   "wear": "clothes",
+   "shoes": "clothes",
+   "hand": "skin",
+   "scarf": "clothes",
+   "face": "face",
+   "tongue": "other",
+   "eyehole": "eyes",
+   "eye": "eyes",
+   "tear": "other",
+   "hau": "other",
+   "eyebrush": "other",
+   "hacyu": "other",
+   "tere": "other",
+   "tere2": "other",
+   "hair_kiwa": "hair",
+   "hairShadow": "hair",
+   "blue": "other",
+   "maegami": "bangs"
+  }
+ },
+ "timings": {
+  "pose_s": 24.67,
+  "render_wall_s": 87.78,
+  "total_wall_s": 227.4,
+  "per_variant": {
+   "block_512": {
+    "frames": 0,
+    "peak_ram_mib": 1035.6,
+    "build_s": 63.63,
+    "voxels_total": 1089185,
+    "voxels_surface": 263185,
+    "members": 1140251,
+    "bones": 73,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 2.275,
+    "frame_s_max": 2.671
+   },
+   "block_384": {
+    "frames": 0,
+    "peak_ram_mib": 601.1,
+    "build_s": 23.63,
+    "voxels_total": 480824,
+    "voxels_surface": 146082,
+    "members": 509260,
+    "bones": 73,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 2.033,
+    "frame_s_max": 2.207
+   },
+   "block_256": {
+    "frames": 0,
+    "peak_ram_mib": 590.4,
+    "build_s": 4.67,
+    "voxels_total": 155008,
+    "voxels_surface": 63496,
+    "members": 166900,
+    "bones": 73,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 1.202,
+    "frame_s_max": 1.341
+   },
+   "block_192": {
+    "frames": 0,
+    "peak_ram_mib": 539.8,
+    "build_s": 2.16,
+    "voxels_total": 70595,
+    "voxels_surface": 34938,
+    "members": 77109,
+    "bones": 73,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 0.889,
+    "frame_s_max": 0.957
+   },
+   "reference": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 3,
+    "frame_s_mean": 18.609,
+    "frame_s_max": 19.422
+   },
+   "block_128": {
+    "frames": 0,
+    "peak_ram_mib": 1992.3,
+    "build_s": 1.16,
+    "voxels_total": 24144,
+    "voxels_surface": 15103,
+    "members": 27032,
+    "bones": 71,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 0.692,
+    "frame_s_max": 0.72
+   },
+   "block_64": {
+    "frames": 0,
+    "peak_ram_mib": 1992.3,
+    "build_s": 0.64,
+    "voxels_total": 4326,
+    "voxels_surface": 3603,
+    "members": 5161,
+    "bones": 67,
+    "poses_checked": 197,
+    "frames_rendered": 10,
+    "frame_s_mean": 0.475,
+    "frame_s_max": 0.52
+   },
+   "render_1440p": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 3,
+    "frame_s_mean": 6.567,
+    "frame_s_max": 6.782
+   },
+   "render_1080p": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 10,
+    "frame_s_mean": 3.849,
+    "frame_s_max": 4.037
+   },
+   "render_2160p": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 3,
+    "frame_s_mean": 4.593,
+    "frame_s_max": 4.628
+   },
+   "render_720p": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 10,
+    "frame_s_mean": 1.813,
+    "frame_s_max": 1.942
+   },
+   "ids": {
+    "frames": 0,
+    "peak_ram_mib": 2002.2,
+    "frames_rendered": 3,
+    "frame_s_mean": 0.752,
+    "frame_s_max": 0.807
+   }
+  },
+  "main_peak_ram_mib": 1313.7,
+  "worker_peak_ram_mib": 2002.2
+ },
+ "results": {
+  "t0": {
+   "time_s": 1.5,
+   "frame": 45,
+   "boxes": {
+    "body": [
+     640,
+     62,
+     1168,
+     1024
+    ],
+    "face": [
+     876,
+     160,
+     1021,
+     305
+    ],
+    "eyes": [
+     895,
+     201,
+     965,
+     271
+    ],
+    "hair": [
+     889,
+     163,
+     988,
+     262
+    ],
+    "hand_l": [
+     790,
+     431,
+     924,
+     565
+    ],
+    "hand_r": [
+     916,
+     481,
+     1038,
+     603
+    ]
+   },
+   "reference_silhouette_px": 113944,
+   "variants": {
+    "block_64": {
+     "regions": {
+      "body": {
+       "psnr_db": 15.224597550389866,
+       "ssim": 0.734160569316014,
+       "edge_f": 0.2375097454301334,
+       "iou": 0.703386481245909
+      },
+      "face": {
+       "psnr_db": 11.709190547053511,
+       "ssim": 0.42710341647206107,
+       "edge_f": 0.3895786005121299,
+       "iou": 0.8834930548077958
+      },
+      "eyes": {
+       "psnr_db": 10.58608801125942,
+       "ssim": 0.3639967884115779,
+       "edge_f": 0.39290309327394013,
+       "iou": 0.83036627788009
+      },
+      "hair": {
+       "psnr_db": 10.77417486096185,
+       "ssim": 0.3488337180762464,
+       "edge_f": 0.2988387654753606,
+       "iou": 0.8738804415746719
+      },
+      "hand_l": {
+       "psnr_db": 11.698047516826504,
+       "ssim": 0.41959699720662386,
+       "edge_f": 0.38435475097829014,
+       "iou": 0.882481236769517
+      },
+      "hand_r": {
+       "psnr_db": 11.428797619412418,
+       "ssim": 0.34439756869463384,
+       "edge_f": 0.36417771566178586,
+       "iou": 0.837116564417178
+      }
+     },
+     "silhouette": {
+      "iou": 0.703386481245909,
+      "coverage": 0.999803754182489,
+      "missing": 0.00019624581751098713,
+      "extra": 0.22454122632011317,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 43.159112688438704
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.16832112567463378,
+       "pixels": 3493,
+       "counted": 20752
+      },
+      "face": {
+       "fraction": 0.01846647932557206,
+       "pixels": 46,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.06408753419304415,
+       "pixels": 328,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.01037643396552718,
+       "pixels": 540,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.16393442622950818,
+       "pixels": 10,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 16.80752639040558,
+        "ssim": 0.7627488334025267,
+        "edge_f": 0.2655508440545887,
+        "iou": 0.7306466949037429
+       },
+       "face": {
+        "psnr_db": 14.379377350271458,
+        "ssim": 0.516975099022644,
+        "edge_f": 0.43604985147309355,
+        "iou": 0.8996985032841607
+       },
+       "eyes": {
+        "psnr_db": 12.448497087533816,
+        "ssim": 0.45389807865904025,
+        "edge_f": 0.4248238197165471,
+        "iou": 0.8491917331696337
+       },
+       "hair": {
+        "psnr_db": 13.431383005477226,
+        "ssim": 0.4817261586359752,
+        "edge_f": 0.34738437822633167,
+        "iou": 0.8936679858362842
+       },
+       "hand_l": {
+        "psnr_db": 14.636108945050971,
+        "ssim": 0.5012397422161446,
+        "edge_f": 0.37436229182979175,
+        "iou": 0.8996728462377317
+       },
+       "hand_r": {
+        "psnr_db": 14.160532866846276,
+        "ssim": 0.38888198781754246,
+        "edge_f": 0.3871173417121915,
+        "iou": 0.8503067484662576
+       }
+      },
+      "silhouette": {
+       "iou": 0.7306466949037429,
+       "coverage": 0.9997736895208819,
+       "missing": 0.0002263104791181414,
+       "extra": 0.1983582356901525,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": {
+      "diffs": [
+       10.510046397188049,
+       8.126850570280837,
+       7.95965999605466,
+       8.431650505720741,
+       8.769822267852659,
+       8.461993452530397,
+       8.522135298231769
+      ],
+      "mean": 8.683165498265588,
+      "median": 8.461993452530397,
+      "max": 10.510046397188049,
+      "outliers": [],
+      "max_over_median": 1.2420296063979133,
+      "relative": [
+       0.7227249691497388,
+       0.6941112404983044,
+       0.6828192612603828,
+       0.7473491144180182,
+       0.7569700208842675,
+       0.7955514938779724,
+       0.8035884675951785
+      ],
+      "relative_max_over_median": 1.0752517827240025,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "fail",
+      "flicker": "ok"
+     }
+    },
+    "block_128": {
+     "regions": {
+      "body": {
+       "psnr_db": 17.19727938385447,
+       "ssim": 0.7764970033182381,
+       "edge_f": 0.4136079829983089,
+       "iou": 0.821039345089978
+      },
+      "face": {
+       "psnr_db": 13.042545802757,
+       "ssim": 0.4946408679436011,
+       "edge_f": 0.5037827512855829,
+       "iou": 0.9270662674425174
+      },
+      "eyes": {
+       "psnr_db": 12.056887849534252,
+       "ssim": 0.4046577500765623,
+       "edge_f": 0.5349964582685903,
+       "iou": 0.8954104148278905
+      },
+      "hair": {
+       "psnr_db": 12.442236519239112,
+       "ssim": 0.39210855910509174,
+       "edge_f": 0.43630001477609,
+       "iou": 0.9222906133216091
+      },
+      "hand_l": {
+       "psnr_db": 13.206870165346043,
+       "ssim": 0.49192369276444353,
+       "edge_f": 0.6455896916607323,
+       "iou": 0.9284267386900743
+      },
+      "hand_r": {
+       "psnr_db": 12.937886501328837,
+       "ssim": 0.4085582216392699,
+       "edge_f": 0.6440945995747314,
+       "iou": 0.904166321543941
+      }
+     },
+     "silhouette": {
+      "iou": 0.821039345089978,
+      "coverage": 0.9997056312737335,
+      "missing": 0.0002943687262665362,
+      "extra": 0.09703033190408131,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.631312244041546
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.05466981359279418,
+       "pixels": 1135,
+       "counted": 20761
+      },
+      "face": {
+       "fraction": 0.0028101164191087916,
+       "pixels": 7,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.017584994138335287,
+       "pixels": 90,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.0028823427682019946,
+       "pixels": 150,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.01639344262295082,
+       "pixels": 1,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 19.89513375561572,
+        "ssim": 0.8111799092211103,
+        "edge_f": 0.5275129426811315,
+        "iou": 0.8533794993868571
+       },
+       "face": {
+        "psnr_db": 16.952631518827307,
+        "ssim": 0.5997295811294131,
+        "edge_f": 0.6514041134464195,
+        "iou": 0.9440709564431388
+       },
+       "eyes": {
+        "psnr_db": 15.20779463566198,
+        "ssim": 0.5179099746049719,
+        "edge_f": 0.6428676645759188,
+        "iou": 0.9157105030891438
+       },
+       "hair": {
+        "psnr_db": 16.533303250823813,
+        "ssim": 0.5451436444204788,
+        "edge_f": 0.61800462002799,
+        "iou": 0.9431743240272588
+       },
+       "hand_l": {
+        "psnr_db": 17.33119897401017,
+        "ssim": 0.5877755880099185,
+        "edge_f": 0.704701535467768,
+        "iou": 0.9462597893599783
+       },
+       "hand_r": {
+        "psnr_db": 16.573924046297197,
+        "ssim": 0.4770424134031736,
+        "edge_f": 0.68180842366066,
+        "iou": 0.9184129876584113
+       }
+      },
+      "silhouette": {
+       "iou": 0.8533794993868571,
+       "coverage": 0.9997171119011024,
+       "missing": 0.000282888098897649,
+       "extra": 0.06711709760780747,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": {
+      "diffs": [
+       10.636545531006778,
+       8.334359316380331,
+       8.457399885226497,
+       8.641059239266884,
+       8.912145852013918,
+       8.43808371292278,
+       8.468052792224096
+      ],
+      "mean": 8.841092332720184,
+      "median": 8.468052792224096,
+      "max": 10.636545531006778,
+      "outliers": [],
+      "max_over_median": 1.2560792654450537,
+      "relative": [
+       0.7314237016892137,
+       0.7118344841981562,
+       0.7255178669285394,
+       0.765910300209688,
+       0.7692547266838129,
+       0.7933036276783849,
+       0.7984887975470593
+      ],
+      "relative_max_over_median": 1.0425356563666164,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "warn",
+      "flicker": "ok"
+     }
+    },
+    "block_192": {
+     "regions": {
+      "body": {
+       "psnr_db": 18.256129267107934,
+       "ssim": 0.8012851606870581,
+       "edge_f": 0.5806996441822917,
+       "iou": 0.8747731118289493
+      },
+      "face": {
+       "psnr_db": 13.837316945135349,
+       "ssim": 0.5345621575319273,
+       "edge_f": 0.6250933269103195,
+       "iou": 0.9523533166966514
+      },
+      "eyes": {
+       "psnr_db": 13.203282175962396,
+       "ssim": 0.4628695312324846,
+       "edge_f": 0.6717770284491136,
+       "iou": 0.9356698178464377
+      },
+      "hair": {
+       "psnr_db": 13.454542040495799,
+       "ssim": 0.4327447565880968,
+       "edge_f": 0.5481826192698397,
+       "iou": 0.9493155334313836
+      },
+      "hand_l": {
+       "psnr_db": 13.84183999265475,
+       "ssim": 0.5241886626995256,
+       "edge_f": 0.7263668703605415,
+       "iou": 0.9472379115580658
+      },
+      "hand_r": {
+       "psnr_db": 14.046446618127566,
+       "ssim": 0.47758352891849537,
+       "edge_f": 0.78257058542809,
+       "iou": 0.932934131736527
+      }
+     },
+     "silhouette": {
+      "iou": 0.8747731118289493,
+      "coverage": 0.999607508364978,
+      "missing": 0.00039249163502197426,
+      "extra": 0.04230668494923506,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.499554547837995
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.030870737815449818,
+       "pixels": 641,
+       "counted": 20764
+      },
+      "face": {
+       "fraction": 0.004415897230028101,
+       "pixels": 11,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.005666275889019148,
+       "pixels": 29,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.0015950189288390952,
+       "pixels": 83,
+       "counted": 52037
+      },
+      "eyes": {
+       "fraction": 0.06557377049180328,
+       "pixels": 4,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 22.141036938927353,
+        "ssim": 0.845420866148942,
+        "edge_f": 0.7909009828838032,
+        "iou": 0.9100290104884073
+       },
+       "face": {
+        "psnr_db": 19.019218397122483,
+        "ssim": 0.6665482413837357,
+        "edge_f": 0.886585009331699,
+        "iou": 0.9698218327433115
+       },
+       "eyes": {
+        "psnr_db": 17.278288444127604,
+        "ssim": 0.6050008049106701,
+        "edge_f": 0.9022503010377975,
+        "iou": 0.9568826377680424
+       },
+       "hair": {
+        "psnr_db": 18.665356569370715,
+        "ssim": 0.6059785572862928,
+        "edge_f": 0.8828686064041649,
+        "iou": 0.9708111777350379
+       },
+       "hand_l": {
+        "psnr_db": 19.273871010425534,
+        "ssim": 0.6548213177169968,
+        "edge_f": 0.8884705136832621,
+        "iou": 0.965291646580814
+       },
+       "hand_r": {
+        "psnr_db": 18.738167031359104,
+        "ssim": 0.579887503932646,
+        "edge_f": 0.8731834814427601,
+        "iou": 0.9468148781530569
+       }
+      },
+      "silhouette": {
+       "iou": 0.9100290104884073,
+       "coverage": 0.9998962743637375,
+       "missing": 0.0001037256362624861,
+       "extra": 0.01512163557089374,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": {
+      "diffs": [
+       10.700797442702916,
+       8.463361948997525,
+       8.575994772425666,
+       8.521715503389405,
+       8.768806620996378,
+       8.279421116530969,
+       8.393586354506652
+      ],
+      "mean": 8.81481196564993,
+      "median": 8.521715503389405,
+      "max": 10.700797442702916,
+      "outliers": [],
+      "max_over_median": 1.2557093038892002,
+      "relative": [
+       0.7358419943535378,
+       0.7228525503701756,
+       0.7356915267716398,
+       0.7553321298670183,
+       0.7568823550002246,
+       0.7783870165642133,
+       0.7914670396802195
+      ],
+      "relative_max_over_median": 1.04783976264794,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "warn",
+      "flicker": "ok"
+     }
+    },
+    "block_256": {
+     "regions": {
+      "body": {
+       "psnr_db": 18.947688688795008,
+       "ssim": 0.8214585469950416,
+       "edge_f": 0.7183095046390251,
+       "iou": 0.9059775245078505
+      },
+      "face": {
+       "psnr_db": 14.324464199913598,
+       "ssim": 0.563445087711999,
+       "edge_f": 0.6981425988415134,
+       "iou": 0.9637613062375191
+      },
+      "eyes": {
+       "psnr_db": 13.700814105865973,
+       "ssim": 0.48840984813963556,
+       "edge_f": 0.7577851821556045,
+       "iou": 0.950128775462421
+      },
+      "hair": {
+       "psnr_db": 13.938260430820236,
+       "ssim": 0.4522511802091483,
+       "edge_f": 0.6180975721518296,
+       "iou": 0.9588618443606445
+      },
+      "hand_l": {
+       "psnr_db": 14.396968762645141,
+       "ssim": 0.5725386214500326,
+       "edge_f": 0.8436037652234579,
+       "iou": 0.9599944145779515
+      },
+      "hand_r": {
+       "psnr_db": 14.597526819253758,
+       "ssim": 0.5173478659155717,
+       "edge_f": 0.8817052744396778,
+       "iou": 0.9549391897803833
+      }
+     },
+     "silhouette": {
+      "iou": 0.9059775245078505,
+      "coverage": 0.9994799485835958,
+      "missing": 0.0005200514164042103,
+      "extra": 0.017212597544708823,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.617452333997164
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.019941235971292326,
+       "pixels": 414,
+       "counted": 20761
+      },
+      "face": {
+       "fraction": 0.004415897230028101,
+       "pixels": 11,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.0007815552950371239,
+       "pixels": 4,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.0003650967506389193,
+       "pixels": 19,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 24.14331156985732,
+        "ssim": 0.8791723752190236,
+        "edge_f": 0.9031413192238966,
+        "iou": 0.9434901588466663
+       },
+       "face": {
+        "psnr_db": 20.86303394033059,
+        "ssim": 0.7269249385002318,
+        "edge_f": 0.9687941006936852,
+        "iou": 0.9815565345080763
+       },
+       "eyes": {
+        "psnr_db": 19.194496226855243,
+        "ssim": 0.688489730985606,
+        "edge_f": 0.9685477584612875,
+        "iou": 0.9716693982673846
+       },
+       "hair": {
+        "psnr_db": 20.633771617244257,
+        "ssim": 0.6738864946920855,
+        "edge_f": 0.9523506161234243,
+        "iou": 0.98057364872586
+       },
+       "hand_l": {
+        "psnr_db": 21.349939044238408,
+        "ssim": 0.7409084734151694,
+        "edge_f": 0.9766751546838389,
+        "iou": 0.9784293193717277
+       },
+       "hand_r": {
+        "psnr_db": 20.696931917078206,
+        "ssim": 0.6828811492475065,
+        "edge_f": 0.957767321008914,
+        "iou": 0.9701610080504025
+       }
+      },
+      "silhouette": {
+       "iou": 0.9434901588466663,
+       "coverage": 0.999952851983517,
+       "missing": 4.7148016482978505e-05,
+       "extra": 0.0005670971812873905,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": {
+      "diffs": [
+       10.811441348947312,
+       8.524977147519815,
+       8.661912913812273,
+       8.587614389727772,
+       8.768969958035939,
+       8.173440638786271,
+       8.281808148918618
+      ],
+      "mean": 8.830023506535428,
+      "median": 8.587614389727772,
+      "max": 10.811441348947312,
+      "outliers": [],
+      "max_over_median": 1.258957477396704,
+      "relative": [
+       0.743450439711922,
+       0.7281150812251483,
+       0.7430620126792725,
+       0.7611731540309938,
+       0.7568964534891645,
+       0.7684232972745838,
+       0.7809269961587718
+      ],
+      "relative_max_over_median": 1.0317487848685651,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "ok"
+     }
+    },
+    "block_384": {
+     "regions": {
+      "body": {
+       "psnr_db": 19.693402074511088,
+       "ssim": 0.8467554190546754,
+       "edge_f": 0.840228056333956,
+       "iou": 0.9348605036202338
+      },
+      "face": {
+       "psnr_db": 14.861150265193343,
+       "ssim": 0.6007932957738661,
+       "edge_f": 0.7651139948973414,
+       "iou": 0.9733404583778649
+      },
+      "eyes": {
+       "psnr_db": 14.267539365071114,
+       "ssim": 0.5418834320319215,
+       "edge_f": 0.830786339633887,
+       "iou": 0.9684964200477327
+      },
+      "hair": {
+       "psnr_db": 14.39960614154392,
+       "ssim": 0.48825838879012745,
+       "edge_f": 0.6782528923092604,
+       "iou": 0.9705065926439972
+      },
+      "hand_l": {
+       "psnr_db": 14.865736301713335,
+       "ssim": 0.6076281519839475,
+       "edge_f": 0.8852979131610598,
+       "iou": 0.9720749381406858
+      },
+      "hand_r": {
+       "psnr_db": 15.285071122511805,
+       "ssim": 0.5679354506295073,
+       "edge_f": 0.9241362388381403,
+       "iou": 0.9711126961483595
+      }
+     },
+     "silhouette": {
+      "iou": 0.9348605036202338,
+      "coverage": 0.999018770912445,
+      "missing": 0.0009812290875550467,
+      "extra": 0.006093427035965275,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.74480637445559
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.015380164890796008,
+       "pixels": 319,
+       "counted": 20741
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.00039077764751856197,
+       "pixels": 2,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.00023060071486221607,
+       "pixels": 12,
+       "counted": 52038
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 27.222078655395656,
+        "ssim": 0.9176805906052299,
+        "edge_f": 0.9456101671257646,
+        "iou": 0.9741671546753986
+       },
+       "face": {
+        "psnr_db": 23.42092270308528,
+        "ssim": 0.7920270057250874,
+        "edge_f": 0.9852556392449251,
+        "iou": 0.9925138137959717
+       },
+       "eyes": {
+        "psnr_db": 21.516651864746773,
+        "ssim": 0.7575506578238462,
+        "edge_f": 0.995272659984149,
+        "iou": 0.9895038167938931
+       },
+       "hair": {
+        "psnr_db": 22.703533439472373,
+        "ssim": 0.7237203609378143,
+        "edge_f": 0.9780611363805881,
+        "iou": 0.9917909584923112
+       },
+       "hand_l": {
+        "psnr_db": 24.191574333560926,
+        "ssim": 0.8227148882901725,
+        "edge_f": 0.9906744901458684,
+        "iou": 0.9897555461353681
+       },
+       "hand_r": {
+        "psnr_db": 23.76457619575557,
+        "ssim": 0.7623555305336883,
+        "edge_f": 0.962396648143879,
+        "iou": 0.9873338685219873
+       }
+      },
+      "silhouette": {
+       "iou": 0.9741671546753986,
+       "coverage": 0.9999717111901102,
+       "missing": 2.8288809889809308e-05,
+       "extra": 0.0,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": {
+      "diffs": [
+       10.964942774649403,
+       8.688375078010115,
+       8.775518408593664,
+       8.653566240450484,
+       8.780861041569528,
+       8.16054640077472,
+       8.216227267673327
+      ],
+      "mean": 8.891433887388748,
+      "median": 8.688375078010115,
+      "max": 10.964942774649403,
+      "outliers": [],
+      "max_over_median": 1.2620245645703279,
+      "relative": [
+       0.7540059890370578,
+       0.742070836809265,
+       0.7528076576013168,
+       0.7670188727545588,
+       0.7579228361769589,
+       0.7672110497858505,
+       0.7747430952913004
+      ],
+      "relative_max_over_median": 1.0221925746414828,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "ok"
+     }
+    },
+    "block_512": {
+     "regions": {
+      "body": {
+       "psnr_db": 20.165744882256163,
+       "ssim": 0.8657496379111143,
+       "edge_f": 0.8969162719722087,
+       "iou": 0.9500289553416311
+      },
+      "face": {
+       "psnr_db": 15.275734463898427,
+       "ssim": 0.642878434639899,
+       "edge_f": 0.7992662159988284,
+       "iou": 0.9796186719263642
+      },
+      "eyes": {
+       "psnr_db": 14.818476014294681,
+       "ssim": 0.5897338423237529,
+       "edge_f": 0.8555997000604028,
+       "iou": 0.9778313253012049
+      },
+      "hair": {
+       "psnr_db": 14.876775215442983,
+       "ssim": 0.5407568873127454,
+       "edge_f": 0.7262796384025145,
+       "iou": 0.9778580585013402
+      },
+      "hand_l": {
+       "psnr_db": 15.148531389361338,
+       "ssim": 0.6321306287859264,
+       "edge_f": 0.9049690030088038,
+       "iou": 0.9779328018223234
+      },
+      "hand_r": {
+       "psnr_db": 15.58562010048898,
+       "ssim": 0.596985610334824,
+       "edge_f": 0.9583243256925258,
+       "iou": 0.9771767454398419
+      }
+     },
+     "silhouette": {
+      "iou": 0.9500289553416311,
+      "coverage": 0.9985870301139207,
+      "missing": 0.0014129698860793072,
+      "extra": 0.004163851351351351,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.88008621917862
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.016073755852681372,
+       "pixels": 333,
+       "counted": 20717
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.0007815552950371239,
+       "pixels": 4,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.00023059628355656333,
+       "pixels": 12,
+       "counted": 52039
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": {
+      "diffs": [
+       11.030532088160395,
+       8.779052340303432,
+       8.788227335820093,
+       8.64230504286073,
+       8.768794051504608,
+       8.109401540475591,
+       8.189560507155411
+      ],
+      "mean": 8.90112470089718,
+      "median": 8.768794051504608,
+      "max": 11.030532088160395,
+      "outliers": [],
+      "max_over_median": 1.2579303406342064,
+      "relative": [
+       0.7585162483444257,
+       0.7498155475642001,
+       0.7538978926496057,
+       0.76602072345505,
+       0.7568812700605124,
+       0.7624026827924932,
+       0.77222857276022
+      ],
+      "relative_max_over_median": 1.0180778255518237,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "ok"
+     }
+    },
+    "render_720p": {
+     "regions": {
+      "body": {
+       "psnr_db": 34.85010044225479,
+       "ssim": 0.9807923195469862,
+       "edge_f": 0.996601087511481,
+       "iou": 0.9939515068637248
+      },
+      "face": {
+       "psnr_db": 30.333544165683072,
+       "ssim": 0.944252737160535,
+       "edge_f": 0.9991233782841821,
+       "iou": 0.9981120584652863
+      },
+      "eyes": {
+       "psnr_db": 28.90758538556296,
+       "ssim": 0.9359463567873695,
+       "edge_f": 0.9983883964544722,
+       "iou": 0.996309963099631
+      },
+      "hair": {
+       "psnr_db": 29.33527970234038,
+       "ssim": 0.9199292122733537,
+       "edge_f": 0.996985839243279,
+       "iou": 0.997500297583621
+      },
+      "hand_l": {
+       "psnr_db": 30.168291251320177,
+       "ssim": 0.950673914546532,
+       "edge_f": 0.9993081499930815,
+       "iou": 0.9968768158047647
+      },
+      "hand_r": {
+       "psnr_db": 30.53931274865944,
+       "ssim": 0.9419429731701708,
+       "edge_f": 0.9962870491815475,
+       "iou": 0.9967029947797418
+      }
+     },
+     "silhouette": {
+      "iou": 0.9939515068637248,
+      "coverage": 0.9999901877091244,
+      "missing": 9.812290875599317e-06,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 53.86684398961885
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 4.815332017142582e-05,
+       "pixels": 1,
+       "counted": 20767
+      },
+      "face": {
+       "fraction": 0.0008028904054596548,
+       "pixels": 2,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.00019538882375928098,
+       "pixels": 1,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 1.9215618454679963e-05,
+       "pixels": 1,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": {
+      "diffs": [
+       14.28238980309171,
+       11.46641492772856,
+       11.398333838456297,
+       11.057225289623759,
+       11.360003057637819,
+       10.408096745095225,
+       10.359964683834868
+      ],
+      "mean": 11.476061192209746,
+      "median": 11.360003057637819,
+      "max": 14.28238980309171,
+      "outliers": [],
+      "max_over_median": 1.2572522851117585,
+      "relative": [
+       0.9821307480227399,
+       0.9793421720659139,
+       0.9778058227401332,
+       0.9800699782935861,
+       0.9805423062343316,
+       0.9785137462510018,
+       0.9768852351300253
+      ],
+      "relative_max_over_median": 1.002847396993988,
+      "relative_outliers": []
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "ok"
+     }
+    },
+    "render_1080p": {
+     "regions": {
+      "body": {
+       "psnr_db": 41.960970323247395,
+       "ssim": 0.997754701922718,
+       "edge_f": 0.9997812192907503,
+       "iou": 0.9969776609724047
+      },
+      "face": {
+       "psnr_db": 36.347023060117266,
+       "ssim": 0.9870638967070768,
+       "edge_f": 0.9997451580020387,
+       "iou": 0.998964677222899
+      },
+      "eyes": {
+       "psnr_db": 34.52530737245151,
+       "ssim": 0.9866586300096939,
+       "edge_f": 0.999194847020934,
+       "iou": 0.9975393700787402
+      },
+      "hair": {
+       "psnr_db": 35.027066620750645,
+       "ssim": 0.9806196126687616,
+       "edge_f": 1.0,
+       "iou": 0.9985712584831528
+      },
+      "hand_l": {
+       "psnr_db": 37.37229445826723,
+       "ssim": 0.9915922573090978,
+       "edge_f": 0.9998614382707496,
+       "iou": 0.9986925256047069
+      },
+      "hand_r": {
+       "psnr_db": 37.228200324373674,
+       "ssim": 0.9922330692831698,
+       "edge_f": 0.9986981050195285,
+       "iou": 0.9982615060847287
+      }
+     },
+     "silhouette": {
+      "iou": 0.9969776609724047,
+      "coverage": 0.9999901877091244,
+      "missing": 9.812290875599317e-06,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 56.047616920622545
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 20767
+      },
+      "face": {
+       "fraction": 0.0008028904054596548,
+       "pixels": 2,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.0029308323563892145,
+       "pixels": 15,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.0001537249476374397,
+       "pixels": 8,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": {
+      "diffs": [
+       14.542248913238405,
+       11.708282615401169,
+       11.657052528603707,
+       11.282077335820093,
+       11.585428783042214,
+       10.636638253649437,
+       10.605099054911948
+      ],
+      "mean": 11.716689640666711,
+      "median": 11.585428783042214,
+      "max": 14.542248913238405,
+      "outliers": [],
+      "max_over_median": 1.2552188775718114
+     },
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "ok"
+     }
+    },
+    "render_1440p": {
+     "regions": {
+      "body": {
+       "psnr_db": 38.55420932459377,
+       "ssim": 0.9945357505172827,
+       "edge_f": 0.9994269639219308,
+       "iou": 0.9946196579327239
+      },
+      "face": {
+       "psnr_db": 33.81549849850579,
+       "ssim": 0.9794845042418044,
+       "edge_f": 1.0,
+       "iou": 0.997808619430241
+      },
+      "eyes": {
+       "psnr_db": 32.33632761030271,
+       "ssim": 0.9781862876960097,
+       "edge_f": 1.0,
+       "iou": 0.9960629921259843
+      },
+      "hair": {
+       "psnr_db": 32.68217973121645,
+       "ssim": 0.9692898532522046,
+       "edge_f": 0.9995847176079734,
+       "iou": 0.9967864794096644
+      },
+      "hand_l": {
+       "psnr_db": 34.15190985750837,
+       "ssim": 0.9832954860141222,
+       "edge_f": 0.9997255762897914,
+       "iou": 0.9983300660712989
+      },
+      "hand_r": {
+       "psnr_db": 34.1138134363769,
+       "ssim": 0.9824389656320116,
+       "edge_f": 0.9986885460202577,
+       "iou": 0.9970733491860252
+      }
+     },
+     "silhouette": {
+      "iou": 0.9946196579327239,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 55.851633133034504
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 20767
+      },
+      "face": {
+       "fraction": 0.0008028904054596548,
+       "pixels": 2,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.0025400547088706526,
+       "pixels": 13,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 3.8431236909359926e-05,
+       "pixels": 2,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_2160p": {
+     "regions": {
+      "body": {
+       "psnr_db": 41.97872651844308,
+       "ssim": 0.9978181282621394,
+       "edge_f": 0.9997818545726639,
+       "iou": 0.9969776609724047
+      },
+      "face": {
+       "psnr_db": 36.38718933128057,
+       "ssim": 0.9873832161144106,
+       "edge_f": 0.9997451580020387,
+       "iou": 0.998964677222899
+      },
+      "eyes": {
+       "psnr_db": 34.53692782487608,
+       "ssim": 0.9868492427778552,
+       "edge_f": 0.9975806451612903,
+       "iou": 0.9975393700787402
+      },
+      "hair": {
+       "psnr_db": 35.04924085520117,
+       "ssim": 0.9807494725019218,
+       "edge_f": 1.0,
+       "iou": 0.9985712584831528
+      },
+      "hand_l": {
+       "psnr_db": 37.416326995533744,
+       "ssim": 0.9919403580593023,
+       "edge_f": 0.9998617829993088,
+       "iou": 0.9986925256047069
+      },
+      "hand_r": {
+       "psnr_db": 37.25634785858687,
+       "ssim": 0.9923146031479855,
+       "edge_f": 0.9985574148874784,
+       "iou": 0.9982615060847287
+      }
+     },
+     "silhouette": {
+      "iou": 0.9969776609724047,
+      "coverage": 0.9999901877091244,
+      "missing": 9.812290875599317e-06,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 56.01017942939897
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 20767
+      },
+      "face": {
+       "fraction": 0.0008028904054596548,
+       "pixels": 2,
+       "counted": 2491
+      },
+      "skin": {
+       "fraction": 0.0027354435326299334,
+       "pixels": 14,
+       "counted": 5118
+      },
+      "clothes": {
+       "fraction": 0.00011529371072807978,
+       "pixels": 6,
+       "counted": 52041
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 61
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    }
+   }
+  },
+  "t1": {
+   "time_s": 4.0,
+   "frame": 120,
+   "boxes": {
+    "body": [
+     663,
+     58,
+     1330,
+     1023
+    ],
+    "face": [
+     939,
+     149,
+     1086,
+     296
+    ],
+    "eyes": [
+     947,
+     159,
+     1080,
+     292
+    ],
+    "hair": [
+     997,
+     167,
+     1077,
+     247
+    ],
+    "hand_l": [
+     1178,
+     359,
+     1301,
+     482
+    ],
+    "hand_r": [
+     902,
+     474,
+     1032,
+     604
+    ]
+   },
+   "reference_silhouette_px": 122540,
+   "variants": {
+    "block_64": {
+     "regions": {
+      "body": {
+       "psnr_db": 16.06410361737551,
+       "ssim": 0.7783692006431517,
+       "edge_f": 0.2959243107684209,
+       "iou": 0.7105933999570294
+      },
+      "face": {
+       "psnr_db": 11.777415862500435,
+       "ssim": 0.31333006090552595,
+       "edge_f": 0.3716713670455602,
+       "iou": 0.8702104956833835
+      },
+      "eyes": {
+       "psnr_db": 11.896121948893235,
+       "ssim": 0.32578306429460163,
+       "edge_f": 0.3608710058016368,
+       "iou": 0.9018415466697264
+      },
+      "hair": {
+       "psnr_db": 11.965814020994134,
+       "ssim": 0.2770820197551472,
+       "edge_f": 0.20821091082347334,
+       "iou": 0.92453125
+      },
+      "hand_l": {
+       "psnr_db": 10.587433274857867,
+       "ssim": 0.5505931921545121,
+       "edge_f": 0.15824435211840415,
+       "iou": 0.5522026992615228
+      },
+      "hand_r": {
+       "psnr_db": 11.989320189464529,
+       "ssim": 0.35167569256926534,
+       "edge_f": 0.3583783782811751,
+       "iou": 0.8092070046646784
+      }
+     },
+     "silhouette": {
+      "iou": 0.7105933999570294,
+      "coverage": 0.999092392599791,
+      "missing": 0.0009076074002090095,
+      "extra": 0.21187726324232894,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.52263222333592
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.03342969041402462,
+       "pixels": 717,
+       "counted": 21448
+      },
+      "face": {
+       "fraction": 0.024582967515364356,
+       "pixels": 56,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.01530891197375615,
+       "pixels": 56,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.004451136777310786,
+       "pixels": 269,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.34375,
+       "pixels": 66,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 17.55490140976628,
+        "ssim": 0.799274550065626,
+        "edge_f": 0.310529706082683,
+        "iou": 0.7372069932587402
+       },
+       "face": {
+        "psnr_db": 14.3196048622705,
+        "ssim": 0.4391213967587114,
+        "edge_f": 0.4326831817229198,
+        "iou": 0.8934426229508197
+       },
+       "eyes": {
+        "psnr_db": 14.75283899984956,
+        "ssim": 0.46814286817935347,
+        "edge_f": 0.437789079030402,
+        "iou": 0.9154953817910619
+       },
+       "hair": {
+        "psnr_db": 15.729795221750123,
+        "ssim": 0.5117878531475788,
+        "edge_f": 0.33868057734546597,
+        "iou": 0.93125
+       },
+       "hand_l": {
+        "psnr_db": 11.341040371980869,
+        "ssim": 0.5965086051518556,
+        "edge_f": 0.17244817451165695,
+        "iou": 0.5868347338935574
+       },
+       "hand_r": {
+        "psnr_db": 14.512611281610608,
+        "ssim": 0.42537453439316647,
+        "edge_f": 0.4165758825541109,
+        "iou": 0.830784523627466
+       }
+      },
+      "silhouette": {
+       "iou": 0.7372069932587402,
+       "coverage": 0.9990715277347929,
+       "missing": 0.000928472265207092,
+       "extra": 0.18551757409484837,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "fail",
+      "flicker": "n/a"
+     }
+    },
+    "block_128": {
+     "regions": {
+      "body": {
+       "psnr_db": 18.168152166961566,
+       "ssim": 0.8137576012041245,
+       "edge_f": 0.4901105081485299,
+       "iou": 0.8268891666385164
+      },
+      "face": {
+       "psnr_db": 13.075474298552816,
+       "ssim": 0.35352893350593506,
+       "edge_f": 0.5565809167949864,
+       "iou": 0.9169562551103843
+      },
+      "eyes": {
+       "psnr_db": 13.005082261343377,
+       "ssim": 0.3480938258573961,
+       "edge_f": 0.5450761756271982,
+       "iou": 0.9396891811117752
+      },
+      "hair": {
+       "psnr_db": 12.706146487005922,
+       "ssim": 0.3124444296338946,
+       "edge_f": 0.5026470247270323,
+       "iou": 0.9557422064286868
+      },
+      "hand_l": {
+       "psnr_db": 13.48749878650125,
+       "ssim": 0.6433180232661495,
+       "edge_f": 0.41558644081012064,
+       "iou": 0.7325895875591616
+      },
+      "hand_r": {
+       "psnr_db": 13.450833769784001,
+       "ssim": 0.4185700356629063,
+       "edge_f": 0.5633313046247205,
+       "iou": 0.8800731869594145
+      }
+     },
+     "silhouette": {
+      "iou": 0.8268891666385164,
+      "coverage": 0.9995416124241369,
+      "missing": 0.0004583875758631395,
+      "extra": 0.0870917784225013,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.809111460740795
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.016701558501977205,
+       "pixels": 359,
+       "counted": 21495
+      },
+      "face": {
+       "fraction": 0.0276558384547849,
+       "pixels": 63,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0002733734281027884,
+       "pixels": 1,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.00018201674554058973,
+       "pixels": 11,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.234375,
+       "pixels": 45,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 20.681547219443107,
+        "ssim": 0.8413320123567471,
+        "edge_f": 0.592083332885694,
+        "iou": 0.8579690170723633
+       },
+       "face": {
+        "psnr_db": 16.661516857301642,
+        "ssim": 0.5014616898830246,
+        "edge_f": 0.713843188545467,
+        "iou": 0.9399479140070469
+       },
+       "eyes": {
+        "psnr_db": 16.824719430229692,
+        "ssim": 0.5111470567975445,
+        "edge_f": 0.7063221257294726,
+        "iou": 0.9526312645600621
+       },
+       "hair": {
+        "psnr_db": 17.744882620826868,
+        "ssim": 0.5630614457994273,
+        "edge_f": 0.7777993476807246,
+        "iou": 0.9623708010335917
+       },
+       "hand_l": {
+        "psnr_db": 15.10823359765453,
+        "ssim": 0.7026459270123281,
+        "edge_f": 0.524427288747168,
+        "iou": 0.7779655288948969
+       },
+       "hand_r": {
+        "psnr_db": 16.868344525619232,
+        "ssim": 0.5043893911342437,
+        "edge_f": 0.6268711718900672,
+        "iou": 0.903692614770459
+       }
+      },
+      "silhouette": {
+       "iou": 0.8579690170723633,
+       "coverage": 0.9995490277568995,
+       "missing": 0.00045097224310053363,
+       "extra": 0.05942502383899045,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "fail",
+      "flicker": "n/a"
+     }
+    },
+    "block_192": {
+     "regions": {
+      "body": {
+       "psnr_db": 19.256055988670568,
+       "ssim": 0.8376468280219372,
+       "edge_f": 0.6591507844717234,
+       "iou": 0.8771629151040136
+      },
+      "face": {
+       "psnr_db": 13.934376938413983,
+       "ssim": 0.40652874032443165,
+       "edge_f": 0.6783519052476156,
+       "iou": 0.9385009944520046
+      },
+      "eyes": {
+       "psnr_db": 13.857997570017899,
+       "ssim": 0.39918648451556904,
+       "edge_f": 0.6734350311700997,
+       "iou": 0.9561168594035301
+      },
+      "hair": {
+       "psnr_db": 13.327089549605684,
+       "ssim": 0.32155251935943535,
+       "edge_f": 0.5784148095254242,
+       "iou": 0.9655678851174935
+      },
+      "hand_l": {
+       "psnr_db": 14.917284958747148,
+       "ssim": 0.6872314793971873,
+       "edge_f": 0.6244235673930589,
+       "iou": 0.808839985080194
+      },
+      "hand_r": {
+       "psnr_db": 14.165795070051963,
+       "ssim": 0.46233638807349514,
+       "edge_f": 0.7276182647535643,
+       "iou": 0.9099354838709678
+      }
+     },
+     "silhouette": {
+      "iou": 0.8771629151040136,
+      "coverage": 0.9997799739635856,
+      "missing": 0.0002200260364143558,
+      "extra": 0.03817259904047804,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.780526043823095
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.007109665427509294,
+       "pixels": 153,
+       "counted": 21520
+      },
+      "face": {
+       "fraction": 0.003950834064969272,
+       "pixels": 9,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.007927829414980863,
+       "pixels": 29,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.000976271635172254,
+       "pixels": 59,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.020833333333333332,
+       "pixels": 4,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 22.792396016137126,
+        "ssim": 0.8707320748788382,
+        "edge_f": 0.8079358996597605,
+        "iou": 0.9107256855529972
+       },
+       "face": {
+        "psnr_db": 18.331989193370912,
+        "ssim": 0.5800908917080985,
+        "edge_f": 0.881158748276026,
+        "iou": 0.9621338912133891
+       },
+       "eyes": {
+        "psnr_db": 18.573463554609983,
+        "ssim": 0.5868061090793071,
+        "edge_f": 0.8746838709471568,
+        "iou": 0.969403892944039
+       },
+       "hair": {
+        "psnr_db": 18.865829018242643,
+        "ssim": 0.6029150083842837,
+        "edge_f": 0.8736965517745159,
+        "iou": 0.9725848563968669
+       },
+       "hand_l": {
+        "psnr_db": 17.457979053138367,
+        "ssim": 0.762991083963418,
+        "edge_f": 0.8515960912052118,
+        "iou": 0.8592205854931941
+       },
+       "hand_r": {
+        "psnr_db": 18.74769693600247,
+        "ssim": 0.5712499905970777,
+        "edge_f": 0.8140376702005835,
+        "iou": 0.9343655913978495
+       }
+      },
+      "silhouette": {
+       "iou": 0.9107256855529972,
+       "coverage": 0.9998585185119685,
+       "missing": 0.00014148148803150296,
+       "extra": 0.013710534631848086,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_256": {
+     "regions": {
+      "body": {
+       "psnr_db": 19.97130905379564,
+       "ssim": 0.8516715063477159,
+       "edge_f": 0.7679223491114698,
+       "iou": 0.9065327005783775
+      },
+      "face": {
+       "psnr_db": 14.01862961810177,
+       "ssim": 0.423214778016348,
+       "edge_f": 0.7472342211016465,
+       "iou": 0.9487626903553299
+      },
+      "eyes": {
+       "psnr_db": 13.878603599388146,
+       "ssim": 0.41268650735198853,
+       "edge_f": 0.7453441376090542,
+       "iou": 0.9638871857755978
+      },
+      "hair": {
+       "psnr_db": 13.458417152965318,
+       "ssim": 0.3413067423896336,
+       "edge_f": 0.6384316546136634,
+       "iou": 0.9735110233629484
+      },
+      "hand_l": {
+       "psnr_db": 16.049587142133305,
+       "ssim": 0.7228360478356076,
+       "edge_f": 0.7879571044379722,
+       "iou": 0.8586138613861386
+      },
+      "hand_r": {
+       "psnr_db": 14.815876444621681,
+       "ssim": 0.51875310620096,
+       "edge_f": 0.8111287360578053,
+       "iou": 0.9355923206228435
+      }
+     },
+     "silhouette": {
+      "iou": 0.9065327005783775,
+      "coverage": 0.9998808192302756,
+      "missing": 0.00011918076972439184,
+      "extra": 0.015827605424484487,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.04167676785377
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.005342128489803502,
+       "pixels": 115,
+       "counted": 21527
+      },
+      "face": {
+       "fraction": 0.0004389815627743635,
+       "pixels": 1,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.002186987424822307,
+       "pixels": 8,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.0007611609358970116,
+       "pixels": 46,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 24.742596329019015,
+        "ssim": 0.900416381689098,
+        "edge_f": 0.9069732806289751,
+        "iou": 0.9424578434865218
+       },
+       "face": {
+        "psnr_db": 19.529825137843766,
+        "ssim": 0.657877846870741,
+        "edge_f": 0.9599862927489503,
+        "iou": 0.9733601141709393
+       },
+       "eyes": {
+        "psnr_db": 19.579255353665406,
+        "ssim": 0.6587352058689885,
+        "edge_f": 0.9575158074295262,
+        "iou": 0.9776306919164062
+       },
+       "hair": {
+        "psnr_db": 19.910349687597247,
+        "ssim": 0.657909912851988,
+        "edge_f": 0.9474734804715343,
+        "iou": 0.9805857189865087
+       },
+       "hand_l": {
+        "psnr_db": 19.67824288393604,
+        "ssim": 0.8157460483214195,
+        "edge_f": 0.9929096318600567,
+        "iou": 0.911339798139719
+       },
+       "hand_r": {
+        "psnr_db": 20.809922915137633,
+        "ssim": 0.6755989816334744,
+        "edge_f": 0.9004519369912943,
+        "iou": 0.9614125143818038
+       }
+      },
+      "silhouette": {
+       "iou": 0.9424578434865218,
+       "coverage": 0.9999027314769783,
+       "missing": 9.726852302172073e-05,
+       "extra": 0.0004458480401263236,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_384": {
+     "regions": {
+      "body": {
+       "psnr_db": 20.871884568929012,
+       "ssim": 0.8757483955698193,
+       "edge_f": 0.8623901686865839,
+       "iou": 0.9373938830543241
+      },
+      "face": {
+       "psnr_db": 14.874016657644075,
+       "ssim": 0.48537056017916197,
+       "edge_f": 0.8179459348658052,
+       "iou": 0.9659929938022096
+      },
+      "eyes": {
+       "psnr_db": 14.709356008526129,
+       "ssim": 0.4728889147259799,
+       "edge_f": 0.8083129661346025,
+       "iou": 0.9783177570093458
+      },
+      "hair": {
+       "psnr_db": 14.001149089528056,
+       "ssim": 0.36470164869139615,
+       "edge_f": 0.719536009222177,
+       "iou": 0.9897942111427137
+      },
+      "hand_l": {
+       "psnr_db": 17.32435460156626,
+       "ssim": 0.7663844406826759,
+       "edge_f": 0.8626463228198658,
+       "iou": 0.908195346887445
+      },
+      "hand_r": {
+       "psnr_db": 15.490366689581416,
+       "ssim": 0.5866411168524457,
+       "edge_f": 0.8816137911791702,
+       "iou": 0.9576992753623188
+      }
+     },
+     "silhouette": {
+      "iou": 0.9373938830543241,
+      "coverage": 0.9996699609453785,
+      "missing": 0.0003300390546214782,
+      "extra": 0.005584825319931809,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.19108025705981
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0034377032425903556,
+       "pixels": 74,
+       "counted": 21526
+      },
+      "face": {
+       "fraction": 0.003511852502194908,
+       "pixels": 8,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.0006287851209584009,
+       "pixels": 38,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 27.513548652414173,
+        "ssim": 0.9282022751654101,
+        "edge_f": 0.9460757208688427,
+        "iou": 0.9722648929306584
+       },
+       "face": {
+        "psnr_db": 21.809451597395583,
+        "ssim": 0.7239188146629162,
+        "edge_f": 0.9840082185566493,
+        "iou": 0.9882720034430815
+       },
+       "eyes": {
+        "psnr_db": 21.68199139112021,
+        "ssim": 0.7178718209206175,
+        "edge_f": 0.9804816101544851,
+        "iou": 0.9902942823368381
+       },
+       "hair": {
+        "psnr_db": 21.765164633619825,
+        "ssim": 0.6633873120494264,
+        "edge_f": 0.9691956880250323,
+        "iou": 0.9939859672569329
+       },
+       "hand_l": {
+        "psnr_db": 23.384868429982358,
+        "ssim": 0.9006934552061875,
+        "edge_f": 0.994906124900711,
+        "iou": 0.9610960050198704
+       },
+       "hand_r": {
+        "psnr_db": 23.299188702783695,
+        "ssim": 0.7575461058984271,
+        "edge_f": 0.9360704649184587,
+        "iou": 0.9810911064869267
+       }
+      },
+      "silhouette": {
+       "iou": 0.9722648929306584,
+       "coverage": 0.9998850462909744,
+       "missing": 0.00011495370902558921,
+       "extra": 0.0,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_512": {
+     "regions": {
+      "body": {
+       "psnr_db": 21.376785412961983,
+       "ssim": 0.8918207789547572,
+       "edge_f": 0.9065508718574561,
+       "iou": 0.9517846254866095
+      },
+      "face": {
+       "psnr_db": 15.220743651645147,
+       "ssim": 0.5248112680000957,
+       "edge_f": 0.8403271521303652,
+       "iou": 0.9710027100271003
+      },
+      "eyes": {
+       "psnr_db": 15.091583114643415,
+       "ssim": 0.5126321857755214,
+       "edge_f": 0.8304086891691416,
+       "iou": 0.981610058172265
+      },
+      "hair": {
+       "psnr_db": 14.599542378883214,
+       "ssim": 0.4088340445928633,
+       "edge_f": 0.7384130982367758,
+       "iou": 0.9927852348993289
+      },
+      "hand_l": {
+       "psnr_db": 18.183312708187426,
+       "ssim": 0.7986173935473939,
+       "edge_f": 0.9056391202235969,
+       "iou": 0.9321814254859612
+      },
+      "hand_r": {
+       "psnr_db": 15.869537835957715,
+       "ssim": 0.6273368218949119,
+       "edge_f": 0.9287756002839308,
+       "iou": 0.9715047338909826
+      }
+     },
+     "silhouette": {
+      "iou": 0.9517846254866095,
+      "coverage": 0.9993949283998607,
+      "missing": 0.0006050716001393397,
+      "extra": 0.003924683823066759,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.29084652743289
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.003204979330205769,
+       "pixels": 69,
+       "counted": 21529
+      },
+      "face": {
+       "fraction": 0.0026338893766461808,
+       "pixels": 6,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0038272279934390375,
+       "pixels": 14,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.0007446139590296853,
+       "pixels": 45,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_720p": {
+     "regions": {
+      "body": {
+       "psnr_db": 35.349429784101964,
+       "ssim": 0.98407121024574,
+       "edge_f": 0.9920840274173715,
+       "iou": 0.9935605875352538
+      },
+      "face": {
+       "psnr_db": 28.108746718216466,
+       "ssim": 0.9220488004256232,
+       "edge_f": 0.9971801959582908,
+       "iou": 0.9974928965401972
+      },
+      "eyes": {
+       "psnr_db": 27.687727806885427,
+       "ssim": 0.9141089711953834,
+       "edge_f": 0.998250651684304,
+       "iou": 0.997965282634959
+      },
+      "hair": {
+       "psnr_db": 26.78833175018825,
+       "ssim": 0.8859940061647712,
+       "edge_f": 0.9982334521312375,
+       "iou": 0.9983102399459277
+      },
+      "hand_l": {
+       "psnr_db": 32.225059968286885,
+       "ssim": 0.9829325595491549,
+       "edge_f": 0.9988228369629193,
+       "iou": 0.9901035673187571
+      },
+      "hand_r": {
+       "psnr_db": 30.59524949623959,
+       "ssim": 0.9378839144815125,
+       "edge_f": 0.9978313253012048,
+       "iou": 0.9965061378659112
+      }
+     },
+     "silhouette": {
+      "iou": 0.9935605875352538,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 50.71502824503133
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0024153467416043474,
+       "pixels": 52,
+       "counted": 21529
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_1080p": {
+     "regions": {
+      "body": {
+       "psnr_db": 42.01447073168342,
+       "ssim": 0.9978821942841856,
+       "edge_f": 0.9997658157973972,
+       "iou": 0.9968252159260194
+      },
+      "face": {
+       "psnr_db": 34.463275351874934,
+       "ssim": 0.981020537780592,
+       "edge_f": 0.9986968561654993,
+       "iou": 0.9992202294753258
+      },
+      "eyes": {
+       "psnr_db": 33.990602223118906,
+       "ssim": 0.9789204579821074,
+       "edge_f": 0.9986050404538268,
+       "iou": 0.9991736587846428
+      },
+      "hair": {
+       "psnr_db": 32.88553072211107,
+       "ssim": 0.9698340176234976,
+       "edge_f": 0.9984273197034373,
+       "iou": 0.999155548049316
+      },
+      "hand_l": {
+       "psnr_db": 37.72437290338728,
+       "ssim": 0.9959636776236265,
+       "edge_f": 1.0,
+       "iou": 0.9958620689655172
+      },
+      "hand_r": {
+       "psnr_db": 38.88738874030417,
+       "ssim": 0.9947121090759098,
+       "edge_f": 1.0,
+       "iou": 0.996607614021862
+      }
+     },
+     "silhouette": {
+      "iou": 0.9968252159260194,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.9672358164407
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0024153467416043474,
+       "pixels": 52,
+       "counted": 21529
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 0.00011582883807128437,
+       "pixels": 7,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_1440p": {
+     "regions": {
+      "body": {
+       "psnr_db": 38.97671314803725,
+       "ssim": 0.9953392043361796,
+       "edge_f": 0.9989451661476578,
+       "iou": 0.993594381264378
+      },
+      "face": {
+       "psnr_db": 32.287468336276206,
+       "ssim": 0.9730235448956538,
+       "edge_f": 0.9985311314573702,
+       "iou": 0.995887518061576
+      },
+      "eyes": {
+       "psnr_db": 31.84463785791062,
+       "ssim": 0.9702541616172391,
+       "edge_f": 0.9986113018193208,
+       "iou": 0.9959414040205467
+      },
+      "hair": {
+       "psnr_db": 31.06555487082847,
+       "ssim": 0.9591259377928301,
+       "edge_f": 0.9977413529246772,
+       "iou": 0.9978047956771361
+      },
+      "hand_l": {
+       "psnr_db": 35.52498976953383,
+       "ssim": 0.9937266100717981,
+       "edge_f": 1.0,
+       "iou": 0.9928866452501147
+      },
+      "hand_r": {
+       "psnr_db": 34.714285219619526,
+       "ssim": 0.9835929163932049,
+       "edge_f": 1.0,
+       "iou": 0.9945416901938641
+      }
+     },
+     "silhouette": {
+      "iou": 0.993594381264378,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.80557596946119
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.002461795717404431,
+       "pixels": 53,
+       "counted": 21529
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 4.964093060197902e-05,
+       "pixels": 3,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_2160p": {
+     "regions": {
+      "body": {
+       "psnr_db": 42.030527893343226,
+       "ssim": 0.9979319797851136,
+       "edge_f": 0.9997552303332917,
+       "iou": 0.9968252159260194
+      },
+      "face": {
+       "psnr_db": 34.48357229481089,
+       "ssim": 0.9812309758363207,
+       "edge_f": 0.9986974926733962,
+       "iou": 0.9992202294753258
+      },
+      "eyes": {
+       "psnr_db": 34.01425954060501,
+       "ssim": 0.9791588726352684,
+       "edge_f": 0.9986058183846083,
+       "iou": 0.9991736587846428
+      },
+      "hair": {
+       "psnr_db": 32.907767578573925,
+       "ssim": 0.970080048027778,
+       "edge_f": 0.9984251968503937,
+       "iou": 0.999155548049316
+      },
+      "hand_l": {
+       "psnr_db": 37.72809530943577,
+       "ssim": 0.9960764426096833,
+       "edge_f": 1.0,
+       "iou": 0.9958620689655172
+      },
+      "hand_r": {
+       "psnr_db": 38.93143425514665,
+       "ssim": 0.9948330657322177,
+       "edge_f": 1.0,
+       "iou": 0.996607614021862
+      }
+     },
+     "silhouette": {
+      "iou": 0.9968252159260194,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.947007799753656
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0024153467416043474,
+       "pixels": 52,
+       "counted": 21529
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2278
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 3658
+      },
+      "clothes": {
+       "fraction": 8.27348843366317e-05,
+       "pixels": 5,
+       "counted": 60434
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 192
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    }
+   }
+  },
+  "t2": {
+   "time_s": 6.5,
+   "frame": 195,
+   "boxes": {
+    "body": [
+     593,
+     83,
+     1175,
+     1020
+    ],
+    "face": [
+     818,
+     166,
+     967,
+     315
+    ],
+    "eyes": [
+     820,
+     179,
+     948,
+     307
+    ],
+    "hair": [
+     858,
+     172,
+     953,
+     267
+    ],
+    "hand_l": [
+     925,
+     466,
+     1049,
+     590
+    ],
+    "hand_r": [
+     587,
+     370,
+     712,
+     495
+    ]
+   },
+   "reference_silhouette_px": 121761,
+   "variants": {
+    "block_64": {
+     "regions": {
+      "body": {
+       "psnr_db": 14.97180596542066,
+       "ssim": 0.7333222696146623,
+       "edge_f": 0.2655674310996036,
+       "iou": 0.7036861512142684
+      },
+      "face": {
+       "psnr_db": 11.065423023838,
+       "ssim": 0.2950771944515991,
+       "edge_f": 0.3805353701002224,
+       "iou": 0.8522585128561501
+      },
+      "eyes": {
+       "psnr_db": 11.730978536636513,
+       "ssim": 0.310691907882276,
+       "edge_f": 0.4114642122105918,
+       "iou": 0.92631191760667
+      },
+      "hair": {
+       "psnr_db": 12.683395388040521,
+       "ssim": 0.35958561883012535,
+       "edge_f": 0.32371608392621326,
+       "iou": 0.9516897506925208
+      },
+      "hand_l": {
+       "psnr_db": 10.961695953452669,
+       "ssim": 0.3291637336202408,
+       "edge_f": 0.4612253629649823,
+       "iou": 0.8177427554651754
+      },
+      "hand_r": {
+       "psnr_db": 11.05382764999514,
+       "ssim": 0.5637937456254948,
+       "edge_f": 0.09039303084906045,
+       "iou": 0.6222080408423739
+      }
+     },
+     "silhouette": {
+      "iou": 0.7036861512142684,
+      "coverage": 0.9999814632880419,
+      "missing": 1.8536711958061503e-05,
+      "extra": 0.21763254171458957,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 42.357336597157556
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.06926882902693787,
+       "pixels": 1386,
+       "counted": 20009
+      },
+      "face": {
+       "fraction": 0.006950122649223222,
+       "pixels": 17,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.22717770034843204,
+       "pixels": 978,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.008942786490972528,
+       "pixels": 528,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.08426966292134831,
+       "pixels": 15,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 16.43222173204216,
+        "ssim": 0.758423723396447,
+        "edge_f": 0.2853246646478451,
+        "iou": 0.7318137422050639
+       },
+       "face": {
+        "psnr_db": 13.101826787192664,
+        "ssim": 0.4203907924509254,
+        "edge_f": 0.4426009859476813,
+        "iou": 0.8712128231261003
+       },
+       "eyes": {
+        "psnr_db": 14.51850289266812,
+        "ssim": 0.44789992110065924,
+        "edge_f": 0.5011960351229938,
+        "iou": 0.9358180592165757
+       },
+       "hair": {
+        "psnr_db": 17.331532877342877,
+        "ssim": 0.5701547117584429,
+        "edge_f": 0.4800136399802977,
+        "iou": 0.9646537396121884
+       },
+       "hand_l": {
+        "psnr_db": 13.110281220449775,
+        "ssim": 0.4155670185891398,
+        "edge_f": 0.4539796921061251,
+        "iou": 0.8411286222674123
+       },
+       "hand_r": {
+        "psnr_db": 12.248626786131565,
+        "ssim": 0.6189601099649913,
+        "edge_f": 0.12301336498589507,
+        "iou": 0.6667517549457562
+       }
+      },
+      "silhouette": {
+       "iou": 0.7318137422050639,
+       "coverage": 0.9999822095712506,
+       "missing": 1.7790428749386855e-05,
+       "extra": 0.19086700458325867,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "fail",
+      "flicker": "n/a"
+     }
+    },
+    "block_128": {
+     "regions": {
+      "body": {
+       "psnr_db": 17.16943204463218,
+       "ssim": 0.775224495754204,
+       "edge_f": 0.46317339452545836,
+       "iou": 0.8204767071223036
+      },
+      "face": {
+       "psnr_db": 12.45506572154936,
+       "ssim": 0.3256797067499883,
+       "edge_f": 0.543405233380481,
+       "iou": 0.9016321129245699
+      },
+      "eyes": {
+       "psnr_db": 12.543687881448617,
+       "ssim": 0.33459966413059533,
+       "edge_f": 0.5845867354247242,
+       "iou": 0.9375775626706379
+      },
+      "hair": {
+       "psnr_db": 13.169846751020902,
+       "ssim": 0.3800460007090948,
+       "edge_f": 0.49286793601247947,
+       "iou": 0.9596648044692737
+      },
+      "hand_l": {
+       "psnr_db": 12.78610441180593,
+       "ssim": 0.38365594766497657,
+       "edge_f": 0.656291432497521,
+       "iou": 0.875976030506628
+      },
+      "hand_r": {
+       "psnr_db": 13.435854893654138,
+       "ssim": 0.653343727870142,
+       "edge_f": 0.45125666412795123,
+       "iou": 0.7575757575757576
+      }
+     },
+     "silhouette": {
+      "iou": 0.8204767071223036,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.09012366479091552,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.55065078011868
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.02128829143970816,
+       "pixels": 426,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.023712183156173343,
+       "pixels": 58,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.044367015098722415,
+       "pixels": 191,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.0007113580163273602,
+       "pixels": 42,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.16853932584269662,
+       "pixels": 30,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 19.634537327911932,
+        "ssim": 0.8091959685130558,
+        "edge_f": 0.5805707119475735,
+        "iou": 0.8530961525503672
+       },
+       "face": {
+        "psnr_db": 15.477695204209203,
+        "ssim": 0.4661196668532271,
+        "edge_f": 0.6895982756606881,
+        "iou": 0.9217762093809734
+       },
+       "eyes": {
+        "psnr_db": 16.038675411579415,
+        "ssim": 0.47959172721461324,
+        "edge_f": 0.7378375592998986,
+        "iou": 0.947319434102755
+       },
+       "hair": {
+        "psnr_db": 18.892168926514504,
+        "ssim": 0.593220285657186,
+        "edge_f": 0.7549844685053045,
+        "iou": 0.9727374301675977
+       },
+       "hand_l": {
+        "psnr_db": 15.793573504948304,
+        "ssim": 0.5002054951298399,
+        "edge_f": 0.7298003798732462,
+        "iou": 0.9010350463047031
+       },
+       "hand_r": {
+        "psnr_db": 15.676551398127197,
+        "ssim": 0.7207757120316881,
+        "edge_f": 0.6087624585989992,
+        "iou": 0.8118104118104118
+       }
+      },
+      "silhouette": {
+       "iou": 0.8530961525503672,
+       "coverage": 0.9999911047856254,
+       "missing": 8.895214374637916e-06,
+       "extra": 0.061643697139198705,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "fail",
+      "flicker": "n/a"
+     }
+    },
+    "block_192": {
+     "regions": {
+      "body": {
+       "psnr_db": 18.31698777019175,
+       "ssim": 0.8014309733298326,
+       "edge_f": 0.6316750583712744,
+       "iou": 0.8718295836287971
+      },
+      "face": {
+       "psnr_db": 13.489335241228114,
+       "ssim": 0.37473884009711794,
+       "edge_f": 0.6704239629477761,
+       "iou": 0.9289758366191487
+      },
+      "eyes": {
+       "psnr_db": 13.460238685607962,
+       "ssim": 0.3719956935027663,
+       "edge_f": 0.6992603132541577,
+       "iou": 0.9562159422126473
+      },
+      "hair": {
+       "psnr_db": 13.585220435721894,
+       "ssim": 0.3852868147207359,
+       "edge_f": 0.6105815067110217,
+       "iou": 0.9700700248475266
+      },
+      "hand_l": {
+       "psnr_db": 13.743109456289,
+       "ssim": 0.4498604962347268,
+       "edge_f": 0.7608213423016241,
+       "iou": 0.9066904717158429
+      },
+      "hand_r": {
+       "psnr_db": 14.608077226842049,
+       "ssim": 0.6981884103159929,
+       "edge_f": 0.6141305888392767,
+       "iou": 0.8198183041722745
+      }
+     },
+     "silhouette": {
+      "iou": 0.8718295836287971,
+      "coverage": 0.999962926576084,
+      "missing": 3.707342391601198e-05,
+      "extra": 0.03919264582601904,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.49527821569972
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.009544750387286992,
+       "pixels": 191,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.0004088307440719542,
+       "pixels": 1,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.015098722415795587,
+       "pixels": 65,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.000372616103790522,
+       "pixels": 22,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.02247191011235955,
+       "pixels": 4,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 21.74549142987695,
+        "ssim": 0.8425467757275711,
+        "edge_f": 0.8050485591525993,
+        "iou": 0.9062213565536206
+       },
+       "face": {
+        "psnr_db": 17.447234857035507,
+        "ssim": 0.5511732458208126,
+        "edge_f": 0.8905380856060238,
+        "iou": 0.9501466275659824
+       },
+       "eyes": {
+        "psnr_db": 17.796498150012695,
+        "ssim": 0.555509347869549,
+        "edge_f": 0.9014304162166723,
+        "iou": 0.9666624413740652
+       },
+       "hair": {
+        "psnr_db": 20.210121357019688,
+        "ssim": 0.6426363193146246,
+        "edge_f": 0.880952380952381,
+        "iou": 0.9832843912355997
+       },
+       "hand_l": {
+        "psnr_db": 17.460394853677013,
+        "ssim": 0.5853075828661901,
+        "edge_f": 0.8862599915514412,
+        "iou": 0.9308111152835148
+       },
+       "hand_r": {
+        "psnr_db": 17.90565507839553,
+        "ssim": 0.7791868056811648,
+        "edge_f": 0.8845550571914024,
+        "iou": 0.8782169890664424
+       }
+      },
+      "silhouette": {
+       "iou": 0.9062213565536206,
+       "coverage": 0.9999911047856254,
+       "missing": 8.895214374637916e-06,
+       "extra": 0.014673955877822121,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_256": {
+     "regions": {
+      "body": {
+       "psnr_db": 19.118137998252696,
+       "ssim": 0.8203820985624605,
+       "edge_f": 0.7600892251269573,
+       "iou": 0.9046769143817535
+      },
+      "face": {
+       "psnr_db": 13.776830898676224,
+       "ssim": 0.3903659035422612,
+       "edge_f": 0.7620962548211997,
+       "iou": 0.9414931801866475
+      },
+      "eyes": {
+       "psnr_db": 13.533128687619309,
+       "ssim": 0.3784256212168164,
+       "edge_f": 0.7663165291924648,
+       "iou": 0.9611093401338858
+      },
+      "hair": {
+       "psnr_db": 13.760456735657709,
+       "ssim": 0.40707006186016914,
+       "edge_f": 0.6546994171040803,
+       "iou": 0.9745830023828436
+      },
+      "hand_l": {
+       "psnr_db": 14.579442846308961,
+       "ssim": 0.49290440304601,
+       "edge_f": 0.8467681934036195,
+       "iou": 0.9351492826677007
+      },
+      "hand_r": {
+       "psnr_db": 15.603577523320046,
+       "ssim": 0.7332574095860892,
+       "edge_f": 0.7440746392628794,
+       "iou": 0.8629189572619259
+      }
+     },
+     "silhouette": {
+      "iou": 0.9046769143817535,
+      "coverage": 0.9997960961684617,
+      "missing": 0.00020390383153834346,
+      "extra": 0.013374615768203098,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.68544835932062
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.006298425393651587,
+       "pixels": 126,
+       "counted": 20005
+      },
+      "face": {
+       "fraction": 0.0004088307440719542,
+       "pixels": 1,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.005342624854819977,
+       "pixels": 23,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.00020324514752210291,
+       "pixels": 12,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 23.77951359060603,
+        "ssim": 0.87743478721682,
+        "edge_f": 0.9075248249805766,
+        "iou": 0.9412547882033545
+       },
+       "face": {
+        "psnr_db": 18.71965167211012,
+        "ssim": 0.6142886930604332,
+        "edge_f": 0.9689811955058227,
+        "iou": 0.9652888318356868
+       },
+       "eyes": {
+        "psnr_db": 18.722124325760483,
+        "ssim": 0.6102495110172983,
+        "edge_f": 0.966508217651645,
+        "iou": 0.9745178183676076
+       },
+       "hair": {
+        "psnr_db": 21.10656030583187,
+        "ssim": 0.6839414808071526,
+        "edge_f": 0.9490006776250987,
+        "iou": 0.9878588448882333
+       },
+       "hand_l": {
+        "psnr_db": 19.90779882171856,
+        "ssim": 0.6894213175111293,
+        "edge_f": 0.9757084951579804,
+        "iou": 0.962094037809016
+       },
+       "hand_r": {
+        "psnr_db": 20.402437375853665,
+        "ssim": 0.8373770821731441,
+        "edge_f": 0.986848384384065,
+        "iou": 0.9272017045454546
+       }
+      },
+      "silhouette": {
+       "iou": 0.9412547882033545,
+       "coverage": 1.0,
+       "missing": 0.0,
+       "extra": 0.0003200381068629567,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_384": {
+     "regions": {
+      "body": {
+       "psnr_db": 20.082038382666568,
+       "ssim": 0.8490886999128563,
+       "edge_f": 0.8641634698385879,
+       "iou": 0.9374368077798788
+      },
+      "face": {
+       "psnr_db": 14.486966388740989,
+       "ssim": 0.4439290500863846,
+       "edge_f": 0.8322598548127282,
+       "iou": 0.9573221757322176
+      },
+      "eyes": {
+       "psnr_db": 14.16554799297176,
+       "ssim": 0.4211826920216107,
+       "edge_f": 0.8282568873529064,
+       "iou": 0.9708618684584571
+      },
+      "hair": {
+       "psnr_db": 14.045700481941585,
+       "ssim": 0.432811781944373,
+       "edge_f": 0.7225665950036669,
+       "iou": 0.9828355647099211
+      },
+      "hand_l": {
+       "psnr_db": 15.478209641960227,
+       "ssim": 0.5645482543422681,
+       "edge_f": 0.8729108068319189,
+       "iou": 0.9580391766928508
+      },
+      "hand_r": {
+       "psnr_db": 16.56303018368622,
+       "ssim": 0.7728474003551834,
+       "edge_f": 0.8035176433907364,
+       "iou": 0.8996649292628444
+      }
+     },
+     "silhouette": {
+      "iou": 0.9374368077798788,
+      "coverage": 0.9995643872689862,
+      "missing": 0.0004356127310137792,
+      "extra": 0.0031873003102202485,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.88246967502914
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.004700705105765865,
+       "pixels": 94,
+       "counted": 19997
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0023228803716608595,
+       "pixels": 10,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.00011855966938789337,
+       "pixels": 7,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": {
+      "reference": "block_512",
+      "regions": {
+       "body": {
+        "psnr_db": 26.841917423939382,
+        "ssim": 0.9158072066007319,
+        "edge_f": 0.947866731328698,
+        "iou": 0.9735620305100955
+       },
+       "face": {
+        "psnr_db": 21.433168573884988,
+        "ssim": 0.7165166826358403,
+        "edge_f": 0.9839866188160921,
+        "iou": 0.9858807474280915
+       },
+       "eyes": {
+        "psnr_db": 21.055331583116164,
+        "ssim": 0.6850879374272879,
+        "edge_f": 0.9809880875486541,
+        "iou": 0.9889724961079398
+       },
+       "hair": {
+        "psnr_db": 22.728175490937048,
+        "ssim": 0.7064474060296817,
+        "edge_f": 0.9624988883787027,
+        "iou": 0.9962238242361826
+       },
+       "hand_l": {
+        "psnr_db": 21.92704459323066,
+        "ssim": 0.771889678215883,
+        "edge_f": 0.9792143723691306,
+        "iou": 0.9785969084423306
+       },
+       "hand_r": {
+        "psnr_db": 24.381988858295568,
+        "ssim": 0.9098364118241025,
+        "edge_f": 0.9892897183561147,
+        "iou": 0.9708683473389356
+       }
+      },
+      "silhouette": {
+       "iou": 0.9735620305100955,
+       "coverage": 0.9999822095712506,
+       "missing": 1.7790428749386855e-05,
+       "extra": 7.736165801505458e-06,
+       "lost_parts": 0,
+       "lost_part_list": [],
+       "min_part_area_px": 62
+      }
+     },
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "block_512": {
+     "regions": {
+      "body": {
+       "psnr_db": 20.66431567061908,
+       "ssim": 0.8704513748577143,
+       "edge_f": 0.908263192183496,
+       "iou": 0.9536892111907253
+      },
+      "face": {
+       "psnr_db": 14.907665394977016,
+       "ssim": 0.5031577085304787,
+       "edge_f": 0.8460322927222407,
+       "iou": 0.9633226027758721
+      },
+      "eyes": {
+       "psnr_db": 14.540408669279689,
+       "ssim": 0.48025612923138467,
+       "edge_f": 0.8354940703787546,
+       "iou": 0.9729168019744106
+      },
+      "hair": {
+       "psnr_db": 14.455300500062956,
+       "ssim": 0.48162900318318747,
+       "edge_f": 0.7141486032537799,
+       "iou": 0.9865609924190214
+      },
+      "hand_l": {
+       "psnr_db": 15.904694969852219,
+       "ssim": 0.6099411287514912,
+       "edge_f": 0.908229880807797,
+       "iou": 0.9662548960530281
+      },
+      "hand_r": {
+       "psnr_db": 16.93423778484965,
+       "ssim": 0.7916416305597639,
+       "edge_f": 0.8474583257851306,
+       "iou": 0.912689393939394
+      }
+     },
+     "silhouette": {
+      "iou": 0.9536892111907253,
+      "coverage": 0.9991843846738465,
+      "missing": 0.0008156153261534849,
+      "extra": 0.001839962726935317,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 41.95292994104144
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.00415394624893649,
+       "pixels": 83,
+       "counted": 19981
+      },
+      "face": {
+       "fraction": 0.0008176614881439084,
+       "pixels": 2,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0032520325203252032,
+       "pixels": 14,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.0002540564344026286,
+       "pixels": 15,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_720p": {
+     "regions": {
+      "body": {
+       "psnr_db": 34.68794298923653,
+       "ssim": 0.9813128423820776,
+       "edge_f": 0.9907383340949657,
+       "iou": 0.992907278034701
+      },
+      "face": {
+       "psnr_db": 28.237016213693977,
+       "ssim": 0.9254322096467323,
+       "edge_f": 0.998553432585946,
+       "iou": 0.9965243836211578
+      },
+      "eyes": {
+       "psnr_db": 27.989581087817406,
+       "ssim": 0.9149896363460626,
+       "edge_f": 0.9991884752593885,
+       "iou": 0.9974211465978973
+      },
+      "hair": {
+       "psnr_db": 27.77270328117895,
+       "ssim": 0.9064723230120814,
+       "edge_f": 0.9996434937611408,
+       "iou": 0.9986028641285365
+      },
+      "hand_l": {
+       "psnr_db": 28.78917585044176,
+       "ssim": 0.9447929809391162,
+       "edge_f": 0.992235294117647,
+       "iou": 0.9933788537140492
+      },
+      "hand_r": {
+       "psnr_db": 33.19998201124652,
+       "ssim": 0.9873624051782408,
+       "edge_f": 1.0,
+       "iou": 0.9905718384914941
+      }
+     },
+     "silhouette": {
+      "iou": 0.992907278034701,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 0.0,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 50.78322082952941
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0032482134825845784,
+       "pixels": 65,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0004645760743321719,
+       "pixels": 2,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_1080p": {
+     "regions": {
+      "body": {
+       "psnr_db": 41.59544046603277,
+       "ssim": 0.9976617929290079,
+       "edge_f": 0.9996013776144457,
+       "iou": 0.9973771781715653
+      },
+      "face": {
+       "psnr_db": 34.65185614784755,
+       "ssim": 0.9832765320656475,
+       "edge_f": 0.999471019421144,
+       "iou": 0.9985881841876629
+      },
+      "eyes": {
+       "psnr_db": 34.39804672257716,
+       "ssim": 0.9806091718421455,
+       "edge_f": 0.9994616902924816,
+       "iou": 0.9989419388969712
+      },
+      "hair": {
+       "psnr_db": 34.21521038904618,
+       "ssim": 0.9770579767988057,
+       "edge_f": 0.9991226530970346,
+       "iou": 0.999534450651769
+      },
+      "hand_l": {
+       "psnr_db": 36.59160457802171,
+       "ssim": 0.9929921489107366,
+       "edge_f": 0.999299474176539,
+       "iou": 0.9982405299109915
+      },
+      "hand_r": {
+       "psnr_db": 40.03333592009639,
+       "ssim": 0.9974617665759664,
+       "edge_f": 1.0,
+       "iou": 0.9977454396392703
+      }
+     },
+     "silhouette": {
+      "iou": 0.9973771781715653,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 8.201359785452427e-06,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.97332896793998
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0032981859977012644,
+       "pixels": 66,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 8.468547813420955e-05,
+       "pixels": 5,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": null,
+     "flicker": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_1440p": {
+     "regions": {
+      "body": {
+       "psnr_db": 38.29359429483673,
+       "ssim": 0.9945474034293035,
+       "edge_f": 0.9983568392728007,
+       "iou": 0.9936521959639091
+      },
+      "face": {
+       "psnr_db": 32.03390171214806,
+       "ssim": 0.9743175266710439,
+       "edge_f": 0.9989388135343039,
+       "iou": 0.9960403558255587
+      },
+      "eyes": {
+       "psnr_db": 31.778598026018482,
+       "ssim": 0.9711786437228438,
+       "edge_f": 0.9990088356800093,
+       "iou": 0.9975551737808908
+      },
+      "hair": {
+       "psnr_db": 31.71071166888733,
+       "ssim": 0.9678227328092673,
+       "edge_f": 0.9984276041667313,
+       "iou": 0.9970926851959531
+      },
+      "hand_l": {
+       "psnr_db": 32.74639230794576,
+       "ssim": 0.983712734102467,
+       "edge_f": 0.9954293135499267,
+       "iou": 0.9925803792250618
+      },
+      "hand_r": {
+       "psnr_db": 36.53753198697891,
+       "ssim": 0.9946592393468664,
+       "edge_f": 0.9993781094527363,
+       "iou": 0.9928600571195431
+      }
+     },
+     "silhouette": {
+      "iou": 0.9936521959639091,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 8.199611338422558e-06,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.85709474305745
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.003398131027934636,
+       "pixels": 68,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    },
+    "render_2160p": {
+     "regions": {
+      "body": {
+       "psnr_db": 41.60671520829135,
+       "ssim": 0.9977130312701331,
+       "edge_f": 0.9996354652587162,
+       "iou": 0.9973771781715653
+      },
+      "face": {
+       "psnr_db": 34.666388674103466,
+       "ssim": 0.9834149864502374,
+       "edge_f": 0.999470859475395,
+       "iou": 0.9985881841876629
+      },
+      "eyes": {
+       "psnr_db": 34.41657709844108,
+       "ssim": 0.9807459974388143,
+       "edge_f": 0.9994612068965517,
+       "iou": 0.9989419388969712
+      },
+      "hair": {
+       "psnr_db": 34.216532350093004,
+       "ssim": 0.9772218500850277,
+       "edge_f": 0.9991208018287322,
+       "iou": 0.999534450651769
+      },
+      "hand_l": {
+       "psnr_db": 36.5946639602131,
+       "ssim": 0.9930821663452333,
+       "edge_f": 0.9993004785124623,
+       "iou": 0.9982405299109915
+      },
+      "hand_r": {
+       "psnr_db": 40.017742361167606,
+       "ssim": 0.9976146851062373,
+       "edge_f": 1.0,
+       "iou": 0.9977454396392703
+      }
+     },
+     "silhouette": {
+      "iou": 0.9973771781715653,
+      "coverage": 1.0,
+      "missing": 0.0,
+      "extra": 8.201359785452427e-06,
+      "lost_parts": 0,
+      "lost_part_list": [],
+      "min_part_area_px": 62
+     },
+     "validity": {
+      "ok": true,
+      "problems": [],
+      "std": 52.948896119007976
+     },
+     "colour_bleeding": {
+      "hair": {
+       "fraction": 0.0032981859977012644,
+       "pixels": 66,
+       "counted": 20011
+      },
+      "face": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 2446
+      },
+      "skin": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 4305
+      },
+      "clothes": {
+       "fraction": 8.468547813420955e-05,
+       "pixels": 5,
+       "counted": 59042
+      },
+      "eyes": {
+       "fraction": 0.0,
+       "pixels": 0,
+       "counted": 178
+      }
+     },
+     "vs_block_finest": null,
+     "verdict": {
+      "validity": "ok",
+      "missing_geometry": "ok",
+      "colour_bleeding": "ok",
+      "flicker": "n/a"
+     }
+    }
+   }
+  }
+ },
+ "sequence": {
+  "frames": [
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52
+  ],
+  "region_box": [
+   634,
+   53,
+   1203,
+   1033
+  ],
+  "baseline": "render_1080p",
+  "variants": {
+   "block_64": {
+    "diffs": [
+     10.510046397188049,
+     8.126850570280837,
+     7.95965999605466,
+     8.431650505720741,
+     8.769822267852659,
+     8.461993452530397,
+     8.522135298231769
+    ],
+    "mean": 8.683165498265588,
+    "median": 8.461993452530397,
+    "max": 10.510046397188049,
+    "outliers": [],
+    "max_over_median": 1.2420296063979133,
+    "relative": [
+     0.7227249691497388,
+     0.6941112404983044,
+     0.6828192612603828,
+     0.7473491144180182,
+     0.7569700208842675,
+     0.7955514938779724,
+     0.8035884675951785
+    ],
+    "relative_max_over_median": 1.0752517827240025,
+    "relative_outliers": []
+   },
+   "block_128": {
+    "diffs": [
+     10.636545531006778,
+     8.334359316380331,
+     8.457399885226497,
+     8.641059239266884,
+     8.912145852013918,
+     8.43808371292278,
+     8.468052792224096
+    ],
+    "mean": 8.841092332720184,
+    "median": 8.468052792224096,
+    "max": 10.636545531006778,
+    "outliers": [],
+    "max_over_median": 1.2560792654450537,
+    "relative": [
+     0.7314237016892137,
+     0.7118344841981562,
+     0.7255178669285394,
+     0.765910300209688,
+     0.7692547266838129,
+     0.7933036276783849,
+     0.7984887975470593
+    ],
+    "relative_max_over_median": 1.0425356563666164,
+    "relative_outliers": []
+   },
+   "block_192": {
+    "diffs": [
+     10.700797442702916,
+     8.463361948997525,
+     8.575994772425666,
+     8.521715503389405,
+     8.768806620996378,
+     8.279421116530969,
+     8.393586354506652
+    ],
+    "mean": 8.81481196564993,
+    "median": 8.521715503389405,
+    "max": 10.700797442702916,
+    "outliers": [],
+    "max_over_median": 1.2557093038892002,
+    "relative": [
+     0.7358419943535378,
+     0.7228525503701756,
+     0.7356915267716398,
+     0.7553321298670183,
+     0.7568823550002246,
+     0.7783870165642133,
+     0.7914670396802195
+    ],
+    "relative_max_over_median": 1.04783976264794,
+    "relative_outliers": []
+   },
+   "block_256": {
+    "diffs": [
+     10.811441348947312,
+     8.524977147519815,
+     8.661912913812273,
+     8.587614389727772,
+     8.768969958035939,
+     8.173440638786271,
+     8.281808148918618
+    ],
+    "mean": 8.830023506535428,
+    "median": 8.587614389727772,
+    "max": 10.811441348947312,
+    "outliers": [],
+    "max_over_median": 1.258957477396704,
+    "relative": [
+     0.743450439711922,
+     0.7281150812251483,
+     0.7430620126792725,
+     0.7611731540309938,
+     0.7568964534891645,
+     0.7684232972745838,
+     0.7809269961587718
+    ],
+    "relative_max_over_median": 1.0317487848685651,
+    "relative_outliers": []
+   },
+   "block_384": {
+    "diffs": [
+     10.964942774649403,
+     8.688375078010115,
+     8.775518408593664,
+     8.653566240450484,
+     8.780861041569528,
+     8.16054640077472,
+     8.216227267673327
+    ],
+    "mean": 8.891433887388748,
+    "median": 8.688375078010115,
+    "max": 10.964942774649403,
+    "outliers": [],
+    "max_over_median": 1.2620245645703279,
+    "relative": [
+     0.7540059890370578,
+     0.742070836809265,
+     0.7528076576013168,
+     0.7670188727545588,
+     0.7579228361769589,
+     0.7672110497858505,
+     0.7747430952913004
+    ],
+    "relative_max_over_median": 1.0221925746414828,
+    "relative_outliers": []
+   },
+   "block_512": {
+    "diffs": [
+     11.030532088160395,
+     8.779052340303432,
+     8.788227335820093,
+     8.64230504286073,
+     8.768794051504608,
+     8.109401540475591,
+     8.189560507155411
+    ],
+    "mean": 8.90112470089718,
+    "median": 8.768794051504608,
+    "max": 11.030532088160395,
+    "outliers": [],
+    "max_over_median": 1.2579303406342064,
+    "relative": [
+     0.7585162483444257,
+     0.7498155475642001,
+     0.7538978926496057,
+     0.76602072345505,
+     0.7568812700605124,
+     0.7624026827924932,
+     0.77222857276022
+    ],
+    "relative_max_over_median": 1.0180778255518237,
+    "relative_outliers": []
+   },
+   "render_720p": {
+    "diffs": [
+     14.28238980309171,
+     11.46641492772856,
+     11.398333838456297,
+     11.057225289623759,
+     11.360003057637819,
+     10.408096745095225,
+     10.359964683834868
+    ],
+    "mean": 11.476061192209746,
+    "median": 11.360003057637819,
+    "max": 14.28238980309171,
+    "outliers": [],
+    "max_over_median": 1.2572522851117585,
+    "relative": [
+     0.9821307480227399,
+     0.9793421720659139,
+     0.9778058227401332,
+     0.9800699782935861,
+     0.9805423062343316,
+     0.9785137462510018,
+     0.9768852351300253
+    ],
+    "relative_max_over_median": 1.002847396993988,
+    "relative_outliers": []
+   },
+   "render_1080p": {
+    "diffs": [
+     14.542248913238405,
+     11.708282615401169,
+     11.657052528603707,
+     11.282077335820093,
+     11.585428783042214,
+     10.636638253649437,
+     10.605099054911948
+    ],
+    "mean": 11.716689640666711,
+    "median": 11.585428783042214,
+    "max": 14.542248913238405,
+    "outliers": [],
+    "max_over_median": 1.2552188775718114
+   }
+  }
+ },
+ "sheets": [
+  "docs\\images\\compare_t0_body.png",
+  "docs\\images\\compare_t0_crops.png",
+  "docs\\images\\compare_t1_body.png",
+  "docs\\images\\compare_t1_crops.png",
+  "docs\\images\\compare_t2_body.png",
+  "docs\\images\\compare_t2_crops.png"
+ ]
+}

@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![Minecraft Bedrock](https://img.shields.io/badge/Minecraft-Bedrock-brightgreen.svg)](https://www.minecraft.net/)
-[![Release v6.42.0](https://img.shields.io/badge/Release-v6.42.0-blue.svg)](#-releases)
+[![Release v6.43.0](https://img.shields.io/badge/Release-v6.43.0-blue.svg)](#-releases)
 [![CI](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml/badge.svg)](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml)
 [![AI Generated](https://img.shields.io/badge/Made%20by-AI-blueviolet.svg)](#)
 
@@ -54,7 +54,7 @@
   <b>How different kinds of footage look</b> (real in-game recordings, Windows 11, v6.37.0): source, block mode (128×72, 20 fps, <code>--flat-areas smooth</code>; <code>off</code> for space) and image mode (256×144, 30 fps). In v6.37.0 the image-mode screen faced sideways for about the first 1.5 s of a play (fixed in v6.37.1), so every clip starts after that point. All footage is CC0, public domain or CC BY from Wikimedia Commons (<a href="docs/images/genres/CREDITS.md">credits and licenses</a>)</sub>
 </p>
 
-**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.42.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.42.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.42.0-windows-x64.zip` (Python 不要) を使ってください。
+**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.43.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.43.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.43.0-windows-x64.zip` (Python 不要) を使ってください。
 Download the sample add-on or the Windows app (no Python needed) from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest).
 
 > **画像モード (30 fps のテクスチャ再生、新しい方式)** — Windows 版・ブラウザ版の「画像モードのアドオンも作る」か `convert_image_mode.py` で作れます。ブロックモードと同じ操作 (コマンド・時計のリモコン・音量・シーク・10 言語) に対応し、長い動画では画質・なめらかさ・長さのどれを優先するかを選べます。
@@ -65,7 +65,7 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 ## 🚀 クイックスタート / Quick start
 
 **A. サンプルを試す (変換は不要・約 3 分) / Try the sample (no conversion)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.42.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.42.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.43.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.43.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
    Download a sample `.mcaddon` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and double-click it to import it into Minecraft Bedrock.
 2. 新しいワールドを作り、**ビヘイビアーパックとリソースパックの両方** を有効にします (スーパーフラットがおすすめ)。**チートは不要** です (v6.31.0 以前の版はチートが必要)。
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
@@ -75,8 +75,8 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*) and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.42.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は別に必要** です: `winget install Gyan.FFmpeg` を実行するか、`ffmpeg.exe` を EXE と同じフォルダに置きます。
-   Unzip `BlockVideoPlayer-v6.42.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is required separately**: run `winget install Gyan.FFmpeg` or put `ffmpeg.exe` next to the EXE.
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.43.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は別に必要** です: `winget install Gyan.FFmpeg` を実行するか、`ffmpeg.exe` を EXE と同じフォルダに置きます。
+   Unzip `BlockVideoPlayer-v6.43.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is required separately**: run `winget install Gyan.FFmpeg` or put `ffmpeg.exe` next to the EXE.
 2. 初めて起動すると **はじめてガイド** が開きます (左上のボタンでいつでも開けます): 環境 (FFmpeg・GPU・メモリ・AI の切り抜き・保存先の空き・Minecraft) を自動で調べ、動画を選ぶと勧める設定とアドオンの大きさの見込みを出し、作り終わると「保存先を開く」「Minecraft に読み込む」と再生のコマンドを案内します。ガイドを使わないときは「動画を追加」→「動画の縦横比に合わせる」→「.mcaddon を作成」。画面の **再生負荷の目安** が「重い」なら幅・高さ・fps を下げます。
    Add a video → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 3. できた `.mcaddon` を A の 2〜3 と同じように使います。うまくいかないときは [既知の問題](docs/KNOWN_ISSUES.md) を見てください。
@@ -112,10 +112,10 @@ Python で動かす方法・GPU の設定は [インストールと使い方](#-
 リリースページでは各ファイルの横に SHA-256 が表示されます (`SHA256SUMS.txt` が付いている版はそのファイルにも)。手元のファイルの値と一致すれば、壊れても書き換えられてもいません。
 Each file on the release page shows its SHA-256; it must match the value you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.42.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.43.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.42.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.43.0-windows-x64.zip
 ```
 
 ### 🖼 画像モード (試作) / Image mode (experimental)
@@ -225,6 +225,7 @@ python video_player_gui.py
 画面右上の **🌐 言語 (Language)** で表示言語を切り替えられます。初回は Windows の表示言語に合わせて選ばれ、選んだ言語は次回以降も使われます (入力中の内容はそのまま引き継がれます)。
 
 1. **動画リスト**: 「動画を追加」で動画を選びます (複数可)。「ID編集」で動画 ID (英小文字・数字・`_`)、「サムネ秒編集」でアイコンに使う場面を変更できます。
+   - **字幕**: 動画と同じフォルダ・同じ名前の `.srt`・`.vtt` (例 `movie.mp4` に `movie.srt`) を自動で使います。別のファイルは「字幕を選ぶ…」、使わないときは「字幕を外す」。ブラウザ版では動画と一緒に選びます ([字幕](docs/SUBTITLES.md))。
 2. **出力 .mcaddon**: 保存先を指定します。
 3. **パック名・実行コマンド**: パック表示名と、ゲーム内コマンドの接頭辞 (既定 `badapple`) を設定します。**ゲーム内の言語** は、各プレイヤーのゲーム言語で表示する (10 言語、既定) か、この画面の言語に固定する (全員がその言語で表示され、言語ファイルが 1 つになるのでパックが約 20 KB 軽くなる) かを選べます。
 4. **変換・再生設定**:
@@ -292,6 +293,9 @@ python video_player_gui.py
 | `/badapple:render auto\|rect\|list\|block` | 描画方式を切り替える (既定 `auto`。下の「描画方式」を参照) |
 | `/badapple:bench` | スクリーンの範囲で置き方ごとの速さを計り、`auto` が使う費用 (1 回あたり・1 ブロックあたり) を求めてワールドに保存 |
 | `/badapple:stats` | 直前の再生 (再生中でも可) の計測結果を表示: 実効 fps・サーバーの TPS・映像の遅れ (実時間との差)・予定より遅れたフレーム・1 フレームのスクリプト時間 ([性能の測り方](docs/PERFORMANCE.md)) |
+| `/badapple:film [速さ] [秒]` | 打った人の視点で、画面を決まったカメラワーク (正面 → 回り込み → 寄り → 引き) で撮る。もう一度打つと止まる |
+| `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
+| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
 **描画方式**: `rect` は同じ色の変化を箱にまとめて `fillBlocks` で置き、`list` は色ごとの座標リストを `fillBlocks(ListBlockVolume)` で置き、`block` は 1 個ずつ置きます。既定の **`auto`** は、フレームごとに 3 つの方式の時間を見積もって一番速いものを選びます (細かい模様では座標リスト、大きな面や立体では箱になりやすい)。見積もりには「1 回の呼び出しの費用」と「1 ブロックの費用」を使い、初期値は Windows 版の実測値です。お使いの端末で `/badapple:bench` を一度実行すると、その端末で測った値に置き換わります (ワールドに保存)。描画方式を固定したいときは `render rect` などで選べます。
 
@@ -420,7 +424,7 @@ It stays on these versions because the main addition in newer ones (`cloneBlocks
 3. Run `python video_player_gui.py` (switch the UI language with **🌐 Language** at the top right — it follows your Windows display language by default), add videos, choose a quality preset / palette / dithering / device, and press **".mcaddon を作成"** (Create .mcaddon).
 4. Import the `.mcaddon` and enable both the Behavior Pack and the Resource Pack. Cheats are not needed (they are for `/scriptevent` and for versions up to v6.31.0).
 5. Stand where the screen should be and run `/badapple:setup` (`badapple` is the command prefix set in the GUI; `/scriptevent badapple:setup` also works with cheats on). The screen is built horizontally at your foot level, extending east (+X) and north (−Z); blocks in that area are overwritten.
-6. Use a compass to open the remote control, or use `/badapple:start`, `/badapple:list`, `/badapple:play <id>`, `/badapple:remote`, `/badapple:stop`.
+6. Use a compass to open the remote control, or use `/badapple:start`, `/badapple:list`, `/badapple:play <id>`, `/badapple:remote`, `/badapple:stop`. Subtitles: put a `.srt` or `.vtt` with the same name next to the video (in the web version, choose it together with the video); `/badapple:subtitles off` hides them for you.
 7. **3D holograms**: choose a **Display mode** (relief / extrude / inflate) and a **Depth** in the GUI, or add a `.vox` file. `setup` builds the volume 2 blocks north of you, centred, from your feet upward (moved down if it would exceed the build height). The default `auto` render mode picks the fastest placement (boxes, per-colour position lists or one by one) for every frame from a cost model; run `/scriptevent badapple:bench` once to measure your device (saved in the world), or force a mode with `/scriptevent badapple:render rect|list|block`. 3D display modes switch dithering off by default. Preview any converted file without Minecraft: `python scripts/preview_volume.py out.js --output preview.gif`.
 
 8. **Measuring performance**: the GUI shows a **playback load estimate** for the chosen size / fps, and *Match video aspect ratio* removes black bars (e.g. 1920×1080 → 128×72). After playing, `/scriptevent badapple:stats` prints the effective fps, server TPS, how far the video has fallen behind real time, late frames and script time per frame. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for how conversion speed and in-game performance are measured.
@@ -655,12 +659,12 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 | **A. すぐ遊べる** | 劇場キット | 新規 | 暗い部屋・スクリーン・座席の `.mcstructure` を同梱し、読み込むだけで上映会場ができる |
 | | 端末ごとの推奨 | 一部 (プリセットはある) | `stats` の結果から「この端末なら幅・fps はここまで」と勧める。画像モードは TODO の P2-3 (Tier 別のサブパック) とまとめる |
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
-| **B. 作る人向け** | スクリーンをコマンドで操作 | 新規 (リモコン画面だけ) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek\|select\|loop` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
-| | プレイリスト | 一部 (ループはある) | スクリーンごとに動画の並び・続けて再生・全体のループ |
-| | 字幕 | 未実装 (TODO の P3-2) | 変換ツールで `.srt` を読み、actionbar に時間を合わせて出す |
+| **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek …`・`screenset`・`screennear`・`screenall` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
+| | プレイリスト | 実装済み (スクリーンブロック) | スクリーンごとに動画の並び・続けて再生・全体のループ。操作画面の「プレイリスト」と `/badapple:screen <番号> list` |
+| | 字幕 | 実装済み (ブロック) | `.srt`・`.vtt` を読み、actionbar に時間を合わせて出す。`/badapple:subtitles` で人ごとに切り替え ([字幕](docs/SUBTITLES.md)) |
 | | サイネージ | 新規 | 画像のスライドショーを流し続ける (サーバーのロビー向け) |
-| **C. 見せる** | プレビューの動画を書き出す | 一部 (`scripts/make_demo_video.py`) | ゲーム内と同じ規則で復元した MP4 を、変換ツールの画面から書き出す。縦 9:16 (Shorts・TikTok) と、任意の小さなクレジット |
-| | 撮影用のカメラ | 新規 | `/camera` でスクリーンのまわりを自動で回り、録画しやすくする |
+| **C. 見せる** | プレビューの動画を書き出す | 実装済み (Windows 版の「動画を書き出す」) | ゲーム内と同じ規則で復元した MP4 を、変換ツールの画面から書き出す。縦 9:16 (Shorts・TikTok) と、任意の小さなクレジット |
+| | 撮影用のカメラ | 実装済み (`/badapple:film`) | スクリーンのまわりを決まったカメラワークで回り、録画しやすくする (Minecraft の `/camera` と名前がぶつかるので `film`) |
 | | 音のビジュアライザ | 新規 | 変換ツールで音の大きさ・帯域を先に計算して映像にし、ゲーム内では普通の動画として流す (ゲーム内で音は解析しない) |
 | | 1 コマを建築として保存 | 新規 | 好きなフレームをピクセルアートの `.mcstructure` に |
 | | パレットの追加 | 一部 (ガラスはある) | サバイバルで手に入るブロックだけ・光るブロック中心 (夜でも見える) |
@@ -693,6 +697,7 @@ This project is licensed under the [MIT License](LICENSE).
 すべての版の変更点は [CHANGELOG.md](CHANGELOG.md) にあります / Full history: [CHANGELOG.md](CHANGELOG.md).
 
 
+- **v6.43.0**: 撮影用のカメラ (/<ns>:film)・Windows 版の動画の書き出し、スクリーンのコマンド (screen・screennear・screenall・screenset) とスコアボード・終わったときのコマンド、スクリーンのプレイリスト、字幕 (.srt・.vtt)、MMD の見せ方を選ぶ。実機の確認で見つけた、撮影の後に視点が戻らない・数を渡すと構文エラーになる不具合と、ブラウザ版の画像モードが作れなかったのを直した
 - **v6.42.0**: 置く前に場所と向きを確かめる setup (粒の枠と確かめの画面)・手順書の本・天井に貼る setup ceiling。画像モードの MMD の人物を表情・口・髪とスカートの揺れ・カメラ・BVH つきに (試作)。MMD を動画に描く scripts/render_mmd.py と、Tier ごとの大きさのサブパック (試作)。
 - **v6.41.2**: 壊れた .vox で、生のエラーではなく理由を出す。画像モードで SIZE の外のボクセルがある .vox を変換できる。既知の問題・ストアの文・ブラウザ版の説明 (チート・利用数) とパックの変更履歴を直した (外部の監査の #210〜#216)。
 - **v6.41.1**: v6.41.0 の Windows 版 (EXE) の画面で .mcaddon を作れなかったのを直した。外部の監査の 51 件 (途中で切れた・壊れた動画、アナモルフィックの動画、引数の範囲、リモコンとスクリーンブロックの権限、ブラウザ版の止まる・中止 など) を直した。

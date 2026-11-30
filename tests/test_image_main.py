@@ -66,7 +66,9 @@ const player = {
 export const world = {
   getAbsoluteTime: () => globalThis.__time,
   getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => dynamic.set(k, v),
-  getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension, getAllPlayers: () => [player],
+  getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension,
+  // globalThis.__gone: プレイヤーがワールドを出た (撮影用のカメラの後片付けの確かめ)
+  getAllPlayers: () => (globalThis.__gone ? [] : [player]),
   sendMessage: (m) => log.messages.push(m.rawtext[0].translate + " " + JSON.stringify(m.rawtext[0].with ?? {})),
   afterEvents: { worldLoad: { subscribe: (h) => { worldLoad = h; } }, entityLoad: { subscribe: (h) => { entityLoad = h; } },
                  playerSpawn: { subscribe: (h) => { playerSpawn = h; } },
@@ -85,6 +87,8 @@ export const CustomCommandParamType = { String: "String", Float: "Float", Intege
 export const CustomCommandStatus = { Success: 0 };
 export function loadWorld() { worldLoad?.(); }
 export function join() { playerSpawn?.({ player, initialSpawn: true }); }
+// 死んで生き返った (initialSpawn: false)
+export function respawn() { playerSpawn?.({ player, initialSpawn: false }); }
 export const playerEntity = player;
 // ワールドを開き直したときのように、スクリプトの登録を消す (dynamic property・時計・エンティティは残す)
 export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad = null; }
@@ -133,6 +137,9 @@ globalThis.__maxFrame = Number(process.argv[3] ?? 299);
 globalThis.__now = 1000000;
 Date.now = () => globalThis.__now;
 const out = [];
+// 再生の記録 (trace) は console.log に出る。標準出力は結果の JSON だけにしたいので、ここで受け取って log.console に入れる
+const consoleLines = [];
+console.log = (...args) => consoleLines.push(args.join(" "));
 let mock = null;
 async function load(n) {
   if (!mock) {
@@ -155,6 +162,9 @@ for (const step of steps) {
   if (step.unload) mock.unloadAll();
   if (step.load) mock.loadAll();
   if (step.join) mock.join();
+  if (step.respawn) mock.respawn();
+  if ("gone" in step) globalThis.__gone = step.gone;
+  if (step.dim) mock.playerEntity.dimension = { ...mock.playerEntity.dimension, id: step.dim };
   if (step.answers) globalThis.__answers = [...step.answers];
   if (step.use) { globalThis.__itemUse?.({ itemStack: { typeId: step.use }, source: mock.playerEntity }); await new Promise((r) => setTimeout(r, 0)); }
   if (step.forms) out.push({ label: "forms", forms: globalThis.__forms ?? [] });
@@ -174,7 +184,7 @@ for (const step of steps) {
     out.push({ label: step.snap, type: e?.typeId ?? null, props: e ? { ...e.properties } : null, time: globalThis.__time });
   }
 }
-console.log(JSON.stringify({ snaps: out, log: mock.log }));
+process.stdout.write(JSON.stringify({ snaps: out, log: { ...mock.log, console: consoleLines } }));
 """
 
 
@@ -183,6 +193,8 @@ def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.j
     work = tmp_path / "work"
     (work / "node_modules" / "@minecraft" / "server").mkdir(parents=True)
     shutil.copy(main, work / "image_main.js")
+    # image_main.js が import する撮影用のカメラの計算 (パックでも BP_image/scripts に並べて入れる)
+    shutil.copy(ROOT / "film_shots.js", work / "film_shots.js")
     (work / "image_videos.js").write_text(
         f'export const NAMESPACE = "bvpimg";\nexport const IMAGE_VIDEOS = {json.dumps(videos)};\n', encoding="utf-8")
     (work / "node_modules" / "@minecraft" / "server" / "index.js").write_text(MOCK, encoding="utf-8")
@@ -501,3 +513,49 @@ def test_camera_turned_on_while_stopped_starts_when_playing(tmp_path):
                          {"cmd": "start"}, {"tick": 5}], videos=[CAMERA_VIDEO])
     assert any("camera_waiting" in m for m in out["log"]["playerMessages"])
     assert any(c[0] == "minecraft:free" for c in out["log"]["cameras"])
+
+
+def traces(out):
+    """image_main.js の再生の記録 (console.log) のうち "[bvpimg] <出来事> ..." の出来事の名前だけ。"""
+    return [line.split()[1] for line in out["log"]["console"] if line.startswith("[bvpimg] ")]
+
+
+def test_trace_records_start_pause_resume_seek_stop_and_audio_chunks(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 100}, {"cmd": "pause"}, {"tick": 2},
+                         {"cmd": "resume"}, {"tick": 2}, {"cmd": "seek", "arg": "8"}, {"tick": 2}, {"cmd": "stop"}])
+    names = [n for n in traces(out) if n != "world_load"]       # 最初の world_load は、動かし始めの読み込み
+    # 置く・始める・音声のチャンク 0 (始めた時)・チャンク 1 (4 秒) ・止める・再開 (チャンクの頭へ戻るので、チャンク 0 を鳴らし直す)…
+    assert names[:2] == ["setup", "start"]
+    assert names.index("audio_chunk") < names.index("pause")
+    assert names.count("audio_chunk") >= 2
+    for expected in ("pause", "resume", "seek", "stop"):
+        assert expected in names
+    assert names.index("pause") < names.index("resume") < names.index("seek") < names.index("stop")
+    start = next(line for line in out["log"]["console"] if line.startswith("[bvpimg] start "))
+    # どの行も、動画・コマ・再生位置 (ms)・今の時刻 (ms) を持つ (録画や Content Log の時刻と合わせるため)
+    for key in ("video=demo", "frame=0", "playMs=0", "now="):
+        assert key in start
+    chunks = [line for line in out["log"]["console"] if line.startswith("[bvpimg] audio_chunk ")]
+    assert "chunk=0" in chunks[0] and "chunk=1" in chunks[1]
+
+
+def test_trace_records_the_end_of_the_video_once(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 260}])
+    names = traces(out)
+    assert names.count("end") == 1
+    end = next(line for line in out["log"]["console"] if line.startswith("[bvpimg] end "))
+    assert "frame=299" in end
+
+
+def test_trace_records_when_the_screen_cannot_be_written_and_when_it_works_again(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 5}, {"unload": True}, {"tick": 60},
+                         {"load": True}, {"tick": 3}])
+    names = traces(out)
+    # 遠くにいる間は毎 tick 書き直しを試すが、記録は切り替わりの 2 回だけ
+    assert names.count("entity_unavailable") == 1 and names.count("entity_available") == 1
+    assert names.index("entity_unavailable") < names.index("entity_available")
+
+
+def test_trace_records_the_world_reload(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 60}, {"reload": 0}, {"tick": 25}])
+    assert "world_load" in traces(out)

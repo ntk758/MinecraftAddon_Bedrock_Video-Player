@@ -46,11 +46,18 @@ def parse_args(argv=None):
     parser.add_argument("--height", type=int, default=None)
     parser.add_argument("--fps", type=float, default=None)
     parser.add_argument("--seconds", type=float, default=None, help="長さ (秒)。既定は曲か踊りの長さ")
+    parser.add_argument("--start", type=float, default=0.0, help="曲と踊りの何秒目から描くか (見せ場だけを描く。既定 0)")
     parser.add_argument("--supersample", type=int, default=None, choices=(1, 2, 3, 4),
                         help="アンチエイリアス: 縦横 N 倍で描いて縮める (既定 2、1440p より大きいと 1)")
     parser.add_argument("--physics", default="standard", choices=PHYSICS)
     parser.add_argument("--no-expressions", action="store_true")
     parser.add_argument("--no-edges", action="store_true", help="輪郭線を描かない")
+    parser.add_argument("--no-self-shadow", dest="self_shadow", action="store_false",
+                        help="セルフシャドウを描かない (既定は描く。材質の印で影を落とす・受ける)")
+    parser.add_argument("--no-ground-shadow", dest="ground_shadow", action="store_false",
+                        help="地面の影を描かない (既定は描く。モデルを y=0 へ光の向きに押しつぶした黒の半透明)")
+    parser.add_argument("--shadow-quality", default="standard", choices=("low", "standard", "high"),
+                        help="影の細かさと縁のぼかし (既定 standard。high は遅く、low は速い)")
     parser.add_argument("--background", type=_colour, default=(32, 36, 48), help="背景の色 #RRGGBB")
     parser.add_argument("--background-image", default=None)
     parser.add_argument("--jobs", type=int, default=None, help="並べて描くプロセスの数 (既定は CPU とメモリから)")
@@ -78,9 +85,10 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     job = VideoJob(pmx=args.pmx, motion=args.motion, output=args.output, audio=args.audio,
                    face_motions=args.face_motion, camera_motion=args.camera_motion, stage=args.stage,
-                   preset=args.preset, width=args.width, height=args.height, fps=args.fps, seconds=args.seconds,
+                   preset=args.preset, width=args.width, height=args.height, fps=args.fps, seconds=args.seconds, start=args.start,
                    supersample=args.supersample, physics=args.physics, expressions=not args.no_expressions,
-                   edges=not args.no_edges, background=args.background, background_image=args.background_image,
+                   edges=not args.no_edges, self_shadow=args.self_shadow, ground_shadow=args.ground_shadow,
+                   shadow_quality=args.shadow_quality, background=args.background, background_image=args.background_image,
                    jobs=args.jobs, encoder=args.encoder, crf=args.crf, work_dir=args.work_dir,
                    keep_frames=args.keep_frames)
     try:

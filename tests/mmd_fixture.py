@@ -8,6 +8,10 @@ extras=True (表情と物理のテスト用) のときは、さらに次を足�
 - 体の当たり: 頭 (球)・上半身 (カプセル) の、ボーンに付いて動く剛体
 - 表情: 頂点モーフ「あ」(顔の目印の下の辺を下げる = 口を開ける)・グループモーフ「にやり」(あ × 0.5)・
   ボーンモーフ「うなずき」(頭を前へ 30 度)
+
+extra_morphs (uv_morph・material_morph・impulse_morph などで作ったモーフ) を渡すと、表情の最後に足す (材質は m0 から順に
+BOXES の順。extras=False でも、モーフだけは書く)。extra_uv は頂点に付ける追加 UV の数 (0〜4)。何も渡さなければ、
+これまでと同じバイト列になる。
 """
 import struct
 
@@ -88,11 +92,11 @@ def _text(s):
     return struct.pack("<i", len(data)) + data
 
 
-def pmx_bytes(extras=False):
+def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0):
     bones = BONES + ([(name, position, INDEX_ALL[parent], layer) for name, position, parent, layer in HAIR_BONES]
                      if extras else [])
     index = {name: i for i, (name, *_rest) in enumerate(bones)}
-    out = bytearray(b"PMX " + struct.pack("<f", 2.0) + bytes([8, 0, 0, 4, 4, 4, 4, 4, 4]))
+    out = bytearray(b"PMX " + struct.pack("<f", 2.0) + bytes([8, 0, extra_uv, 4, 4, 4, 4, 4, 4]))
     for s in ("テスト人形", "test doll", "", ""):
         out += _text(s)
     vertices, faces, materials = [], [], []
@@ -109,7 +113,7 @@ def pmx_bytes(extras=False):
         materials.append((colour, len(tris)))
     out += struct.pack("<i", len(vertices))
     for position, bone in vertices:
-        out += struct.pack("<8f", *position, 0, 1, 0, 0.5, 0.5)
+        out += struct.pack("<8f", *position, 0, 1, 0, 0.5, 0.5) + bytes(16 * extra_uv)
         out += bytes([0]) + struct.pack("<i", bone) + struct.pack("<f", 1.0)
     out += struct.pack("<i", len(faces)) + struct.pack(f"<{len(faces)}i", *faces)
     out += struct.pack("<i", 0)  # テクスチャ
@@ -142,13 +146,13 @@ def pmx_bytes(extras=False):
             out += struct.pack("<i", INDEX[f"{side}ひざ"]) + bytes([1]) + struct.pack("<3f", *lower) + struct.pack("<3f", *upper)
             out += struct.pack("<i", INDEX[f"{side}足"]) + bytes([0])
     if not extras:
-        out += struct.pack("<i", 0)  # モーフ
+        out += struct.pack("<i", len(extra_morphs)) + b"".join(extra_morphs)  # モーフ
         out += struct.pack("<i", 0)  # 表示枠
         out += struct.pack("<i", 0)  # 剛体
         out += struct.pack("<i", 0)  # ジョイント
         return bytes(out)
     # モーフ: あ (頂点)・にやり (グループ)・うなずき (ボーン)
-    out += struct.pack("<i", 3)
+    out += struct.pack("<i", 3 + len(extra_morphs))
     mouth = [FACE_BOX * 8 + c for c in (0, 1, 4, 5)]  # 顔の目印の下の辺 (y = -1 の角)
     out += _text("あ") + _text("a") + bytes([3, 1]) + struct.pack("<i", len(mouth))
     for v in mouth:
@@ -157,6 +161,7 @@ def pmx_bytes(extras=False):
     angle = np.radians(30) / 2
     out += _text("うなずき") + _text("nod") + bytes([4, 2]) + struct.pack("<i", 1)
     out += struct.pack("<i", index["頭"]) + struct.pack("<3f", 0, 0, 0) + struct.pack("<4f", np.sin(angle), 0, 0, np.cos(angle))
+    out += b"".join(extra_morphs)
     out += struct.pack("<i", 1)  # 表示枠 1 つ (読み飛ばせるか)
     out += _text("表情") + _text("") + bytes([1]) + struct.pack("<i", 1) + bytes([1]) + struct.pack("<i", 0)
     out += struct.pack("<i", len(RIGID_BODIES))
@@ -171,6 +176,56 @@ def pmx_bytes(extras=False):
         out += struct.pack("<6f", 0, 0, 0, 0, 0, 0) + struct.pack("<3f", *lower) + struct.pack("<3f", *upper)
         out += struct.pack("<6f", 0, 0, 0, 0, 0, 0)
     return bytes(out)
+
+
+MORPH_ADD, MORPH_MULTIPLY = 1, 0   # 材質モーフの演算 (0 乗算・1 加算)
+ALL_MATERIALS = -1
+
+
+def uv_morph(name, offsets, kind=3):
+    """UV モーフ (kind 3 は UV、4〜7 は追加 UV 1〜4)。offsets: [(頂点の番号, (x, y, z, w)), ...]"""
+    out = _text(name) + _text("") + bytes([4, kind]) + struct.pack("<i", len(offsets))
+    for vertex, offset in offsets:
+        out += struct.pack("<i", vertex) + struct.pack("<4f", *offset)
+    return out
+
+
+def material_morph(name, items):
+    """材質モーフ。items: [dict(material=材質の番号 (-1 は全部), op=0 乗算か 1 加算, 値の名前=値...)]。
+    値は diffuse (4)・specular (3)・shininess・ambient (3)・edge_colour (4)・edge_size・texture (4)・sphere (4)・toon (4)。
+    書かなかった値は、乗算なら 1・加算なら 0 (何も変えない値)。"""
+    out = _text(name) + _text("") + bytes([4, 8]) + struct.pack("<i", len(items))
+    for item in items:
+        op = item.get("op", MORPH_MULTIPLY)
+        neutral = 1.0 if op == MORPH_MULTIPLY else 0.0
+        out += struct.pack("<i", item.get("material", ALL_MATERIALS)) + bytes([op])
+        for key, count in MATERIAL_MORPH_FIELDS:
+            value = item.get(key, (neutral,) * count)
+            value = (value,) if count == 1 and not isinstance(value, (tuple, list)) else tuple(value)
+            assert len(value) == count, key
+            out += struct.pack(f"<{count}f", *value)
+    return out
+
+
+# 材質モーフの値の並び (PMX 2.0: 28 個の float)
+MATERIAL_MORPH_FIELDS = (("diffuse", 4), ("specular", 3), ("shininess", 1), ("ambient", 3), ("edge_colour", 4),
+                         ("edge_size", 1), ("texture", 4), ("sphere", 4), ("toon", 4))
+
+
+def group_morph(name, members, kind=0):
+    """グループモーフ (kind 9 は反転モーフ)。members: [(モーフの番号, 割合), ...]"""
+    out = _text(name) + _text("") + bytes([4, kind]) + struct.pack("<i", len(members))
+    for index, ratio in members:
+        out += struct.pack("<i", index) + struct.pack("<f", ratio)
+    return out
+
+
+def impulse_morph(name, items):
+    """インパルスモーフ (物理用。読み飛ばせるかの確認に使う)。items: [(剛体の番号, ローカルか, 移動 (3), 回転 (3)), ...]"""
+    out = _text(name) + _text("") + bytes([4, 10]) + struct.pack("<i", len(items))
+    for rigid, local, move, turn in items:
+        out += struct.pack("<i", rigid) + bytes([local]) + struct.pack("<3f", *move) + struct.pack("<3f", *turn)
+    return out
 
 
 LINEAR = bytes([20, 20, 20, 20, 20, 20, 20, 20, 107, 107, 107, 107, 107, 107, 107, 107] * 4)
@@ -199,9 +254,9 @@ def vmd_bytes(keys, morphs=(), cameras=()):
     return bytes(out)
 
 
-def write_doll(folder, keys, morphs=(), extras=False, cameras=()):
+def write_doll(folder, keys, morphs=(), extras=False, cameras=(), extra_morphs=(), extra_uv=0):
     pmx = folder / "doll.pmx"
     vmd = folder / "dance.vmd"
-    pmx.write_bytes(pmx_bytes(extras or bool(morphs)))
+    pmx.write_bytes(pmx_bytes(extras or bool(morphs), extra_morphs, extra_uv))
     vmd.write_bytes(vmd_bytes(keys, morphs, cameras))
     return pmx, vmd

@@ -20,9 +20,9 @@ from PIL import Image
 
 from image_mode.dedup import DEFAULT_NEAR_THRESHOLD, MODES as DEDUP_MODES, FrameDeduper, should_use, slot_intervals
 from mvcodec.fileio import work_dir
-from mvcodec.limits import MAX_ID_LENGTH, clean_title, pack_name_problem, shorten_id
-from mvcodec.resources import use_utf8_for_pipes
-from image_mode import atlas, budget, impostor
+from mvcodec.limits import MAX_ID_LENGTH, MAX_IMAGE_NAMESPACE_LENGTH, clean_title, pack_name_problem, shorten_id
+from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
+from image_mode import atlas, budget, impostor, pack_check
 from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, rp_files
 from pack_builder import build_manifest_version, write_file_atomic
@@ -30,6 +30,8 @@ from pack_metadata import version_text
 
 APP_DIR = Path(__file__).resolve().parent
 IMAGE_MAIN_SCRIPT = APP_DIR / "image_mode" / "image_main.js"
+# 撮影用のカメラ (/<ns>:film) のショットの計算。image_main.js が import する (ブロックモードと同じファイル)
+FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
 
 DEFAULT_NAMESPACE = "bvpimg"
 # 立体 (.vox) の既定の fps (ブロックモードの立体と同じ 10)
@@ -421,6 +423,7 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     # 文字として読んで LF にそろえる (ブロックモードの main.js と同じ)。バイトのまま入れると、Windows の
     # core.autocrlf で取り出した場所では CRLF になり、同じ版でもアドオンの中身が違っていた (2026-11-19 の監査 AUD2-10)
     put("BP/scripts/image_main.js", IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8"))
+    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)
@@ -702,6 +705,11 @@ def build(args: argparse.Namespace, log=print, figures: list[dict] | None = None
         used.add(video_id)
         ids.append(video_id)
     titles = [clean_title(title) for title in (args.titles or [p.stem for p in inputs])]
+    # サブパック (Tier ごとの大きさ) は普通の動画と描いた動画だけ。人物・ガラスケース・立体に付けても黙って無視していた
+    if getattr(args, "subpack_tiers", None) and (figures or wants_glass(args)
+                                                   or any(p.suffix.lower() == ".vox" for p in inputs)):
+        raise ConvertError("--subpack-tiers は普通の動画と描いた動画 (scripts/render_mmd.py の MP4) だけに使えます "
+                           "(MMD の人物・ガラスケース・立体 (.vox) には使えません)")
     if figures:
         return _build_with_figures(args, inputs, ids, titles, figures, log)
     if wants_glass(args):
@@ -1234,6 +1242,11 @@ def _plan_wall_video(args: argparse.Namespace, wall_path: Path, figure: dict, ca
 
 
 def _write_output(args: argparse.Namespace, files: dict, report: dict, log=print) -> dict:
+    # client entity が名指すテクスチャ・geometry などが無いアドオンは、実機でピンクや見えない画面になる。書く前に止める
+    # (一辺の上限は、この CLI で選べる一番大きいシート MAX_SHEET_SIDE。大きさの警告は atlas.memory_report が出す)
+    problems = pack_check.check_files(files, max_side=MAX_SHEET_SIDE)
+    if problems:
+        raise ConvertError("アドオンの中身がそろっていないので書きません:" + "".join(f"\n  {p}" for p in problems[:10]))
     output = Path(args.output)
     write_file_atomic(output, zip_bytes(files))
     report = {"namespace": report["namespace"], "pack_name": report["pack_name"], "output": str(output),
@@ -1362,6 +1375,8 @@ def _face_mapping(text: str):
 def _namespace(text: str) -> str:
     if not NAMESPACE_PATTERN.match(text) or text == "minecraft":
         raise argparse.ArgumentTypeError("名前空間は小文字の英数字と _ だけで、minecraft 以外にしてください")
+    if len(text) > MAX_IMAGE_NAMESPACE_LENGTH:
+        raise argparse.ArgumentTypeError(f"名前空間は {MAX_IMAGE_NAMESPACE_LENGTH} 文字以内にしてください (#186)")
     return text
 
 
@@ -1551,6 +1566,12 @@ def main(argv=None) -> int:
     # そのままだと UnicodeEncodeError で止まっていた (CI の Windows のジョブで見つけた)
     use_utf8_for_pipes()
     args = parse_args(argv)
+    # 動画・画像は ffmpeg で読む (MMD のモデルと立体 (.vox) だけなら要らない)。見つからないと「[WinError 2] 指定された
+    # ファイルが見つかりません」だけを出していた (リリース前の QA)
+    if any(Path(p).suffix.lower() not in (".pmx", ".vox") for p in args.inputs) and not ffmpeg_found(args.ffmpeg):
+        print(f"エラー: ffmpeg が見つかりません: {args.ffmpeg} (入れて PATH に通すか、--ffmpeg でパスを指定してください) / "
+              f"ffmpeg was not found: {args.ffmpeg}", file=sys.stderr)
+        return 1
     try:
         build(args)
     except (ConvertError, RuntimeError, ValueError, OSError) as error:

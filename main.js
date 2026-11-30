@@ -11,6 +11,11 @@ import {
 // </legacy:imports>
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { VIDEOS, VIDEO_LIST } from "./videos.js";
+// 字幕 (動画 ID → [[始まりのミリ秒, 終わりのミリ秒, 文], ...])。字幕の無い古いアドオンの videos.js には SUBTITLES が無いので、
+// 名前を指して読まず、まとめて読んで無ければ空にする (名前で読むと、無いだけでスクリプト全体が読み込めない)
+import * as VIDEO_MODULE from "./videos.js";
+// 撮影用のカメラのショットの計算 (Minecraft の API を使わない。画像モードのパックと同じファイル)
+import { filmDuration, filmPose } from "./film_shots.js";
 import {
   FORMAT_V4,
   FORMAT_V5,
@@ -50,6 +55,71 @@ const TICKS_PER_SECOND = 20;
 // 動画データに fps が無い旧形式の場合だけ使う 1 フレームあたりの tick 数
 const FRAME_INTERVAL_TICKS = 1;
 const EVENT_PREFIX = `${EVENT_NAMESPACE}:`;
+const SUBTITLES = VIDEO_MODULE.SUBTITLES ?? {};
+// 同じ字幕を actionbar に出し直す間隔 (actionbar は数秒で消える)
+const SUBTITLE_REFRESH_TICKS = 20;
+// 字幕を消したプレイヤーの印 (プレイヤーの動的プロパティ。"off" なら出さない)
+const SUBTITLE_PROPERTY = `${EVENT_NAMESPACE}:subtitles`;
+
+function subtitlesOff(player) {
+  try {
+    return player.getDynamicProperty(SUBTITLE_PROPERTY) === "off";
+  } catch (e) {
+    return false;
+  }
+}
+
+/** /<接頭辞>:subtitles [on|off]: その人の字幕を出す・出さない (値なしなら切り替え)。 */
+function setSubtitles(player, message) {
+  if (!player) {
+    console.warn(`[${EVENT_NAMESPACE}] subtitles: run it as a player`);
+    return;
+  }
+  const word = String(message ?? "").trim().toLowerCase();
+  let off;
+  if (word === "on") off = false;
+  else if (word === "off") off = true;
+  else if (word === "") off = !subtitlesOff(player);
+  else {
+    notifyPlayer(player, "subtitles.usage", EVENT_PREFIX);
+    return;
+  }
+  try {
+    player.setDynamicProperty(SUBTITLE_PROPERTY, off ? "off" : undefined);
+    // 消したら、いま出ている字幕もすぐ消す
+    if (off) player.onScreenDisplay.setActionBar("");
+  } catch (e) {
+    console.warn(`[${EVENT_NAMESPACE}] could not save the subtitle setting: ${e}`);
+  }
+  notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
+}
+
+/** その動画の字幕の並び。無ければ undefined (SUBTITLES はただのオブジェクトなので "constructor" などの ID に注意)。 */
+function ownCues(id) {
+  if (!id || !Object.prototype.hasOwnProperty.call(SUBTITLES, id)) return undefined;
+  return Array.isArray(SUBTITLES[id]) ? SUBTITLES[id] : undefined;
+}
+
+/** ms の時点で出す字幕 (重なったら後から始まったもの)。無ければ null。cues は始まりの順。 */
+function activeCue(cues, ms) {
+  let lo = 0;
+  let hi = cues.length - 1;
+  let last = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid][0] <= ms) {
+      last = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  // 重なっている字幕は前へたどる (多くは 1 つ前まで。長くたどらない)
+  for (let i = last; i >= 0 && i > last - 20; i--) {
+    if (cues[i][1] > ms) return cues[i];
+  }
+  return null;
+}
 const ANCHOR_KEY = `${EVENT_NAMESPACE}:anchor`;
 const ANCHOR_DIMENSION_KEY = `${EVENT_NAMESPACE}:dimension`;
 // setup を実行したプレイヤーの足元。動画を切り替えたとき、新しい動画の形 (平面・立体) に合わせて置く位置を決め直す
@@ -145,6 +215,18 @@ const BLOCK_ID_ALIASES = {
 //   overlapsScreen(dimensionId, box)  コマンドで置く画面の箱と重なるスクリーンブロックの ID (無ければ null)
 //   onPlayerSpawn(player)  途中で入ってきた人に、スクリーンブロックの今の音を鳴らす
 let screenHooks = null;
+// /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
+const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"];
+// 独自のコマンドの操作 (値の種類で分ける)。list の後ろの語は 1 語にまとめる (listplay = list play)
+const SCREEN_NUMBER_ACTIONS = ["play", "pause", "stop", "info", "next", "prev", "loop", "seek", "volume", "list", "listplay", "listremove",
+                               "listclear"];
+const SCREEN_SET_ACTIONS = ["select", "listadd", "onend", "loop"];
+
+/** 独自のコマンドの値を、/scriptevent と同じ文字の形にする: ("3", "listplay", 2) -> "3 listplay 2"、onend の値は "" で囲む。 */
+function screenCommandText(target, action, value) {
+  if (value === undefined) return `${target} ${action}`;
+  return `${target} ${action} ${action === "onend" ? `"${value}"` : String(value)}`;
+}
 
 function currentRenderMode() {
   const saved = world.getDynamicProperty(RENDER_MODE_KEY);
@@ -431,6 +513,7 @@ class VideoPlayer {
    *   message(key, ...)   この画面の知らせ (シーク・置けなかったブロックなど。全員ではなく操作した人へ)
    *   playAudio(trackId, volume) / stopAudio(trackId) / playAudioFor(player, trackId, volume)
    *                       この画面の音声だけを鳴らす・止める (ほかの画面の音を止めない)
+   *   audience()          字幕を見せる人 (この画面の音が届く人)。無ければ全員
    */
   constructor(anchor, dimension, videoId, hooks = null) {
     // 保存した anchor (x・y・z だけ) にも、setup で決めた向きを付ける
@@ -492,6 +575,8 @@ class VideoPlayer {
     this.background = null;
     this.stagePalettes = new Map();
     this.lastEye = null;
+    // stop で消した (再生・シークで描き直すまで、画面は見えない)。撮影用のカメラはこの画面を撮らない
+    this.cleared = false;
     this.viewDrawn = false;
     this.viewIterator = null;
     this.viewRedrawPending = false;
@@ -1415,9 +1500,10 @@ class VideoPlayer {
     let bestDistance = Infinity;
     for (const player of world.getAllPlayers()) {
       if (player.dimension?.id !== this.dimension.id) continue;
-      let head;
+      // 撮影用のカメラ (film) で撮っている人は、体ではなくカメラの位置から見た絵にする (崩れた絵を撮らない)
+      let head = filmViewers.get(player.id)?.eye;
       try {
-        head = player.getHeadLocation();
+        head ??= player.getHeadLocation();
       } catch (e) {
         continue;
       }
@@ -1595,6 +1681,49 @@ class VideoPlayer {
     } catch (e) { /* 鳴らせない */ }
   }
 
+  /** 今の動画の字幕 (無ければ空)。立体版と平面版のセットの平面版は、音と同じく audio_from の動画の字幕を使う。 */
+  get subtitleCues() {
+    if (this.subtitleCache?.id !== this.videoId) {
+      const entry = VIDEO_LIST.find((v) => v.id === this.videoId);
+      this.subtitleCache = { id: this.videoId, cues: ownCues(this.videoId) ?? ownCues(entry?.subtitles_from) ?? ownCues(entry?.audio_from) ?? [] };
+    }
+    return this.subtitleCache.cues;
+  }
+
+  /**
+   * 再生の位置の字幕を actionbar に出す (再生中の tick ごとに呼ぶ)。字幕が変わったときと、同じ字幕で 20 tick たったときに出す。
+   * 字幕の無い所に入ったら 1 回だけ空にする (ほかの actionbar を書き続けない)。消している人には出さない。
+   */
+  updateSubtitles() {
+    const cues = this.subtitleCues;
+    if (cues.length === 0 || !this.videoData) return;
+    const cue = activeCue(cues, frameToSeconds(this.videoData, this.currentFrame) * 1000);
+    const tick = system.currentTick;
+    if (cue === (this.subtitleCue ?? null) && (!cue || tick - this.subtitleShownTick < SUBTITLE_REFRESH_TICKS)) return;
+    this.subtitleCue = cue;
+    this.subtitleShownTick = tick;
+    const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
+    for (const viewer of audience) {
+      if (subtitlesOff(viewer)) continue;
+      try {
+        viewer.onScreenDisplay.setActionBar(cue ? cue[2] : "");
+      } catch (e) { /* 抜けた・出せない */ }
+    }
+  }
+
+  /** 出ている字幕を消す (止めたとき。数秒残らないように)。字幕が出ていなければ何もしない。 */
+  clearSubtitle() {
+    if (!this.subtitleCue) return;
+    this.subtitleCue = null;
+    const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
+    for (const viewer of audience) {
+      if (subtitlesOff(viewer)) continue;
+      try {
+        viewer.onScreenDisplay.setActionBar("");
+      } catch (e) { /* 抜けた・出せない */ }
+    }
+  }
+
   /** 音声のチャンクの音の ID。 */
   trackIdOf(chunk) {
     return `${EVENT_NAMESPACE}.${this.audioVideoId}.chunk_${chunk}`;
@@ -1638,6 +1767,8 @@ class VideoPlayer {
     // だまし絵の描き直しの途中なら、それを先に進める (再生中は時計も進める)
     if (this.viewIterator) {
       if (this.running && this.startDelayTicks === 0 && this.chunkWaitTicks === 0) this.elapsedTicks++;
+      // 描き直しの間も、出ている字幕を出し直す (止めると actionbar が数秒で消える)
+      if (this.running) this.updateSubtitles();
       if (this.advanceJob(this.viewIterator, budget)) this.viewIterator = null;
       return;
     }
@@ -1645,6 +1776,7 @@ class VideoPlayer {
       this.startViewRedraw(budget);
       return;
     }
+    this.updateSubtitles();
 
     if (this.startDelayTicks > 0) {
       this.startDelayTicks--;
@@ -1780,6 +1912,7 @@ class VideoPlayer {
 
   /** 先頭から再生する。 */
   restart() {
+    this.cleared = false;
     this.stopPlayback();
     this.frameIterator = null;
     this.currentFrame = 0;
@@ -1820,6 +1953,7 @@ class VideoPlayer {
 
   /** 一時停止・シーク位置から再生を続ける。 */
   resume() {
+    this.cleared = false;
     if (!this.videoData || this.currentFrame >= this.frameCount) {
       this.restart();
       return;
@@ -1843,6 +1977,7 @@ class VideoPlayer {
    * ふだんの停止は、画面が消えたと分かるよう平面をパレットの先頭のブロックで塗る)。
    */
   stopAndClear(keepBox = null, announce = true, toAir = false, onDone = null) {
+    this.clearSubtitle();
     // onDone: 片付けが終わったら (片付ける物が無ければすぐ) 呼ぶ。途中で止められたら呼ばない
     const done = () => {
       if (onDone) onDone();
@@ -1857,6 +1992,7 @@ class VideoPlayer {
     this.frameIterator = null;
     this.currentFrame = 0;
     this.forceRedraw = true;
+    this.cleared = true;
     this.invalidateBoard();
     this.viewDrawn = false;
     this.viewRedrawPending = false;
@@ -1917,6 +2053,7 @@ class VideoPlayer {
 
   seekToFrame(targetFrame, onDone = null) {
     if (!this.videoData || !this.ensureDecodedData()) return;
+    this.cleared = false;
     targetFrame = Math.max(0, Math.min(targetFrame, this.frameCount - 1));
 
     // 再生中のフレーム描画とシーク描画が混ざらないよう一旦止める
@@ -2746,6 +2883,7 @@ function stopAndClearAll(dimension) {
   }
   vp.stopAndClear();
   notify("clearing");
+  endFilms(); // リモコンの停止でも撮影を止める
 }
 
 /** 再生の計測結果を表示する (/scriptevent <接頭辞>:stats)。再生中でも、再生が終わった後でもよい。 */
@@ -2952,7 +3090,11 @@ function showVideoSelectGUI(player) {
 // ワールドに入ったとき: まだ画面が無ければ、使い方を 1 回だけ案内する (以前は何も出ず、コマンドの接頭辞も分からなかった)。
 // 再生中なら、途中で入った人にも今の音を鳴らす
 world.afterEvents.playerSpawn.subscribe((event) => {
-  if (!event.initialSpawn) return;
+  // 死んで生き返った: 撮影を止めて元の視点に戻す
+  if (!event.initialSpawn) {
+    endFilms(event.player.id);
+    return;
+  }
   const player = event.player;
   for (const vp of activePlayers.values()) vp.playCurrentChunkFor(player);
   screenHooks?.onPlayerSpawn(player);
@@ -2995,10 +3137,141 @@ world.afterEvents.itemUse.subscribe((event) => {
   }
 });
 
+// ---- 撮影用のカメラ (/<接頭辞>:film [速さ] [秒]) ----
+// 打った人の視点だけを、今の画面の箱のまわりで決まったカメラワーク (film_shots.js) で動かす。もう一度打つ・stop・世界を出た・
+// 生き返った・時間が過ぎたときに元に戻す。時間は tick で数える (TPS が下がると、その分ゆっくり動く。飛ばない)。
+const FILM_EASE_SECONDS = 0.08; // 画像モードの mmdcamera (CAMERA_EASE_SECONDS) と同じ
+const FILM_TILT = Math.PI / 3; // 床・天井の画面を見下ろす・見上げる角度 (60°)
+// setup の向き (0 北・1 東・2 南・3 西) から、画面から見る人の側への水平の向き (setup した人は向いた方の反対側に立つ)
+const FILM_FRONTS = [{ x: 0, z: 1 }, { x: -1, z: 0 }, { x: 0, z: -1 }, { x: 1, z: 0 }];
+const filmViewers = new Map(); // プレイヤーの ID -> { key, box, startTick, total, orbit }
+let filmLoop = null;
+
+/** 画面 (activePlayers の 1 つ) の箱: 中心・大きさ・見る人の側の向き。床の画面は上へ 60° 起こし、天井は下へ。 */
+function filmBoxOf(vp) {
+  const b = commandScreenBox(vp.videoData, vp.anchor);
+  const size = { x: b.x1 - b.x0 + 1, y: b.y1 - b.y0 + 1, z: b.z1 - b.z0 + 1 };
+  const center = { x: b.x0 + size.x / 2, y: b.y0 + size.y / 2, z: b.z0 + size.z / 2 };
+  const side = FILM_FRONTS[vp.anchor.facing ?? 0] ?? FILM_FRONTS[0];
+  const lying = !vp.anchor.wall && !isVolume(vp.videoData) && !isAnamorphic(vp.videoData);
+  if (!lying) return { center, size, front: { x: side.x, y: 0, z: side.z } };
+  const up = vp.anchor.ceiling ? -1 : 1;
+  const flat = Math.cos(FILM_TILT);
+  return { center, size, front: { x: side.x * flat, y: up * Math.sin(FILM_TILT), z: side.z * flat } };
+}
+
+/** 打った人と同じディメンションの、一番近い画面 ({ key, vp })。無ければ null。 */
+function filmTargetFor(player) {
+  let best = null;
+  for (const [key, vp] of activePlayers) {
+    if (!vp.videoData || vp.cleared || vp.dimension?.id !== player.dimension?.id) continue;
+    const { center } = filmBoxOf(vp);
+    const d = Math.hypot(center.x - player.location.x, center.y - player.location.y, center.z - player.location.z);
+    if (!best || d < best.d) best = { key, vp, d };
+  }
+  return best;
+}
+
+// 止めた直後の clear は、直前のイーズ付きの setCamera に上書きされて効かないことがある (実機 1.26.65 で、視点が最後の
+// カメラの位置のまま固まった)。イーズ (FILM_EASE_SECONDS) が終わった後に、撮り直していなければもう一度 clear する
+const FILM_CLEAR_AGAIN_TICKS = 4;
+
+function endFilm(id, messageKey) {
+  filmViewers.delete(id);
+  const player = world.getAllPlayers().find((p) => p.id === id);
+  if (player) {
+    try {
+      player.camera.clear();
+    } catch (e) { /* 抜けた・カメラの無い版 */ }
+    system.runTimeout(() => {
+      if (filmViewers.has(id)) return;
+      try {
+        player.camera.clear();
+      } catch (e) { /* 抜けた */ }
+    }, FILM_CLEAR_AGAIN_TICKS);
+    if (messageKey) notifyPlayer(player, messageKey, EVENT_PREFIX);
+  }
+  if (filmViewers.size === 0 && filmLoop !== null) {
+    system.clearRun(filmLoop);
+    filmLoop = null;
+  }
+}
+
+/** 撮っている人ごとに、今の tick のカメラの位置を置く。 */
+function updateFilm() {
+  const players = new Map(world.getAllPlayers().map((p) => [p.id, p]));
+  for (const [id, shot] of [...filmViewers]) {
+    const player = players.get(id);
+    if (!player) {
+      endFilm(id, null); // 世界を出た (戻す視点は無い)
+      continue;
+    }
+    const vp = activePlayers.get(shot.key);
+    // 画面が消えた・別のディメンションへ行った
+    if (!vp?.videoData || player.dimension?.id !== vp.dimension?.id) {
+      endFilm(id, "film_off");
+      continue;
+    }
+    const pose = filmPose(shot.box, (system.currentTick - shot.startTick) / TICKS_PER_SECOND, shot.total, { orbit: shot.orbit });
+    if (!pose) {
+      endFilm(id, "film_done");
+      continue;
+    }
+    if (shot.floorY !== null && pose.location.y < shot.floorY) pose.location.y = shot.floorY;
+    try {
+      player.camera.setCamera("minecraft:free", { ...pose, easeOptions: { easeTime: FILM_EASE_SECONDS } });
+      shot.eye = pose.location;
+    } catch (e) {
+      console.warn(`[${EVENT_NAMESPACE}] could not move the camera: ${e}`);
+      endFilm(id, null);
+    }
+  }
+}
+
+/** /<接頭辞>:film [速さ] [秒]: 撮り始める / 撮っていれば止める (打った人だけ)。 */
+function toggleFilm(player, message) {
+  if (!player) {
+    notify("setup_needs_player");
+    return;
+  }
+  if (filmViewers.has(player.id)) {
+    endFilm(player.id, "film_off");
+    return;
+  }
+  const target = filmTargetFor(player);
+  if (!target) {
+    notifyPlayer(player, "film_none", EVENT_PREFIX);
+    return;
+  }
+  const total = filmDuration((message ?? "").trim().split(/\s+/).filter(Boolean));
+  // だまし絵は決まった 1 か所からしか正しく見えないので、回り込まない
+  // 天井の画面は下から見上げるので、カメラを打った人の目の高さより下へは下げない (床・地面の中から撮らない)
+  let floorY = null;
+  if (target.vp.anchor.ceiling) {
+    try {
+      floorY = player.getHeadLocation().y;
+    } catch (e) {
+      floorY = player.location.y + 1.62;
+    }
+  }
+  filmViewers.set(player.id, {
+    key: target.key, box: filmBoxOf(target.vp), startTick: system.currentTick, total, orbit: !isAnamorphic(target.vp.videoData),
+    floorY,
+  });
+  notifyPlayer(player, "film_on", Math.round(total), EVENT_PREFIX);
+  if (filmLoop === null) filmLoop = system.runInterval(updateFilm, 1);
+  updateFilm();
+}
+
+/** stop で画面を消したとき・プレイヤーが生き返ったとき、その撮影を止める (id が無ければ全員)。 */
+function endFilms(id) {
+  for (const viewer of [...filmViewers.keys()]) if (id === undefined || viewer === id) endFilm(viewer, "film_off");
+}
+
 /**
  * コマンド (/<接頭辞>:<操作> と /scriptevent <接頭辞>:<操作>) の処理。message は操作の後ろの文字 (setup face など)。
  */
-function runAction(action, message, player) {
+function runAction(action, message, player, sourceBlock = undefined) {
   loadSelection();
   const dimension = player ? player.dimension : world.getDimension("overworld");
   const event = { message };
@@ -3024,6 +3297,17 @@ function runAction(action, message, player) {
       break;
     case "stop":
       stopAndClearAll(dimension);
+      break;
+    case "subtitles":
+      setSubtitles(player, event.message);
+      break;
+    case "film":
+      toggleFilm(player, event.message);
+      break;
+    case "screen":
+      // スクリーンブロックは旧版向けの出力には無い (screenHooks が null)
+      if (screenHooks) screenHooks.runCommand(event.message, player, sourceBlock);
+      else console.warn(`[${EVENT_NAMESPACE}] screen blocks are not in this add-on`);
       break;
     case "gui":
     case "remote":
@@ -3068,7 +3352,7 @@ function runAction(action, message, player) {
 // /scriptevent <接頭辞>:<操作> [文字] (以前の版からの書き方。チートが要る)
 system.afterEvents.scriptEventReceive.subscribe((event) => {
   if (!event.id.startsWith(EVENT_PREFIX)) return;
-  runAction(event.id.slice(EVENT_PREFIX.length), event.message ?? "", event.sourceEntity);
+  runAction(event.id.slice(EVENT_PREFIX.length), event.message ?? "", event.sourceEntity, event.sourceBlock);
 });
 
 // <legacy:slider>
@@ -3081,8 +3365,8 @@ function addSlider(form, label, minimum, maximum, step, value) {
 // <legacy:commands> (旧版向けの出力では、この範囲を消して /scriptevent だけにする)
 /**
  * 独自のコマンド (Script API 2.1.0 から)。/scriptevent と違ってチートを有効にしなくても使える (cheatsRequired: false)。
- * 動画 ID の enum も登録するが、入力の候補には出ない (docs/KNOWN_ISSUES.md)。例: /badapple:setup face、/badapple:play sample。権限はオペレーター (GameDirectors)。
- * [操作, 説明, 引数] の一覧。引数は "video" (動画 ID の候補) か "text" (setup face などの文字) か無し。
+ * 動画 ID の enum も登録するが、入力の候補には出ない (docs/KNOWN_ISSUES.md)。例: /badapple:setup face、/badapple:play sample。権限はオペレーター (GameDirectors。subtitles だけはだれでも)。
+ * [操作, 説明, 引数] の一覧。引数は "video" (動画 ID の候補) か "text" (setup face などの文字) か "numbers" (film の速さ・秒の 2 つの数) か無し。
  */
 const CUSTOM_COMMANDS = [
   ["setup", "Place the screen (options: face, wall, ceiling, align, now)", "text"],
@@ -3095,21 +3379,61 @@ const CUSTOM_COMMANDS = [
   ["render", "Set the render mode (auto, rect, list, block)", "text"],
   ["bench", "Measure the block placement speed", null],
   ["stats", "Show playback statistics", null],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
+  ["subtitles", "Turn subtitles on or off for you (on, off; nothing to switch)", "text"],
 ];
+// だれでも使えるコマンド (打った本人のことだけを変える)。ほかはオペレーター (GameDirectors)
+const COMMANDS_FOR_ANYONE = new Set(["subtitles"]);
 
 function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
   const videoIds = LISTED_VIDEOS.map((v) => v.id);
   if (videoIds.length > 0) registry.registerEnum(videoEnum, videoIds);
+  // スクリーンブロックの操作。コマンドブロックからも使う。Minecraft の引数は 1 つの位置に 1 つの型なので (String に数だけの語を
+  // 入れると構文エラー。実機 1.26.65)、値の種類でコマンドを分け、数は数の型で受ける:
+  //   /<接頭辞>:screen <番号> <操作> [数]・screennear <操作> [数]・screenall <操作> [数]・screenset <番号> <操作> <文字>
+  // どれも /scriptevent と同じ文字の形 (screenCommandText) にして runScreenCommand へ渡す
+  const actionEnum = `${EVENT_NAMESPACE}:screen_action`;
+  const setActionEnum = `${EVENT_NAMESPACE}:screen_set_action`;
+  registry.registerEnum(actionEnum, SCREEN_NUMBER_ACTIONS);
+  registry.registerEnum(setActionEnum, SCREEN_SET_ACTIONS);
+  const action = { name: actionEnum, type: CustomCommandParamType.Enum };
+  const number = { name: "number", type: CustomCommandParamType.Float };
+  const screen = { name: "screen", type: CustomCommandParamType.Integer };
+  const screenCommands = [
+    ["screen", "Control a screen block by its number (from players or command blocks)", [screen, action], [number], (n, a, v) => [String(n), a, v]],
+    ["screennear", "Control the screen block nearest to you or to the command block", [action], [number], (a, v) => ["near", a, v]],
+    ["screenall", "Control every screen block", [action], [number], (a, v) => ["all", a, v]],
+    ["screenset", "Set a screen block's video, playlist, on-end command or loop (select, listadd, onend, loop)",
+      [screen, { name: setActionEnum, type: CustomCommandParamType.Enum }, { name: "value", type: CustomCommandParamType.String }], [],
+      (n, a, v) => [String(n), a, v]],
+  ];
+  for (const [name, description, mandatoryParameters, optionalParameters, words] of screenCommands) {
+    registry.registerCommand({
+      name: `${EVENT_NAMESPACE}:${name}`, description, permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: false,
+      mandatoryParameters, optionalParameters,
+    }, (origin, ...values) => {
+      const player = origin.sourceEntity?.typeId === "minecraft:player" ? origin.sourceEntity : undefined;
+      const text = screenCommandText(...words(...values));
+      const block = origin.sourceBlock;
+      system.run(() => runAction("screen", text, player, block));
+      return { status: CustomCommandStatus.Success };
+    });
+  }
   for (const [action, description, argument] of CUSTOM_COMMANDS) {
     const optionalParameters = [];
     if (argument === "video" && videoIds.length > 0) optionalParameters.push({ name: videoEnum, type: CustomCommandParamType.Enum });
+    // 数を String で受けると、数だけの語 (film 1 3) が構文エラーになる (実機 1.26.65、2026-11-30)
+    if (argument === "numbers") {
+      optionalParameters.push({ name: "speed", type: CustomCommandParamType.Float }, { name: "seconds", type: CustomCommandParamType.Float });
+    }
     // String の引数は 1 語だけなので、setup face align のように並べられるよう 4 個まで受ける (1 個だと 2 語目が構文エラー)
     if (argument === "text") {
       for (let i = 0; i < 4; i++) optionalParameters.push({ name: i === 0 ? "options" : `option${i + 1}`, type: CustomCommandParamType.String });
     }
     registry.registerCommand({
-      name: `${EVENT_NAMESPACE}:${action}`, description, permissionLevel: CommandPermissionLevel.GameDirectors,
+      name: `${EVENT_NAMESPACE}:${action}`, description,
+      permissionLevel: COMMANDS_FOR_ANYONE.has(action) ? CommandPermissionLevel.Any : CommandPermissionLevel.GameDirectors,
       cheatsRequired: false, optionalParameters,
     }, (origin, ...values) => {
       // コマンドの処理の中ではワールドを変えられない (読み取り専用) ので、次の tick で行う
@@ -3451,10 +3775,12 @@ class BlockScreenRenderer {
   hooks() {
     return {
       volume: this.session.volume,
+      // 字幕は、この画面の音が届く人にだけ出す
+      audience: () => world.getAllPlayers().filter((p) => this.inAudioRange(p)),
       onFinished: () => {
         // ループしないときだけ、最後まで再生したことを操作した人に知らせる
         if (!this.session.loop) this.tell("screen.finished", screenNumber(this.session.screenId));
-        this.onFinished?.();
+        Promise.resolve(this.onFinished?.()).catch((e) => console.warn(`[${EVENT_NAMESPACE}] screen playlist switch failed: ${e}`));
       },
       message: (key, ...args) => {
         // シーク中・シーク完了はリモコン向けの文 (「リモコンの再生で再開」)。スクリーンでは操作画面が結果を知らせる
@@ -3870,7 +4196,112 @@ const screenManager = new ScreenManager({
   log: (message) => console.warn(`[${EVENT_NAMESPACE}] ${message}`),
   // 壊れて読み戻せなかったスクリーンのブロックは、片付け残しとして近づいたときに片付ける (#199)
   onDropped: (dimensionId, boxes) => addScreenOrphans(dimensionId, boxes),
+  // プレイリストの次の動画も、選んだときと同じ決め方の大きさで用意する
+  scaleFor: (session, mediaId) => scaleForMedia(session, mediaId),
 });
+
+// ---- 地図に知らせる: スコアボード (状態と終わった回数) と、終わったときのコマンド (onEnd) ----
+// 参加者は偽のプレイヤー名 screen<番号>。<接頭辞>_screen は 0 何も無い・1 再生中・2 一時停止・3 停止、<接頭辞>_ends は最後まで
+// 再生した回数 (ループなら 1 周ごとに +1)。スコアボードは restricted-execution mode では書けないので system.run で書く。
+const SCREEN_STATE_OBJECTIVE = `${EVENT_NAMESPACE}_screen`;
+const SCREEN_ENDS_OBJECTIVE = `${EVENT_NAMESPACE}_ends`;
+// プレイリストの今の位置 (1 から。並びから再生していなければ 0)
+const SCREEN_ITEM_OBJECTIVE = `${EVENT_NAMESPACE}_item`;
+const SCREEN_STATE_SCORES = { idle: 0, playing: 1, paused: 2, stopped: 3 };
+// 書いた状態の値 (同じ値を何度も書かない。保存のたびに知らせが来るため)
+const writtenScreenScores = new Map();
+const writtenItemScores = new Map();
+// 終わったときのコマンドの失敗を、持ち主にもう知らせたスクリーン (登録し直すと、また知らせる)
+const onEndFailuresTold = new Set();
+
+function screenParticipant(screenId) {
+  return `screen${screenNumber(screenId)}`;
+}
+
+function scoreObjective(id) {
+  return world.scoreboard.getObjective(id) ?? world.scoreboard.addObjective(id, id);
+}
+
+/** スコアボードを書く (次の tick で。失敗しても再生は止めない)。 */
+function writeScores(work) {
+  system.run(() => {
+    try {
+      work();
+    } catch (e) {
+      console.warn(`[${EVENT_NAMESPACE}] could not write the screen scores: ${e}`);
+    }
+  });
+}
+
+/**
+ * 終わったときのコマンドを、そのスクリーンの位置から実行する (~ や @p がスクリーンの所を指す)。先頭の / は外す。
+ * 失敗はログに出し、持ち主に 1 回だけ知らせる。
+ */
+function runOnEnd(session, command) {
+  const n = screenNumber(session.screenId);
+  const p = session.position;
+  try {
+    world.getDimension(session.dimensionId).runCommand(`execute positioned ${p.x} ${p.y} ${p.z} run ${command.replace(/^\/+/, "")}`);
+  } catch (e) {
+    const reason = String(e?.message ?? e).slice(0, 120);
+    console.warn(`[${EVENT_NAMESPACE}] the on-end command of screen ${n} failed (${command}): ${reason}`);
+    if (onEndFailuresTold.has(session.screenId)) return;
+    onEndFailuresTold.add(session.screenId);
+    const owner = session.ownerId ? world.getAllPlayers().find((p) => p.id === session.ownerId) : null;
+    if (owner) notifyPlayer(owner, "screen.onend_failed", n, reason);
+  }
+}
+
+screenManager.onChange = (event) => {
+  if (event.type === "removed") {
+    const name = screenParticipant(event.screenId);
+    writtenScreenScores.delete(name);
+    writtenItemScores.delete(name);
+    onEndFailuresTold.delete(event.screenId);
+    writeScores(() => {
+      for (const id of [SCREEN_STATE_OBJECTIVE, SCREEN_ENDS_OBJECTIVE, SCREEN_ITEM_OBJECTIVE]) {
+        world.scoreboard.getObjective(id)?.removeParticipant(name);
+      }
+    });
+    return;
+  }
+  const session = event.session;
+  const name = screenParticipant(session.screenId);
+  if (event.type === "state") {
+    // プレイリストの次の動画へ切り替えている間は書かない (間に「停止」を書くと、終わりを調べる地図が動いてしまう)
+    if (session.switching) return;
+    const value = SCREEN_STATE_SCORES[session.playbackState] ?? 0;
+    if (writtenScreenScores.get(name) !== value) {
+      writtenScreenScores.set(name, value);
+      writeScores(() => scoreObjective(SCREEN_STATE_OBJECTIVE).setScore(name, value));
+    }
+    const item = session.playlistIndex + 1;
+    if (writtenItemScores.get(name) !== item) {
+      writtenItemScores.set(name, item);
+      writeScores(() => scoreObjective(SCREEN_ITEM_OBJECTIVE).setScore(name, item));
+    }
+    return;
+  }
+  if (event.type === "skipped") {
+    // プレイリストの用意できない 1 本を飛ばした。ログには毎回、持ち主には続けて失敗している間に 1 回だけ
+    const n = screenNumber(session.screenId);
+    const reason = [event.result?.reason, ...(event.result?.detail ?? [])].filter((v) => v !== undefined).join(" ");
+    console.warn(`[${EVENT_NAMESPACE}] screen ${n} skipped ${event.mediaId} in its playlist: ${reason}`);
+    if (!event.first) return;
+    const owner = session.ownerId ? world.getAllPlayers().find((pl) => pl.id === session.ownerId) : null;
+    if (owner) notifyPlayer(owner, "screen.skipped", n, videoTitle(event.mediaId), reason);
+    return;
+  }
+  if (event.type === "ended") {
+    writeScores(() => {
+      const objective = scoreObjective(SCREEN_ENDS_OBJECTIVE);
+      objective.setScore(name, (objective.getScore(name) ?? 0) + 1);
+    });
+    // 次の tick で (コマンドがこのスクリーンをまた操作しても、入れ子にならない)
+    const command = session.onEnd;
+    if (command) system.run(() => runOnEnd(session, command));
+  }
+};
 
 /** ブロックの向き (minecraft:cardinal_direction。置いた人が見ていた方向) を 0 北・1 東・2 南・3 西 にする。 */
 function screenFacingOf(permutation) {
@@ -3889,6 +4320,18 @@ function screenAt(dimension, location, permutation) {
 }
 
 /** 操作の結果に、成功の知らせを付ける。 */
+/** 動画の題名 (一覧に無ければ ID のまま)。 */
+function videoTitle(mediaId) {
+  return VIDEO_LIST.find((v) => v.id === mediaId)?.title ?? String(mediaId);
+}
+
+/** プレイリストから再生を始めた結果に、何本目の何を再生しているかの知らせを付ける。 */
+function withListPlaying(result, n) {
+  return Promise.resolve(result).then((value) => (value?.ok
+    ? { ...value, notice: "screen.list_playing", noticeArgs: [n, value.session.playlistIndex + 1, videoTitle(value.session.mediaId)] }
+    : value));
+}
+
 function withNotice(result, notice, ...args) {
   if (result && typeof result.then === "function") return result.then((value) => withNotice(value, notice, ...args));
   if (result?.ok) return { ...result, notice, noticeArgs: args };
@@ -3909,7 +4352,7 @@ async function changeScreenScale(screenId, scale) {
   if (!session || !session.mediaId) return screenFail(session ? "no_media_selected" : "no_screen");
   const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
   const at = screenManager.rendererFor(session).position();
-  const result = await screenManager.setMedia(screenId, session.mediaId, { scale });
+  const result = await screenManager.setMedia(screenId, session.mediaId, { scale, keepPlaylist: true });
   if (!result.ok) return result;
   if (wasPlaying) {
     const played = screenManager.play(screenId);
@@ -3942,6 +4385,8 @@ const screenUi = {
       width: session.screenWidth,
       height: session.screenHeight,
       rendererType: session.rendererType,
+      playlist: session.playlist.map((id) => ({ id, title: videoTitle(id) })),
+      playlistIndex: session.playlistIndex,
     };
   },
   media() {
@@ -3990,6 +4435,22 @@ const screenUi = {
       }
       case "scale":
         return withNotice(changeScreenScale(screenId, args[0]), "screen.scale_set", n, args[0]);
+      case "list_add":
+        if (!session) return screenFail("no_screen");
+        if (!isListedVideo(args[0])) return screenFail("no_media", [String(args[0])]);
+        return withNotice(screenManager.addToPlaylist(screenId, args[0]), "screen.list_added", n, videoTitle(args[0]));
+      case "list_remove":
+        return withNotice(screenManager.removeFromPlaylist(screenId, args[0]), "screen.list_removed", n);
+      case "list_move":
+        return withNotice(screenManager.movePlaylistItem(screenId, args[0], args[1]), "screen.list_moved", n);
+      case "list_clear":
+        return withNotice(screenManager.clearPlaylist(screenId), "screen.list_cleared", n);
+      case "list_play":
+        return withListPlaying(screenManager.playFromPlaylist(screenId, args[0] ?? 0), n);
+      case "next":
+        return withListPlaying(screenManager.stepPlaylist(screenId, 1), n);
+      case "prev":
+        return withListPlaying(screenManager.stepPlaylist(screenId, -1), n);
       case "remove":
         return screenManager.remove(screenId).then((result) => (result.ok
           ? { ...result, notice: result.pending ? "screen.removed_pending" : "screen.removed", noticeArgs: [n] } : result));
@@ -4083,7 +4544,172 @@ function onScreenBroken(dimensionId, location, player = null) {
   }).catch((e) => console.warn(`[${EVENT_NAMESPACE}] failed to remove screen ${n}: ${e}`));
 }
 
+// ---- スクリーンをコマンドで操作する (/<接頭辞>:screen <対象> <操作> [値]、/scriptevent <接頭辞>:screen でも) ----
+// 地図を作る人がコマンドブロックから動かすためのもの。操作はリモコン (screenUi.act) と同じ入口を通す。
+// 対象: 番号・near (打った所に一番近い、同じディメンションのスクリーン)・all。
+
+/** "<対象> <操作> [値]" を分ける。値は残り全部 (前後の " を外す)。分けられなければ null。 */
+function splitScreenWords(message) {
+  const match = String(message ?? "").trim().match(/^(\S+)\s+(\S+)\s*([\s\S]*)$/);
+  if (!match) return null;
+  let value = match[3].trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).trim();
+  return { target: match[1].toLowerCase(), action: match[2].toLowerCase(), value };
+}
+
+/** 対象の言葉から、スクリーン ID の並び。origin は { dimensionId, location } (near に使う)。 */
+function screenTargets(target, origin) {
+  const sessions = screenManager.list();
+  if (target === "all") return sessions.map((s) => s.screenId);
+  if (target === "near") {
+    if (!origin) return [];
+    let best = null;
+    for (const s of sessions) {
+      if (s.dimensionId !== origin.dimensionId) continue;
+      const d = Math.hypot(s.position.x - origin.location.x, s.position.y - origin.location.y, s.position.z - origin.location.z);
+      if (!best || d < best.d) best = { id: s.screenId, d };
+    }
+    return best ? [best.id] : [];
+  }
+  if (/^\d+$/.test(target)) {
+    const session = screenManager.get(`s${Number(target)}`);
+    return session ? [session.screenId] : [];
+  }
+  return [];
+}
+
+/** 結果を知らせる: プレイヤーにはリモコンと同じ文、コマンドブロックからは失敗だけを Content Log へ。 */
+function reportScreenCommand(player, result) {
+  Promise.resolve(result).then((value) => {
+    if (player) {
+      screenUi.tell(player, value);
+    } else if (value && !value.ok) {
+      console.warn(`[${EVENT_NAMESPACE}] screen command failed: ${value.reason} ${(value.detail ?? []).join(" ")}`.trim());
+    }
+  }, (error) => console.warn(`[${EVENT_NAMESPACE}] screen command failed: ${error}`));
+}
+
+function screenUsage(player) {
+  if (player) notifyPlayer(player, "screen.command_usage", EVENT_PREFIX);
+  else {
+    const actions = SCREEN_NUMBER_ACTIONS.join("|");
+    console.warn(`[${EVENT_NAMESPACE}] screen command: /${EVENT_PREFIX}screen <number> <${actions}> [number] | ` +
+      `/${EVENT_PREFIX}screennear <${actions}> [number] | /${EVENT_PREFIX}screenall <${actions}> [number] | ` +
+      `/${EVENT_PREFIX}screenset <number> <${SCREEN_SET_ACTIONS.join("|")}> <value>`);
+  }
+}
+
+/** 1 つのスクリーンに 1 つの操作。リモコンと同じ結果 ({ ok, notice, … } か失敗、または Promise)。言葉がおかしければ null。 */
+function screenCommandOn(ui, screenId, action, value) {
+  const session = screenManager.get(screenId);
+  const n = screenNumber(screenId);
+  switch (action) {
+    case "play":
+    case "pause":
+    case "stop":
+      return ui.act(screenId, action);
+    case "seek": {
+      const seconds = Number(value);
+      return value !== "" && Number.isFinite(seconds) ? ui.act(screenId, "seek", seconds) : screenFail("invalid_seek");
+    }
+    case "volume": {
+      const volume = Number(value);
+      return value !== "" && Number.isFinite(volume) ? ui.act(screenId, "volume", volume / 100) : screenFail("invalid_volume");
+    }
+    case "loop": {
+      const word = value.toLowerCase();
+      if (!["", "on", "off"].includes(word)) return null;
+      return ui.act(screenId, "loop", word === "" ? !session.loop : word === "on");
+    }
+    case "select":
+      return value ? ui.act(screenId, "select", value) : null;
+    case "next":
+    case "prev":
+      return ui.act(screenId, action);
+    case "list":
+      return screenListCommand(ui, screenId, value);
+    case "onend": {
+      if (!value) return null;
+      const clear = value.toLowerCase() === "clear";
+      const result = screenManager.setOnEnd(screenId, clear ? null : value);
+      if (result.ok) onEndFailuresTold.delete(screenId);
+      return result.ok ? { ...result, notice: clear ? "screen.onend_cleared" : "screen.onend_set", noticeArgs: [n] } : result;
+    }
+    case "info": {
+      const title = session.mediaId ? VIDEO_LIST.find((v) => v.id === session.mediaId)?.title ?? session.mediaId : "-";
+      const p = session.position;
+      return { ok: true, notice: "screen.info", noticeArgs: [n, title, session.playbackState, `${p.x} ${p.y} ${p.z}`,
+        session.loop ? "on" : "off", session.onEnd ?? "-"] };
+    }
+    default:
+      return null;
+  }
+}
+
+/** list の値: 無し (見せる)・add <ID>・remove <番号>・clear・play [番号]。番号は 1 から。言葉がおかしければ null。 */
+function screenListCommand(ui, screenId, value) {
+  const session = screenManager.get(screenId);
+  const n = screenNumber(screenId);
+  const [, word, rest] = value.match(/^(\S*)\s*([\s\S]*)$/);
+  const number = /^\d+$/.test(rest) ? Number(rest) - 1 : null;
+  switch (word.toLowerCase()) {
+    case "": {
+      if (session.playlist.length === 0) return { ok: true, notice: "screen.list_empty", noticeArgs: [n] };
+      const text = session.playlist.map((id, i) => `${i + 1}. ${videoTitle(id)}${i === session.playlistIndex ? " *" : ""}`).join(", ");
+      if (!ui.player) console.log(`[${EVENT_NAMESPACE}] screen ${n} playlist: ${text}`);
+      return { ok: true, notice: "screen.list_show", noticeArgs: [n, text] };
+    }
+    case "add":
+      return rest ? ui.act(screenId, "list_add", rest) : null;
+    case "remove":
+      return number === null ? null : ui.act(screenId, "list_remove", number);
+    case "clear":
+      return rest ? null : ui.act(screenId, "list_clear");
+    case "play":
+      if (rest && number === null) return null;
+      return ui.act(screenId, "list_play", number ?? 0);
+    default:
+      return null;
+  }
+}
+
+/** /<接頭辞>:screen の本体。player は打った人 (コマンドブロックなら undefined)、sourceBlock はコマンドブロック。 */
+function runScreenCommand(message, player, sourceBlock) {
+  const words = splitScreenWords(message);
+  // 独自のコマンドの書き方 (listadd・listplay・listremove・listclear) も受ける (使い方の知らせがその書き方なので)
+  const joined = words?.action.match(/^list(add|play|remove|clear)$/);
+  if (joined) {
+    words.value = `${joined[1]} ${words.value}`.trim();
+    words.action = "list";
+  }
+  if (!words || !SCREEN_ACTIONS.includes(words.action)) {
+    screenUsage(player);
+    return;
+  }
+  let origin = null;
+  try {
+    if (player) origin = { dimensionId: player.dimension.id, location: player.location };
+    else if (sourceBlock) origin = { dimensionId: sourceBlock.dimension.id, location: sourceBlock.location };
+  } catch (e) { /* 抜けた・消えた */ }
+  const ids = screenTargets(words.target, origin);
+  if (ids.length === 0) {
+    reportScreenCommand(player, screenFail("no_screen"));
+    return;
+  }
+  const ui = Object.create(screenUi);
+  ui.player = player ?? null;
+  for (const id of ids) {
+    const result = screenCommandOn(ui, id, words.action, words.value);
+    if (result === null) {
+      screenUsage(player);
+      return;
+    }
+    reportScreenCommand(player, result);
+  }
+}
+
 screenHooks = {
+  runCommand: runScreenCommand,
   tickSources: () => screenManager.tickSources(),
   overlapsScreen(dimensionId, box) {
     const session = screenManager.findOverlap(dimensionId, box);

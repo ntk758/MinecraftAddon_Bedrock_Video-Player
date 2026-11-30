@@ -56,6 +56,17 @@ const intervals = [];
 const timeouts = [];
 let timeoutCount = 0;
 let currentTick = 0;
+// actionbar に出した文 [tick, プレイヤーの名前, 文] (drive の結果の actionBars)
+export const actionBars = [];
+function screenDisplayOf(who) {
+  return {
+    setActionBar(text) {
+      if (restricted) throw new Error("setActionBar can't be called in restricted-execution mode");
+      actionBars.push([currentTick, who.name, typeof text === "string" ? text : JSON.stringify(text)]);
+    },
+    setTitle() {},
+  };
+}
 const dynamicProperties = {};
 let scriptEventHandler = null;
 let itemUseHandler = null;
@@ -161,6 +172,7 @@ export const dimension = {
   },
   runCommand(command) {
     commands.push(command);
+    if ((options.failCommands ?? []).some((word) => command.startsWith(word))) throw new Error(`Syntax error: ${command}`);
     // tickingarea add は 100 チャンクを超えると失敗する (実際の Minecraft と同じ制限)
     const m = /^tickingarea add (-?\d+) -?\d+ (-?\d+) (-?\d+) -?\d+ (-?\d+)/.exec(command);
     if (m) {
@@ -176,6 +188,14 @@ export const dimension = {
     return { successCount: 1 };
   },
 };
+
+// player.camera (Script API 2.6.0 の Camera)。setCamera・clear の呼び出しを calls に残す (撮影用のカメラ film のテスト)
+function makeCamera(calls) {
+  return {
+    setCamera(preset, setOptions) { calls.push({ op: "set", preset, options: setOptions }); },
+    clear() { calls.push({ op: "clear" }); },
+  };
+}
 
 // 立つ位置 (テストで高さの調整を確かめるため書き換えられるようにする)
 export const player = {
@@ -215,6 +235,9 @@ export const player = {
   setDynamicProperty(key, value) { this.dynamicProperties.set(key, value); },
   sendMessage(message) { messages.push({ to: "player", ...message }); },
 };
+player.cameraCalls = [];
+player.camera = makeCamera(player.cameraCalls);
+player.onScreenDisplay = screenDisplayOf(player);
 
 // 2 人目 (複数人の確かめ用)。鳴らした音は "p2:<音の ID>" として sounds に残す。立つ位置は画面から離れた所
 export const secondPlayer = {
@@ -231,6 +254,9 @@ export const secondPlayer = {
   dynamicProperties: new Map(),
   sendMessage(message) { messages.push({ to: "player2", ...message }); },
 };
+secondPlayer.cameraCalls = [];
+secondPlayer.camera = makeCamera(secondPlayer.cameraCalls);
+secondPlayer.onScreenDisplay = screenDisplayOf(secondPlayer);
 
 // TickingAreaManager (Script API 2.6.0)。このパックの枠は maxChunkCount チャンク (実際の値は公開されていないので、
 // テストでは options.tickingChunks で変えられる)。1 辺 255 チャンクまで
@@ -297,7 +323,37 @@ function blockAt(location) {
   };
 }
 
+// スコアボード: 目的の ID -> Map(参加者の名前 -> 値)。drive の結果の scores に出す
+export const scores = new Map();
+// 書き込みの履歴 [目的, 参加者, 値] (drive の結果の scoreWrites)
+export const scoreWrites = [];
+function objectiveOf(id) {
+  return {
+    id,
+    setScore(participant, value) {
+      if (restricted) throw new Error("setScore can't be called in restricted-execution mode");
+      scores.get(id).set(String(participant), value);
+      scoreWrites.push([id, String(participant), value]);
+    },
+    getScore(participant) { return scores.get(id).get(String(participant)); },
+    removeParticipant(participant) {
+      if (restricted) throw new Error("removeParticipant can't be called in restricted-execution mode");
+      return scores.get(id).delete(String(participant));
+    },
+  };
+}
+const scoreboard = {
+  getObjective(id) { return scores.has(id) ? objectiveOf(id) : undefined; },
+  addObjective(id) {
+    if (restricted) throw new Error("addObjective can't be called in restricted-execution mode");
+    if (scores.has(id)) throw new Error(`objective ${id} exists`);
+    scores.set(id, new Map());
+    return objectiveOf(id);
+  },
+};
+
 export const world = {
+  scoreboard,
   get structureManager() {
     return structureManager;
   },
@@ -319,7 +375,8 @@ export const world = {
   },
   getDimension: () => dimension,
   // options.secondPlayer を true にすると 2 人 (2 人目が入った・抜けたは drive_main.mjs の secondPlayer の手順)
-  getAllPlayers: () => (options.secondPlayer ? [player, secondPlayer] : [player]),
+  // options.firstPlayerGone: 1 人目がワールドを出た (撮影用のカメラの後片付けの確かめ)
+  getAllPlayers: () => [...(options.firstPlayerGone ? [] : [player]), ...(options.secondPlayer ? [secondPlayer] : [])],
   sendMessage: (message) => messages.push(message),
 };
 
@@ -340,7 +397,7 @@ const customCommandRegistry = {
   registerCommand(command, callback) {
     if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(command.name)) throw new Error(`NamespaceNameError: ${command.name}`);
     if (command.name.startsWith("minecraft:")) throw new Error("DisallowedNamespace");
-    for (const param of command.optionalParameters ?? []) {
+    for (const param of [...(command.mandatoryParameters ?? []), ...(command.optionalParameters ?? [])]) {
       if (param.type === "Enum" && !customEnums.has(param.name)) throw new Error(`unknown enum ${param.name}`);
     }
     customCommands.set(command.name, { command, callback });
@@ -445,12 +502,59 @@ export function fireScriptEvent(id, message = "") {
 }
 
 /** プレイヤーが独自のコマンドを実行する (/badapple:setup face など)。登録されていなければ例外。結果を返す。 */
+/** コマンドブロックなど、決めた origin から独自のコマンドを実行する (/badapple:screen near play をブロックから)。 */
+/**
+ * ゲームと同じく引数を確かめ、型にした値を返す。登録した引数より多い語・省いた必須の引数は構文エラー。
+ * Integer・Float は数にして渡す。Enum は登録した語だけ。String は 1 語で、数だけの語 (1・1.5・-5) と #・% などの記号で
+ * 始まる語は構文エラー (実機 1.26.65、2026-11-30。10s・s1 は通る)。空白を含む語は引用符で囲んだものとして通す。
+ */
+function parseArguments(entry, name, args) {
+  const mandatory = entry.command.mandatoryParameters ?? [];
+  const params = [...mandatory, ...(entry.command.optionalParameters ?? [])];
+  if (args.length > params.length) throw new Error(`Syntax error: unexpected "${args[params.length]}" in /${name}`);
+  if (args.length < mandatory.length) throw new Error(`Syntax error: missing <${mandatory[args.length].name}> in /${name}`);
+  return args.map((arg, i) => {
+    const param = params[i];
+    const text = String(arg);
+    const bad = () => new Error(`Syntax error: "${text}" is not valid for <${param.name}> in /${name}`);
+    if (param.type === "Integer") {
+      if (!/^-?\d+$/.test(text)) throw bad();
+      return Number(text);
+    }
+    if (param.type === "Float") {
+      if (!/^-?\d+(\.\d+)?$/.test(text)) throw bad();
+      return Number(text);
+    }
+    if (param.type === "Enum") {
+      if (!(customEnums.get(param.name) ?? []).includes(text)) throw bad();
+      return text;
+    }
+    if (param.type === "String" && !/\s/.test(text)) {
+      if (/^[^A-Za-z0-9_]/.test(text) || (/^\d/.test(text) && !/^\d+[A-Za-z_]\w*$/.test(text))) throw bad();
+    }
+    return arg;
+  });
+}
+
+export function runCustomCommandFrom(origin, name, ...args) {
+  const entry = customCommands.get(name);
+  if (!entry) throw new Error(`unknown command /${name}`);
+  const values = parseArguments(entry, name, args);
+  restricted = true;
+  try {
+    return entry.callback(origin, ...values);
+  } finally {
+    restricted = false;
+  }
+}
+
 export function runCustomCommand(name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);
+  const values = parseArguments(entry, name, args);
   restricted = true;
   try {
-    return entry.callback({ sourceEntity: player, sourceType: "Entity" }, ...args);
+    return entry.callback({ sourceEntity: player, sourceType: "Entity" }, ...values);
   } finally {
     restricted = false;
   }

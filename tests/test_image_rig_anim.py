@@ -219,6 +219,50 @@ def test_a_song_sets_the_length_and_the_dance_holds_its_last_pose(doll, tmp_path
     assert times[-1] == 6.0 and all(t <= 1.0 for t in times[:-1])
 
 
+# --- 人物が 1 枚のシートに入らないとき (v6.42.0 の Windows 版で、表面の多いモデルを「最高」にすると作れなかった) ---
+
+def quiet(*_args):
+    pass
+
+
+def test_a_figure_that_does_not_fit_drops_to_one_texel_and_says_so(doll):
+    _model, _materials, _tracks, pmx, vmd = doll
+    notes = []
+    # 幅 100 のシートには、32 ボクセルの人形は板の画素 2×2 では入らず、1×1 なら入る
+    figure = rig_anim.mmd_figure(pmx, vmd, identifier=ID, figure_blocks=3, voxels=32, texels=2, max_sheet=100,
+                                 log=notes.append)
+    assert figure["resolution"] == {"voxels": 32, "texels": 1, "requested": [32, 2]}
+    assert any(n.startswith("注意") and "1×1" in n for n in notes)
+
+
+def test_a_figure_steps_down_its_voxels_when_one_texel_is_not_enough(doll):
+    _model, _materials, _tracks, pmx, vmd = doll
+    notes = []
+    # 幅 190 のシートには、96 ボクセルは入らず、64 ボクセルなら入る
+    figure = rig_anim.mmd_figure(pmx, vmd, identifier=ID, figure_blocks=3, voxels=96, texels=1, max_sheet=190,
+                                 log=notes.append)
+    assert figure["resolution"] == {"voxels": 64, "texels": 1, "requested": [96, 1]}
+    assert any(n.startswith("注意") and "64" in n for n in notes)
+
+
+def test_a_figure_that_fits_keeps_the_requested_detail_without_a_note(doll):
+    _model, _materials, _tracks, pmx, vmd = doll
+    notes = []
+    figure = rig_anim.mmd_figure(pmx, vmd, identifier=ID, figure_blocks=3, voxels=32, texels=2, max_sheet=4096,
+                                 log=notes.append)
+    assert figure["resolution"] == {"voxels": 32, "texels": 2, "requested": [32, 2]}
+    assert not any(n.startswith("注意") for n in notes)
+
+
+def test_a_figure_that_never_fits_says_what_to_change_in_the_window(doll):
+    _model, _materials, _tracks, pmx, vmd = doll
+    from image_mode import planes
+    with pytest.raises(planes.SheetOverflow) as caught:
+        rig_anim.mmd_figure(pmx, vmd, identifier=ID, figure_blocks=3, voxels=32, texels=2, max_sheet=8, log=quiet)
+    # Windows 版の人にもできることを言う (--max-sheet だけではない)
+    assert "細かさ" in str(caught.value)
+
+
 def test_budget_plan_leaves_room_for_the_figure_and_the_case():
     plain = budget.plan([188.0], 256, 144, 10, "quality", 2)
     reserved = budget.plan([188.0], 256, 144, 10, "quality", 2, reserved_bytes=100 * 1024 * 1024)
