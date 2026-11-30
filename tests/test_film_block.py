@@ -154,7 +154,7 @@ def test_film_is_a_registered_command(scene, tmp_path):
     out = drive(tmp_path / "addon", {"demo": path}, [])
     commands = {c["name"]: c for c in out["customCommands"]}
     assert commands["badapple:film"]["cheatsRequired"] is False
-    assert [p["type"] for p in commands["badapple:film"]["optionalParameters"]][:2] == ["String", "String"]
+    assert [p["type"] for p in commands["badapple:film"]["optionalParameters"]] == ["Float", "Float"]
 
 
 def build(**kwargs):

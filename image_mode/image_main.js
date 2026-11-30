@@ -996,7 +996,7 @@ system.afterEvents.scriptEventReceive.subscribe((event) => {
     event.sourceEntity?.typeId === "minecraft:player" ? event.sourceEntity : undefined);
 });
 
-// [操作, 説明, 引数の型]。引数の型は "text" (文字)・"number" (秒など、小数も可)・"int"・"video" (動画 ID の候補)・null
+// [操作, 説明, 引数の型]。引数の型は "text" (文字)・"number" (秒など、小数も可)・"numbers" (速さ・秒の 2 つ)・"int"・"video" (動画 ID の候補)・null
 // 数を "text" (String) で登録すると、/<ns>:seek 7 のように数だけを入れたときに構文エラーになる (実機の確認、2026-11-12)
 const COMMANDS = [
   ["setup", "Place the screen (options: video ID, face, wall, align)", "text"],
@@ -1014,7 +1014,7 @@ const COMMANDS = [
   // Minecraft に /camera があるので、camera という名前だと短い呼び名が作れず、ワールドを開くたびに警告が出た
   // (実機 2026-11-23。/list も同じ警告が出るが、v6.33.0 から公開しているので名前は変えない)
   ["mmdcamera", "Watch from the MMD camera (run again to stop)", null],
-  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
 ];
 
 // String の引数は 1 語だけなので、setup face align のように並べられるよう、文字の引数は TEXT_WORDS 個まで受ける
@@ -1025,6 +1025,9 @@ function parametersFor(kind, videoEnum) {
   if (kind === "text") {
     return Array.from({ length: TEXT_WORDS }, (_, i) => ({ name: i === 0 ? "options" : `option${i + 1}`,
                                                           type: CustomCommandParamType.String }));
+  }
+  if (kind === "numbers") {
+    return [{ name: "speed", type: CustomCommandParamType.Float }, { name: "seconds", type: CustomCommandParamType.Float }];
   }
   const parameter = parameterFor(kind, videoEnum);
   return parameter ? [parameter] : [];

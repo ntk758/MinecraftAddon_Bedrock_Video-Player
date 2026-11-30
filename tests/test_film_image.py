@@ -159,7 +159,8 @@ def test_film_and_the_mmd_camera_take_turns(tmp_path):
 def test_film_is_a_registered_command(tmp_path):
     out = run(tmp_path, [{"defs": True}])
     defs = out["snaps"][0]["defs"]
-    assert defs["bvpimg:film"][:2] == ["String", "String"]
+    # 速さ・秒は数の型 (String だと /<ns>_img:film 1 3 が構文エラー。実機 1.26.65、2026-11-30)
+    assert defs["bvpimg:film"] == ["Float", "Float"]
 
 
 def test_the_image_pack_carries_film_shots():
@@ -186,3 +187,4 @@ def test_film_texts_are_translated():
 def test_videos_fixture_is_unchanged():
     # 画像モードの既定の動画 (VIDEOS) は 16×9 ブロックの画面 (上の注視点の計算の前提)
     assert VIDEOS[0]["screen_blocks"] == [16, 9]
+

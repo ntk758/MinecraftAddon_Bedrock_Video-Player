@@ -3356,7 +3356,7 @@ function addSlider(form, label, minimum, maximum, step, value) {
 /**
  * 独自のコマンド (Script API 2.1.0 から)。/scriptevent と違ってチートを有効にしなくても使える (cheatsRequired: false)。
  * 動画 ID の enum も登録するが、入力の候補には出ない (docs/KNOWN_ISSUES.md)。例: /badapple:setup face、/badapple:play sample。権限はオペレーター (GameDirectors。subtitles だけはだれでも)。
- * [操作, 説明, 引数] の一覧。引数は "video" (動画 ID の候補) か "text" (setup face などの文字) か無し。
+ * [操作, 説明, 引数] の一覧。引数は "video" (動画 ID の候補) か "text" (setup face などの文字) か "numbers" (film の速さ・秒の 2 つの数) か無し。
  */
 const CUSTOM_COMMANDS = [
   ["setup", "Place the screen (options: face, wall, ceiling, align, now)", "text"],
@@ -3369,7 +3369,7 @@ const CUSTOM_COMMANDS = [
   ["render", "Set the render mode (auto, rect, list, block)", "text"],
   ["bench", "Measure the block placement speed", null],
   ["stats", "Show playback statistics", null],
-  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "text"],
+  ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
   ["subtitles", "Turn subtitles on or off for you (on, off; nothing to switch)", "text"],
 ];
 // だれでも使えるコマンド (打った本人のことだけを変える)。ほかはオペレーター (GameDirectors)
@@ -3399,6 +3399,10 @@ function registerCustomCommands(registry) {
   for (const [action, description, argument] of CUSTOM_COMMANDS) {
     const optionalParameters = [];
     if (argument === "video" && videoIds.length > 0) optionalParameters.push({ name: videoEnum, type: CustomCommandParamType.Enum });
+    // 数を String で受けると、数だけの語 (film 1 3) が構文エラーになる (実機 1.26.65、2026-11-30)
+    if (argument === "numbers") {
+      optionalParameters.push({ name: "speed", type: CustomCommandParamType.Float }, { name: "seconds", type: CustomCommandParamType.Float });
+    }
     // String の引数は 1 語だけなので、setup face align のように並べられるよう 4 個まで受ける (1 個だと 2 語目が構文エラー)
     if (argument === "text") {
       for (let i = 0; i < 4; i++) optionalParameters.push({ name: i === 0 ? "options" : `option${i + 1}`, type: CustomCommandParamType.String });

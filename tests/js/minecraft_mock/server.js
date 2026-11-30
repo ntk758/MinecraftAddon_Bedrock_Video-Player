@@ -503,19 +503,46 @@ export function fireScriptEvent(id, message = "") {
 
 /** プレイヤーが独自のコマンドを実行する (/badapple:setup face など)。登録されていなければ例外。結果を返す。 */
 /** コマンドブロックなど、決めた origin から独自のコマンドを実行する (/badapple:screen near play をブロックから)。 */
-/** 登録した引数より多い語を渡したら、ゲームと同じく構文エラー (String の引数は空白を含まない 1 語)。 */
-function checkArguments(entry, name, args) {
-  const params = [...(entry.command.mandatoryParameters ?? []), ...(entry.command.optionalParameters ?? [])];
+/**
+ * ゲームと同じく引数を確かめ、型にした値を返す。登録した引数より多い語・省いた必須の引数は構文エラー。
+ * Integer・Float は数にして渡す。Enum は登録した語だけ。String は 1 語で、数だけの語 (1・1.5・-5) と #・% などの記号で
+ * 始まる語は構文エラー (実機 1.26.65、2026-11-30。10s・s1 は通る)。空白を含む語は引用符で囲んだものとして通す。
+ */
+function parseArguments(entry, name, args) {
+  const mandatory = entry.command.mandatoryParameters ?? [];
+  const params = [...mandatory, ...(entry.command.optionalParameters ?? [])];
   if (args.length > params.length) throw new Error(`Syntax error: unexpected "${args[params.length]}" in /${name}`);
+  if (args.length < mandatory.length) throw new Error(`Syntax error: missing <${mandatory[args.length].name}> in /${name}`);
+  return args.map((arg, i) => {
+    const param = params[i];
+    const text = String(arg);
+    const bad = () => new Error(`Syntax error: "${text}" is not valid for <${param.name}> in /${name}`);
+    if (param.type === "Integer") {
+      if (!/^-?\d+$/.test(text)) throw bad();
+      return Number(text);
+    }
+    if (param.type === "Float") {
+      if (!/^-?\d+(\.\d+)?$/.test(text)) throw bad();
+      return Number(text);
+    }
+    if (param.type === "Enum") {
+      if (!(customEnums.get(param.name) ?? []).includes(text)) throw bad();
+      return text;
+    }
+    if (param.type === "String" && !/\s/.test(text)) {
+      if (/^[^A-Za-z0-9_]/.test(text) || (/^\d/.test(text) && !/^\d+[A-Za-z_]\w*$/.test(text))) throw bad();
+    }
+    return arg;
+  });
 }
 
 export function runCustomCommandFrom(origin, name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);
-  checkArguments(entry, name, args);
+  const values = parseArguments(entry, name, args);
   restricted = true;
   try {
-    return entry.callback(origin, ...args);
+    return entry.callback(origin, ...values);
   } finally {
     restricted = false;
   }
@@ -524,10 +551,10 @@ export function runCustomCommandFrom(origin, name, ...args) {
 export function runCustomCommand(name, ...args) {
   const entry = customCommands.get(name);
   if (!entry) throw new Error(`unknown command /${name}`);
-  checkArguments(entry, name, args);
+  const values = parseArguments(entry, name, args);
   restricted = true;
   try {
-    return entry.callback({ sourceEntity: player, sourceType: "Entity" }, ...args);
+    return entry.callback({ sourceEntity: player, sourceType: "Entity" }, ...values);
   } finally {
     restricted = false;
   }
