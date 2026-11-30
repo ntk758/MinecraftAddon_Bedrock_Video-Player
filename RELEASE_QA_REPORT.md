@@ -265,3 +265,18 @@ CI (GitHub) は動かしていない (push していない)。
 | そのほか | `D:\claude\.claude\launch.json` に QA 用のサーバーの設定 `web-rcqa` を 1 つ足した (ポート 8771) |
 
 QA のコミット (古い順): eb10eaf (#221・#222)、b74f852 (#186・#193)、10247d2 (CHANGELOG)、d62043c (FFmpeg)、137ac7b (ブラウザ版の画像モード)、5a9e032 (画像と画像モード)、e602b41 (CHANGELOG・README)、164df58 (TESTING・KNOWN_ISSUES など)、4afc1d7 (この報告)、0bdf772 (D9)。
+
+---
+
+## 追記 (2026-11-30 夜、実機テストの後)
+
+- **実機テスト** (Windows 11 の PC・Minecraft 1.26.65): 字幕 (壁の画面・スクリーンブロック・`subtitles off`)、撮影用のカメラ
+  (止める・時間切れ・`film 1 3`、画像モードも)、スクリーンのコマンド (`screen`・`screennear`・`screenall`・`screenset`)、
+  プレイリスト 2 本・終わったときのコマンド・スコアボード (`_screen`・`_item`・`_ends`)、画像モードの再生を動かした。
+- **実機で見つけて直したもの**:
+  - 撮影を止めても視点が戻らない (止めた直後の `camera.clear()` が直前のイーズに上書きされた) — e7fdb21
+  - 数を渡すと構文エラー (String の引数に数だけの語を入れると Minecraft が受けない) — コマンドを値の種類で分けて数の型で受ける
+    (b645b66・7dd80b1・0072528、設計 docs/superpowers/specs/2026-11-30-typed-screen-commands-design.md)
+- **判定の更新**: 1 章の阻むもの (実機・CI・版) のうち、実機は PC で確かめ、版は 6.43.0 に上げた。GitHub の CI (PR #224) と
+  main の CI が通れば、リリースの流れ (タグ → release.yml) に進む。スマートフォン・コンソールの実機、MMD の見せ方を選ぶ画面と
+  動画の書き出しの実機は未確認のまま (リリースノートに書く)。

@@ -226,6 +226,7 @@ ffprobe -v error -count_frames -show_entries stream=codec_type,duration,nb_read_
 
 | 版 | 日付 | 自動テスト | モックでの再生 | EXE | 実機 (端末 / Minecraft の版) | 備考 |
 |---|---|---|---|---|---|---|
+| v6.43.0 | 2026-11-30 | 1861 件成功 (Windows、ローカル。GitHub の CI は PR #224) | QA のアドオン (動画 2 本・字幕・画像モード) を最後まで再生。サンプルはリリースのワークフローで作り直す | ローカルの RC (Python 3.12 + DirectML) で `--self-check` | Windows 11 の PC・Minecraft 1.26.65: 字幕 (壁・スクリーンブロック・subtitles off)、film (止める・時間切れ・`film 1 3`、画像モードも)、screen・screennear・screenall・screenset (info・select・volume・seek・play・stop)、プレイリスト 2 本・onend・スコアボード。スマートフォン・コンソールは未確認 | 実機で 2 つ見つけて直した: 撮影の後に視点が戻らない、数を渡すと構文エラー |
 | v6.42.0 | 2026-11-23 | 1507 件成功 (Windows) | 前の版のサンプルをこの版で作り直し、全部の動画を最後まで再生 (リリースのワークフロー) | GitHub Actions で作成し、`--self-check` が通ること | Windows の PC: MMD を描いた動画のサブパック (パックの設定で Tier を選べる・選んだ大きさの絵になる・30 fps で最後まで流れる・音が鳴る・stats が Tier の大きさの幅を出す・mmdcamera)。MMD の人物の物理・カメラ、スマートフォン・コンソールは未確認 | MMD の画像モードとサブパックは試作 |
 | v6.41.2 | 2026-11-21 | 1406 件成功 (Windows、CI の test・web・windows も成功) | 前の版のサンプルをこの版で作り直し、全部の動画を最後まで再生 (リリースのワークフロー) | GitHub Actions で作成し、`--self-check` が通ること | 未確認 (アドオンのスクリプトは変えていない) | 外部の監査の #210〜#216 (.vox の理由・画像モードの範囲・文書・ブラウザ版の説明・パックの変更履歴) |
 | v6.41.1 | 2026-11-21 | 1381 件成功 (Windows、CI の test・web・windows も成功) | 前の版のサンプルをこの版で作り直し、全部の動画を最後まで再生 (リリースのワークフロー) | GitHub Actions で作成し、`--self-check` (GUI と同じ組み立て) が通ること。PC で同じ構成の EXE を作り、`--self-check` を確認 | 未確認 (リモコンとスクリーンブロックの権限はモックまで) | v6.41.0 の EXE で .mcaddon を作れない (#195)・外部の監査の 51 件 (#155〜#206) |
