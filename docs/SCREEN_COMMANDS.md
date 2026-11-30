@@ -6,39 +6,53 @@
 ## コマンド
 
 ```
-/<接頭辞>:screen <対象> <操作> [値]
+/<接頭辞>:screen <番号> <操作> [数]
+/<接頭辞>:screennear <操作> [数]
+/<接頭辞>:screenall <操作> [数]
+/<接頭辞>:screenset <番号> <select|listadd|onend|loop> <値>
 ```
 
-- **対象**
-  - `<番号>`: スクリーンの番号 (スクリーンブロックを使うと、操作画面の題名に出ます)
-  - `near`: 打った所に一番近いスクリーン (コマンドブロックならそのブロックから)。同じディメンションの中だけです
-  - `all`: すべてのスクリーン
-- **操作**
+- **どのスクリーンか**
+  - `screen`・`screenset` の `<番号>`: スクリーンの番号 (スクリーンブロックを使うと、操作画面の題名に出ます)
+  - `screennear`: 打った所に一番近いスクリーン (コマンドブロックならそのブロックから)。同じディメンションの中だけです
+  - `screenall`: すべてのスクリーン
+- Minecraft のコマンドの引数は、1 つの位置に 1 つの型 (数か文字か) しか取れません。そこで、数を渡す操作 (`screen`・`screennear`・
+  `screenall`) と文字を渡す操作 (`screenset`) でコマンドを分けています。数は数の型で受けるので、打ち間違いはその場で
+  「構文エラー」になります。
+- **`screen`・`screennear`・`screenall` の操作**
 
-| 操作 | 値 | すること |
+| 操作 | 数 | すること |
 |---|---|---|
 | `play` | | 再生する (止めた所から。停止の後は最初から) |
 | `pause` | | 一時停止 |
 | `stop` | | 停止して画面を空にする |
-| `seek` | 秒 | その秒へ移る |
-| `select` | 動画 ID | 動画を切り替える (`/<接頭辞>:list` で ID が分かります) |
-| `loop` | `on` / `off` / 無し | ループする・しない。無しなら切り替え |
+| `seek` | 秒 (小数も可) | その秒へ移る |
 | `volume` | 0〜100 | 音量 |
-| `onend` | `"コマンド"` | 最後まで再生したとき (ループなら 1 周ごと) に実行するコマンドを登録する。256 文字まで |
-| `onend` | `clear` | 登録したコマンドを消す |
+| `loop` | | ループする・しないを切り替える |
 | `next` / `prev` | | プレイリストの次・前の動画へ (端では、ループならもう一方の端へ) |
-| `list` | 無し | プレイリストを見せる |
-| `list` | `add <動画 ID>` | プレイリストの最後に足す (32 本まで) |
-| `list` | `remove <番号>` | プレイリストの <番号> 本目を外す (番号は 1 から) |
-| `list` | `clear` | プレイリストを空にする |
-| `list` | `play [番号]` | プレイリストのその本 (無ければ 1 本目) から再生する。1 本終わると次へ進み、ループなら最後の後に 1 本目へ戻る |
+| `list` | | プレイリストを見せる |
+| `listplay` | 番号 (省くと 1) | プレイリストのその本から再生する。1 本終わると次へ進み、ループなら最後の後に 1 本目へ戻る |
+| `listremove` | 番号 | プレイリストのその本を外す (番号は 1 から) |
+| `listclear` | | プレイリストを空にする |
 | `info` | | そのスクリーンの番号・動画・状態・位置・ループ・登録したコマンドを表示する |
+
+- **`screenset` の操作** (番号で選んだスクリーンだけ)
+
+| 操作 | 値 | すること |
+|---|---|---|
+| `select` | 動画 ID | 動画を切り替える (`/<接頭辞>:list` で ID が分かります) |
+| `listadd` | 動画 ID | プレイリストの最後に足す (32 本まで) |
+| `onend` | `"コマンド"` | 最後まで再生したとき (ループなら 1 周ごと、プレイリストなら 1 本ごと) に実行するコマンドを登録する。256 文字まで。空白を含むので `"` で囲みます |
+| `onend` | `clear` | 登録したコマンドを消す |
+| `loop` | `on` / `off` | ループする・しない |
 
 - 使えるのはオペレーターとコマンドブロックです (ほかのコマンドと同じ。チートは要りません)。
 - プレイヤーが打ったときは、うまくいったか・なぜだめだったかがチャットに出ます。コマンドブロックからのときは、失敗の理由を
   Content Log (設定 > クリエイター) に出します。
 - 古い版向けのアドオン (旧版向けの出力) には、スクリーンブロックそのものがありません。
-- `/scriptevent <接頭辞>:screen 1 play` のように `/scriptevent` でも同じに使えます。
+- `/scriptevent <接頭辞>:screen <番号|near|all> <操作> [値]` (例 `/scriptevent <接頭辞>:screen 1 seek 30`、
+  `/scriptevent <接頭辞>:screen near select intro`) でも同じ操作が使えます (チートが要ります)。`listadd` は `list add` とも書けます。
+- 数字だけの動画 ID (`2024` など) を `select`・`listadd` で選べるかは、実機で確かめていません (docs/KNOWN_ISSUES.md)。
 
 ## 終わりを地図に知らせる
 
@@ -57,7 +71,7 @@
 ### 終わったときのコマンド
 
 ```
-/badapple:screen 3 onend "setblock 10 64 20 minecraft:redstone_block"
+/badapple:screenset 3 onend "setblock 10 64 20 minecraft:redstone_block"
 ```
 
 終わった次の tick に、スクリーンの位置から実行します (`~` や `@p` はスクリーンの所を指します。先頭の `/` は無くても有っても同じです)。動くのはコマンドブロックで動くコマンドだけです (`/op` のような管理者のコマンドは動きません)。コマンドが失敗しても再生は止まりません。理由は Content Log に出て、
@@ -65,14 +79,14 @@
 
 ## 例
 
-1. **ボタンで上映を始める**: ボタンの裏のコマンドブロックに `/badapple:screen near play`。
-2. **上映が終わったら扉を開ける**: `/badapple:screen 1 onend "setblock 10 64 20 minecraft:redstone_block"`。扉の横のその場所に、
+1. **ボタンで上映を始める**: ボタンの裏のコマンドブロックに `/badapple:screennear play`。
+2. **上映が終わったら扉を開ける**: `/badapple:screenset 1 onend "setblock 10 64 20 minecraft:redstone_block"`。扉の横のその場所に、
    レッドストーンの信号が来ます。もう一度使うときは、別のコマンドブロックでブロックを空気に戻してください。
 3. **2 回見たら次の部屋へ**: 反復のコマンドブロックで
    `/execute if score screen1 badapple_ends matches 2.. run tp @p 100 64 100`。
-4. **ロビーで流し続ける**: `/badapple:screen 2 loop on` と `/badapple:screen 2 play`。
-5. **何本かを順番に流す**: `/badapple:screen 2 list add intro`、`/badapple:screen 2 list add main`、`/badapple:screen 2 loop on`、
-   `/badapple:screen 2 list play`。次の動画へ切り替えている間も `<接頭辞>_screen` は 1 (再生中) のままです。
+4. **ロビーで流し続ける**: `/badapple:screenset 2 loop on` と `/badapple:screen 2 play`。
+5. **何本かを順番に流す**: `/badapple:screenset 2 listadd intro`、`/badapple:screenset 2 listadd main`、`/badapple:screenset 2 loop on`、
+   `/badapple:screen 2 listplay`。次の動画へ切り替えている間も `<接頭辞>_screen` は 1 (再生中) のままです。
 6. **3 本目になったら照明を変える**: 反復のコマンドブロックで
    `/execute if score screen2 badapple_item matches 3 run setblock 10 70 20 minecraft:redstone_lamp`。
 

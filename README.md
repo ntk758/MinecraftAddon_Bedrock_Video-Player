@@ -295,7 +295,7 @@ python video_player_gui.py
 | `/badapple:stats` | 直前の再生 (再生中でも可) の計測結果を表示: 実効 fps・サーバーの TPS・映像の遅れ (実時間との差)・予定より遅れたフレーム・1 フレームのスクリプト時間 ([性能の測り方](docs/PERFORMANCE.md)) |
 | `/badapple:film [速さ] [秒]` | 打った人の視点で、画面を決まったカメラワーク (正面 → 回り込み → 寄り → 引き) で撮る。もう一度打つと止まる |
 | `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
-| `/badapple:screen <番号\|near\|all> <操作> [値]` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。操作は `play`・`pause`・`stop`・`seek 秒`・`select 動画ID`・`loop [on\|off]`・`volume 0-100`・`onend "コマンド"`・`onend clear`・`info`・`next`・`prev`・`list` (プレイリスト)。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
+| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
 **描画方式**: `rect` は同じ色の変化を箱にまとめて `fillBlocks` で置き、`list` は色ごとの座標リストを `fillBlocks(ListBlockVolume)` で置き、`block` は 1 個ずつ置きます。既定の **`auto`** は、フレームごとに 3 つの方式の時間を見積もって一番速いものを選びます (細かい模様では座標リスト、大きな面や立体では箱になりやすい)。見積もりには「1 回の呼び出しの費用」と「1 ブロックの費用」を使い、初期値は Windows 版の実測値です。お使いの端末で `/badapple:bench` を一度実行すると、その端末で測った値に置き換わります (ワールドに保存)。描画方式を固定したいときは `render rect` などで選べます。
 
@@ -659,7 +659,7 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 | **A. すぐ遊べる** | 劇場キット | 新規 | 暗い部屋・スクリーン・座席の `.mcstructure` を同梱し、読み込むだけで上映会場ができる |
 | | 端末ごとの推奨 | 一部 (プリセットはある) | `stats` の結果から「この端末なら幅・fps はここまで」と勧める。画像モードは TODO の P2-3 (Tier 別のサブパック) とまとめる |
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
-| **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek\|select\|loop` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
+| **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek …`・`screenset`・`screennear`・`screenall` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
 | | プレイリスト | 実装済み (スクリーンブロック) | スクリーンごとに動画の並び・続けて再生・全体のループ。操作画面の「プレイリスト」と `/badapple:screen <番号> list` |
 | | 字幕 | 実装済み (ブロック) | `.srt`・`.vtt` を読み、actionbar に時間を合わせて出す。`/badapple:subtitles` で人ごとに切り替え ([字幕](docs/SUBTITLES.md)) |
 | | サイネージ | 新規 | 画像のスライドショーを流し続ける (サーバーのロビー向け) |
