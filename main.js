@@ -217,6 +217,16 @@ const BLOCK_ID_ALIASES = {
 let screenHooks = null;
 // /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
 const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"];
+// 独自のコマンドの操作 (値の種類で分ける)。list の後ろの語は 1 語にまとめる (listplay = list play)
+const SCREEN_NUMBER_ACTIONS = ["play", "pause", "stop", "info", "next", "prev", "loop", "seek", "volume", "list", "listplay", "listremove",
+                               "listclear"];
+const SCREEN_SET_ACTIONS = ["select", "listadd", "onend", "loop"];
+
+/** 独自のコマンドの値を、/scriptevent と同じ文字の形にする: ("3", "listplay", 2) -> "3 listplay 2"、onend の値は "" で囲む。 */
+function screenCommandText(target, action, value) {
+  if (value === undefined) return `${target} ${action}`;
+  return `${target} ${action} ${action === "onend" ? `"${value}"` : String(value)}`;
+}
 
 function currentRenderMode() {
   const saved = world.getDynamicProperty(RENDER_MODE_KEY);
@@ -3379,23 +3389,37 @@ function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
   const videoIds = LISTED_VIDEOS.map((v) => v.id);
   if (videoIds.length > 0) registry.registerEnum(videoEnum, videoIds);
-  // スクリーンブロックの操作 (/<接頭辞>:screen <番号|near|all> <操作> [値])。コマンドブロックからも使う
-  const screenEnum = `${EVENT_NAMESPACE}:screen_action`;
-  registry.registerEnum(screenEnum, SCREEN_ACTIONS);
-  registry.registerCommand({
-    name: `${EVENT_NAMESPACE}:screen`, description: "Control a screen block (number, near or all) from players or command blocks",
-    permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: false,
-    // String の引数は 1 語だけなので、list add <ID>・list play <番号> のように値を 3 語まで受ける (空白を含む onend のコマンドは "" で囲む)
-    optionalParameters: [{ name: "screen", type: CustomCommandParamType.String }, { name: screenEnum, type: CustomCommandParamType.Enum },
-                         { name: "value", type: CustomCommandParamType.String }, { name: "value2", type: CustomCommandParamType.String },
-                         { name: "value3", type: CustomCommandParamType.String }],
-  }, (origin, ...values) => {
-    const player = origin.sourceEntity?.typeId === "minecraft:player" ? origin.sourceEntity : undefined;
-    const text = values.filter((v) => v !== undefined).map(String).join(" ");
-    const block = origin.sourceBlock;
-    system.run(() => runAction("screen", text, player, block));
-    return { status: CustomCommandStatus.Success };
-  });
+  // スクリーンブロックの操作。コマンドブロックからも使う。Minecraft の引数は 1 つの位置に 1 つの型なので (String に数だけの語を
+  // 入れると構文エラー。実機 1.26.65)、値の種類でコマンドを分け、数は数の型で受ける:
+  //   /<接頭辞>:screen <番号> <操作> [数]・screennear <操作> [数]・screenall <操作> [数]・screenset <番号> <操作> <文字>
+  // どれも /scriptevent と同じ文字の形 (screenCommandText) にして runScreenCommand へ渡す
+  const actionEnum = `${EVENT_NAMESPACE}:screen_action`;
+  const setActionEnum = `${EVENT_NAMESPACE}:screen_set_action`;
+  registry.registerEnum(actionEnum, SCREEN_NUMBER_ACTIONS);
+  registry.registerEnum(setActionEnum, SCREEN_SET_ACTIONS);
+  const action = { name: actionEnum, type: CustomCommandParamType.Enum };
+  const number = { name: "number", type: CustomCommandParamType.Float };
+  const screen = { name: "screen", type: CustomCommandParamType.Integer };
+  const screenCommands = [
+    ["screen", "Control a screen block by its number (from players or command blocks)", [screen, action], [number], (n, a, v) => [String(n), a, v]],
+    ["screennear", "Control the screen block nearest to you or to the command block", [action], [number], (a, v) => ["near", a, v]],
+    ["screenall", "Control every screen block", [action], [number], (a, v) => ["all", a, v]],
+    ["screenset", "Set a screen block's video, playlist, on-end command or loop (select, listadd, onend, loop)",
+      [screen, { name: setActionEnum, type: CustomCommandParamType.Enum }, { name: "value", type: CustomCommandParamType.String }], [],
+      (n, a, v) => [String(n), a, v]],
+  ];
+  for (const [name, description, mandatoryParameters, optionalParameters, words] of screenCommands) {
+    registry.registerCommand({
+      name: `${EVENT_NAMESPACE}:${name}`, description, permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: false,
+      mandatoryParameters, optionalParameters,
+    }, (origin, ...values) => {
+      const player = origin.sourceEntity?.typeId === "minecraft:player" ? origin.sourceEntity : undefined;
+      const text = screenCommandText(...words(...values));
+      const block = origin.sourceBlock;
+      system.run(() => runAction("screen", text, player, block));
+      return { status: CustomCommandStatus.Success };
+    });
+  }
   for (const [action, description, argument] of CUSTOM_COMMANDS) {
     const optionalParameters = [];
     if (argument === "video" && videoIds.length > 0) optionalParameters.push({ name: videoEnum, type: CustomCommandParamType.Enum });
@@ -4647,6 +4671,12 @@ function screenListCommand(ui, screenId, value) {
 /** /<接頭辞>:screen の本体。player は打った人 (コマンドブロックなら undefined)、sourceBlock はコマンドブロック。 */
 function runScreenCommand(message, player, sourceBlock) {
   const words = splitScreenWords(message);
+  // 独自のコマンドの書き方 (listadd・listplay・listremove・listclear) も受ける (使い方の知らせがその書き方なので)
+  const joined = words?.action.match(/^list(add|play|remove|clear)$/);
+  if (joined) {
+    words.value = `${joined[1]} ${words.value}`.trim();
+    words.action = "list";
+  }
   if (!words || !SCREEN_ACTIONS.includes(words.action)) {
     screenUsage(player);
     return;

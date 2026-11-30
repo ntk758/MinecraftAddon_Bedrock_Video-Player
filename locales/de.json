@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§cDie Playlist ist leer",
   "addon.screen.error.playlist_end": "§cDas ist das Ende der Playlist (mit Schleife geht es am anderen Ende weiter)",
   "addon.screen.error.not_in_playlist": "§cDieser Bildschirm spielt nicht aus seiner Playlist",
-  "addon.screen.command_usage": "§eVerwendung: §f/%1screen <Nummer|near|all> <play|pause|stop|seek Sekunden|select VideoID|loop [on|off]|volume 0-100|onend \"Befehl\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§eVerwendung: §f/%1screen <Nummer> <Aktion> | /%1screennear <Aktion> | /%1screenall <Aktion> | /%1screenset <Nummer> <select|listadd|onend|loop> <Wert> §7Aktion: play|pause|stop|info|next|prev|loop|seek Sekunden|volume 0-100|list|listplay [Nummer]|listremove Nummer|listclear",
   "addon.screen.info": "§bBildschirm %1§f: Video %2, Zustand %3, Position %4, Schleife %5, Befehl am Ende %6",
   "addon.screen.onend_set": "§aBefehl für das Ende von Bildschirm %1 gesetzt",
   "addon.screen.onend_cleared": "§aBefehl für das Ende von Bildschirm %1 gelöscht",

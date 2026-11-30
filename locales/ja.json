@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§cプレイリストが空です",
   "addon.screen.error.playlist_end": "§cプレイリストの端です (ループにすると反対の端へ進めます)",
   "addon.screen.error.not_in_playlist": "§cプレイリストから再生していません",
-  "addon.screen.command_usage": "§e使い方: §f/%1screen <番号|near|all> <play|pause|stop|seek 秒|select 動画ID|loop [on|off]|volume 0-100|onend \"コマンド\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§e使い方: §f/%1screen <番号> <操作> | /%1screennear <操作> | /%1screenall <操作> | /%1screenset <番号> <select|listadd|onend|loop> <値> §7操作: play|pause|stop|info|next|prev|loop|seek 秒|volume 0-100|list|listplay [番号]|listremove 番号|listclear",
   "addon.screen.info": "§bスクリーン %1§f: 動画 %2、状態 %3、位置 %4、ループ %5、終わったときのコマンド %6",
   "addon.screen.onend_set": "§aスクリーン %1 が終わったときのコマンドを登録しました",
   "addon.screen.onend_cleared": "§aスクリーン %1 が終わったときのコマンドを消しました",

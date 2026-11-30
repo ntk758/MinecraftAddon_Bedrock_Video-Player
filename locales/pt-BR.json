@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§cA playlist está vazia",
   "addon.screen.error.playlist_end": "§cEste é o fim da playlist (ative a repetição para voltar à outra ponta)",
   "addon.screen.error.not_in_playlist": "§cEsta tela não está tocando a sua playlist",
-  "addon.screen.command_usage": "§eUso: §f/%1screen <número|near|all> <play|pause|stop|seek segundos|select IDdoVídeo|loop [on|off]|volume 0-100|onend \"comando\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§eUso: §f/%1screen <número> <ação> | /%1screennear <ação> | /%1screenall <ação> | /%1screenset <número> <select|listadd|onend|loop> <valor> §7ação: play|pause|stop|info|next|prev|loop|seek segundos|volume 0-100|list|listplay [número]|listremove número|listclear",
   "addon.screen.info": "§bTela %1§f: vídeo %2, estado %3, posição %4, repetição %5, comando ao terminar %6",
   "addon.screen.onend_set": "§aComando ao terminar da tela %1 registrado",
   "addon.screen.onend_cleared": "§aComando ao terminar da tela %1 apagado",

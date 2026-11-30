@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§cLa playlist est vide",
   "addon.screen.error.playlist_end": "§cC'est le bout de la playlist (activez la boucle pour repartir de l'autre bout)",
   "addon.screen.error.not_in_playlist": "§cCet écran ne lit pas sa playlist",
-  "addon.screen.command_usage": "§eUtilisation : §f/%1screen <numéro|near|all> <play|pause|stop|seek secondes|select IDvidéo|loop [on|off]|volume 0-100|onend \"commande\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§eUtilisation : §f/%1screen <numéro> <action> | /%1screennear <action> | /%1screenall <action> | /%1screenset <numéro> <select|listadd|onend|loop> <valeur> §7action: play|pause|stop|info|next|prev|loop|seek secondes|volume 0-100|list|listplay [numéro]|listremove numéro|listclear",
   "addon.screen.info": "§bÉcran %1§f : vidéo %2, état %3, position %4, boucle %5, commande de fin %6",
   "addon.screen.onend_set": "§aCommande de fin de l'écran %1 enregistrée",
   "addon.screen.onend_cleared": "§aCommande de fin de l'écran %1 effacée",

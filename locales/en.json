@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§cThe playlist is empty",
   "addon.screen.error.playlist_end": "§cThis is the end of the playlist (turn on loop to wrap around)",
   "addon.screen.error.not_in_playlist": "§cThis screen is not playing from its playlist",
-  "addon.screen.command_usage": "§eUsage: §f/%1screen <number|near|all> <play|pause|stop|seek seconds|select videoID|loop [on|off]|volume 0-100|onend \"command\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§eUsage: §f/%1screen <number> <action> | /%1screennear <action> | /%1screenall <action> | /%1screenset <number> <select|listadd|onend|loop> <value> §7action: play|pause|stop|info|next|prev|loop|seek seconds|volume 0-100|list|listplay [number]|listremove number|listclear",
   "addon.screen.info": "§bScreen %1§f: video %2, state %3, position %4, loop %5, on-end command %6",
   "addon.screen.onend_set": "§aSet the command to run when screen %1 ends",
   "addon.screen.onend_cleared": "§aCleared the on-end command of screen %1",

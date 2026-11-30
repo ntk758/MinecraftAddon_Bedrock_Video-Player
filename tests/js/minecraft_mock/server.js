@@ -397,7 +397,7 @@ const customCommandRegistry = {
   registerCommand(command, callback) {
     if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(command.name)) throw new Error(`NamespaceNameError: ${command.name}`);
     if (command.name.startsWith("minecraft:")) throw new Error("DisallowedNamespace");
-    for (const param of command.optionalParameters ?? []) {
+    for (const param of [...(command.mandatoryParameters ?? []), ...(command.optionalParameters ?? [])]) {
       if (param.type === "Enum" && !customEnums.has(param.name)) throw new Error(`unknown enum ${param.name}`);
     }
     customCommands.set(command.name, { command, callback });

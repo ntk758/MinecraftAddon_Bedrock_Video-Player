@@ -724,7 +724,7 @@
   "addon.screen.error.playlist_empty": "§c播放列表是空的",
   "addon.screen.error.playlist_end": "§c已到播放列表的尽头 (开启循环可跳到另一端)",
   "addon.screen.error.not_in_playlist": "§c这个屏幕没有在播放它的播放列表",
-  "addon.screen.command_usage": "§e用法: §f/%1screen <编号|near|all> <play|pause|stop|seek 秒|select 视频ID|loop [on|off]|volume 0-100|onend \"命令\"|onend clear|info|next|prev|list [add|remove|clear|play]>",
+  "addon.screen.command_usage": "§e用法: §f/%1screen <编号> <操作> | /%1screennear <操作> | /%1screenall <操作> | /%1screenset <编号> <select|listadd|onend|loop> <值> §7操作: play|pause|stop|info|next|prev|loop|seek 秒|volume 0-100|list|listplay [编号]|listremove 编号|listclear",
   "addon.screen.info": "§b屏幕 %1§f: 视频 %2，状态 %3，位置 %4，循环 %5，结束时的命令 %6",
   "addon.screen.onend_set": "§a已设置屏幕 %1 结束时的命令",
   "addon.screen.onend_cleared": "§a已清除屏幕 %1 结束时的命令",
