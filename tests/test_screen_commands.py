@@ -326,3 +326,13 @@ def test_changing_the_size_keeps_the_screen_in_its_playlist(scene, tmp_path):
     assert out["errors"] == []
     bigger = screen_record(out, "bigger")
     assert (bigger["scale"], bigger["item"]) == (2, 0)
+
+
+def test_the_usage_in_the_content_log_shows_the_new_commands(scene, tmp_path):
+    """コマンドブロックから打った使い方の誤りは Content Log に出る。そこも今の書き方 (screenset など) で知らせる。"""
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, READY + [cmd("screen", "1", "listremove", fromBlock={"x": 0, "y": 64, "z": 95}),
+                                                         {"run": 2}])
+    assert out["errors"] == []
+    usage = [w for w in out["warnings"] if "screen command" in w]
+    assert usage and "screenset" in usage[0] and "listplay" in usage[0] and "near|all" not in usage[0]

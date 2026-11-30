@@ -4591,7 +4591,12 @@ function reportScreenCommand(player, result) {
 
 function screenUsage(player) {
   if (player) notifyPlayer(player, "screen.command_usage", EVENT_PREFIX);
-  else console.warn(`[${EVENT_NAMESPACE}] screen command: /${EVENT_PREFIX}screen <number|near|all> <${SCREEN_ACTIONS.join("|")}> [value]`);
+  else {
+    const actions = SCREEN_NUMBER_ACTIONS.join("|");
+    console.warn(`[${EVENT_NAMESPACE}] screen command: /${EVENT_PREFIX}screen <number> <${actions}> [number] | ` +
+      `/${EVENT_PREFIX}screennear <${actions}> [number] | /${EVENT_PREFIX}screenall <${actions}> [number] | ` +
+      `/${EVENT_PREFIX}screenset <number> <${SCREEN_SET_ACTIONS.join("|")}> <value>`);
+  }
 }
 
 /** 1 つのスクリーンに 1 つの操作。リモコンと同じ結果 ({ ok, notice, … } か失敗、または Promise)。言葉がおかしければ null。 */
