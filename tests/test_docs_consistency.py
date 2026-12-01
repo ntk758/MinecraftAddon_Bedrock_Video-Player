@@ -49,8 +49,9 @@ def test_project_status_names_the_pack_version():
     assert found == [VERSION]
 
 
-def test_readme_checksum_examples_name_the_released_zip():
-    names = re.findall(r"BlockVideoPlayer-(v\d+\.\d+\.\d+)-windows-x64\.zip", _read("README.md"))
+@pytest.mark.parametrize("readme", ["README.md", "README.ja.md"])
+def test_readme_checksum_examples_name_the_released_zip(readme):
+    names = re.findall(r"BlockVideoPlayer-(v\d+\.\d+\.\d+)-windows-x64\.zip", _read(readme))
     assert len(names) >= 2   # Get-FileHash と sha256sum
     assert set(names) == {VERSION}
 
@@ -82,8 +83,8 @@ def test_web_palette_labels_match_the_palettes():
     (r"`all` \(全ブロックから色の離れた (\d+) 色\)", MAX_PALETTE_BLOCKS),
 ], ids=["opaque_ja", "opaque_en", "auto_candidates", "auto_max", "all_pool", "cli_auto", "cli_all"])
 def test_readme_palette_counts_match_the_palettes(pattern, expected):
-    found = re.findall(pattern, _read("README.md"))
-    assert found, f"README.md に目印 {pattern!r} が見つからない (書き方を変えたら、このテストも直す)"
+    found = re.findall(pattern, _read("README.md") + _read("README.ja.md"))   # 英語の目印は README.md、日本語は README.ja.md
+    assert found, f"README.md・README.ja.md に目印 {pattern!r} が見つからない (書き方を変えたら、このテストも直す)"
     assert {int(n) for n in found} == {expected}
 
 

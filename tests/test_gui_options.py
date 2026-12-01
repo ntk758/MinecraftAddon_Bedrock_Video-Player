@@ -81,13 +81,13 @@ def test_palette_options():
 
 
 def test_readme_no_invalid_colors():
-    """README.md に 55色 / 110色 / 112色 の記述が残っていないことを検証"""
-    readme_path = os.path.join(os.path.dirname(__file__), "..", "README.md")
+    """README.ja.md に 55色 / 110色 / 112色 の記述が残っていないことを検証"""
+    readme_path = os.path.join(os.path.dirname(__file__), "..", "README.ja.md")   # 日本語の README
     with open(readme_path, "r", encoding="utf-8") as f:
         content = f.read()
 
     for pattern in ["55色", "110色", "112色"]:
-        assert pattern not in content, f"README.md に '{pattern}' が残っています"
+        assert pattern not in content, f"README.ja.md に '{pattern}' が残っています"
     print("PASS: README color count check (no 55色/110色/112色)")
 
 
