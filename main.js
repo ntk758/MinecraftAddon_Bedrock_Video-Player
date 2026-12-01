@@ -2027,6 +2027,10 @@ class VideoPlayer {
       const clearedLevel = isAnamorphic(self.videoData) || (toAir && !volume) ? -1
         : volume ? self.videoData.air_level : self.videoData.adaptive_palette ? -1 : 0;
       let operations = 0;
+      // 範囲のチャンクがまだ読み込まれていなければ、読み込まれるまで待つ (付け直したばかりの常時読み込みの区画は、効くまで
+      //   時間がかかる)。待っても読み込まれなければ、置ける所だけ片付ける
+      const loadBy = system.currentTick + CHUNK_WAIT_TICKS;
+      while (!self.screenLoaded() && system.currentTick < loadBy) yield;
       const stage = isAnamorphic(self.videoData) ? stageOf(self.videoData) : null;
       for (let p = 0; p < cells; p++) {
         // だまし絵の盤面の、区画の余りのマスはワールドに無い
@@ -2831,7 +2835,11 @@ function startPlayback(dimension) {
     const previous = vp;
     if (vp) vp.stopPlayback();
     const playbackDimension = getPlaybackDimension(dimension);
+    // 開き直した後は、前の動画の常時読み込みの区画も無い。プレイヤーが遠いと前の動画のチャンクが読み込まれず、片付け
+    //   られなかった (実機 2026-12-01)。片付ける間は前の動画の範囲を読み込ませる (片付けたら新しい動画に付け替える)
+    if (previous?.restored) ensureTickingArea(previous.dimension, previous.anchor, previous.videoData);
     let anchor = anchorLoc;
+    let moveTicking = () => {};
     const origin = world.getDynamicProperty(ORIGIN_KEY);
     const videoData = VIDEOS[globalSelectedVideoId];
     if (origin && videoData) {
@@ -2850,15 +2858,24 @@ function startPlayback(dimension) {
       }
       anchor = fitted.anchor;
       if (fitted.shifted) notify("setup_shifted", anchor.y);
-      const ticking = ensureTickingArea(playbackDimension, anchor, videoData);
-      if (ticking.added < ticking.needed) notify("tickingarea_partial", ticking.added, ticking.needed);
+      // 常時読み込みの区画は、前の動画を片付け終わってから新しい動画に付け替える (setup と同じ。先に付け替えると、前の動画の
+      //   うち新しい区画の外にあるチャンクが読み込まれず、片付けられなかった: 実機 2026-12-01)。後から setup や切り替えを
+      //   したら、そちらが付け替えるのでここではしない
+      const token = ++setupCount;
+      const placed = anchor;
+      moveTicking = () => {
+        if (token !== setupCount) return;
+        const ticking = ensureTickingArea(playbackDimension, placed, videoData);
+        if (ticking.added < ticking.needed) notify("tickingarea_partial", ticking.added, ticking.needed);
+      };
       activePlayers.delete(keyStr);
       world.setDynamicProperty(ANCHOR_KEY, { x: anchor.x, y: anchor.y, z: anchor.z });
     }
     vp = new VideoPlayer(anchor, playbackDimension, globalSelectedVideoId);
     activePlayers.set(getAnchorKeyStr(anchor), vp);
     // 前の動画のマスのうち、新しい動画の外になるものを片付ける (以前は残ったままで、停止しても消えなかった)
-    if (previous) previous.stopAndClear(worldBoxOf(vp.videoData, vp.anchor), false);
+    if (previous) previous.stopAndClear(worldBoxOf(vp.videoData, vp.anchor), false, false, moveTicking);
+    else moveTicking();
     startMainLoop();
   }
   ensureTickingAreaForPlayback(vp);
