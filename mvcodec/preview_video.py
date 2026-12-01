@@ -193,8 +193,8 @@ def write_preview_video(preview, output, aspect: str = "16:9", credit: str | Non
 
 
 def reframe_video(source, output, aspect: str = "9:16", credit: str | None = None, ffmpeg: str = "ffmpeg",
-                  ffprobe: str = "ffprobe") -> Path:
-    """MP4 (MMD を描いた見せ場など) を、縦横比を保ってその形の枠に入れ直す。音はそのまま (あれば) 入れる。"""
+                  ffprobe: str = "ffprobe", sound: bool = True) -> Path:
+    """MP4 (MMD を描いた見せ場など) を、縦横比を保ってその形の枠に入れ直す。音は sound が真ならそのまま (あれば) 入れる。"""
     output = Path(output)
     width, height = _canvas_size(aspect)
     colour = "0x{:02x}{:02x}{:02x}".format(*BACKGROUND)
@@ -218,8 +218,9 @@ def reframe_video(source, output, aspect: str = "9:16", credit: str | None = Non
             graph = f"{fit}[v]"
         errors = []
         for encoder in ENCODERS:
-            cmd = [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?",
-                   "-c:a", "aac", "-b:a", "192k", *_encode_args(encoder, QUALITY), "-pix_fmt", "yuv420p",
+            audio = ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k"] if sound else ["-an"]
+            cmd = [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", "[v]", *audio,
+                   *_encode_args(encoder, QUALITY), "-pix_fmt", "yuv420p",
                    "-movflags", "+faststart", str(temp)]
             try:
                 result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")

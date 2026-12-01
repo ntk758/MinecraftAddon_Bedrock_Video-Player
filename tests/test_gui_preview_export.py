@@ -45,9 +45,24 @@ def test_labels_tell_the_kinds_apart():
 def test_a_clip_is_reframed_and_a_blank_credit_is_dropped(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(gpe.preview_video, "reframe_video",
-                        lambda source, output, aspect, credit, ffmpeg: calls.append((source, output, aspect, credit)) or output)
+                        lambda source, output, aspect, credit, ffmpeg, sound: calls.append((source, output, aspect, credit, sound))
+                        or output)
     gpe.export_source({"kind": "clip", "id": "c", "path": "c.mp4"}, tmp_path / "o.mp4", aspect="16:9", credit="   ")
-    assert calls == [("c.mp4", tmp_path / "o.mp4", "16:9", None)]
+    gpe.export_source({"kind": "clip", "id": "c", "path": "c.mp4"}, tmp_path / "o.mp4", aspect="16:9", sound=False)
+    assert calls == [("c.mp4", tmp_path / "o.mp4", "16:9", None, True), ("c.mp4", tmp_path / "o.mp4", "16:9", None, False)]
+
+
+def test_a_block_preview_without_sound_gets_no_audio(tmp_path, monkeypatch):
+    """「元の音声を入れる」を外すと、ブロックの動画のプレビューにも音を入れない (v6.43.0 の説明は「選べます」だったが、
+    選ぶ欄が無かった。v6.43.0 の総合テスト)。"""
+    calls = []
+    monkeypatch.setattr("mvcodec.preview.render_preview", lambda data, max_bytes: "preview")
+    monkeypatch.setattr(gpe.preview_video, "write_preview_video",
+                        lambda preview, output, aspect, credit, audio, ffmpeg: calls.append(audio) or output)
+    source = {"kind": "preview", "id": "p", "frames_js": 'export const FRAME_DATA = {"a": 1};', "audio": "song.mp4"}
+    gpe.export_source(source, tmp_path / "a.mp4")
+    gpe.export_source(source, tmp_path / "b.mp4", sound=False)
+    assert calls == ["song.mp4", None]
 
 
 @needs_ffmpeg
@@ -62,6 +77,18 @@ def test_a_block_video_is_exported_from_its_frames(tmp_path):
     assert (info["width"], info["height"]) == (1080, 1920)
     assert info["frames"] >= 2
     assert data["width"] > 0
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("sound", [True, False])
+def test_a_rendered_clip_keeps_its_sound_only_when_asked(tmp_path, sound):
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-pix_fmt", "yuv420p", "-shortest", str(clip)],
+                   check=True)
+    output = gpe.export_source({"kind": "clip", "id": "c", "path": str(clip)}, tmp_path / "out.mp4", aspect="16:9",
+                               sound=sound)
+    assert ("audio_codec" in probe_media(output)) is sound
 
 
 @needs_ffmpeg
@@ -82,14 +109,22 @@ def test_the_dialog_returns_the_choice(root):
     dialog.aspect.set("16:9")
     dialog.credit.set("  made with BVP  ")
     dialog._accept()
-    assert dialog.result == {"source": sources[1], "aspect": "16:9", "credit": "made with BVP"}
+    assert dialog.result == {"source": sources[1], "aspect": "16:9", "credit": "made with BVP", "sound": True}
+
+
+def test_the_dialog_can_leave_the_sound_out(root):
+    dialog = gpe.ExportDialog(root, Translator("en"), [{"kind": "preview", "id": "demo"}])
+    assert dialog.sound.get() is True
+    dialog.sound.set(False)
+    dialog._accept()
+    assert dialog.result["sound"] is False
 
 
 def test_the_export_texts_are_translated():
     import json
 
     keys = ("export.title", "export.source", "export.source_preview", "export.source_clip", "export.aspect",
-            "export.vertical", "export.horizontal", "export.credit", "export.hint", "export.ok", "export.cancel",
+            "export.vertical", "export.horizontal", "export.credit", "export.sound", "export.hint", "export.ok", "export.cancel",
             "export.running", "export.done", "export.failed", "export.none", "after.export")
     for path in sorted((ROOT / "locales").glob("*.json")):
         texts = json.loads(path.read_text(encoding="utf-8"))
@@ -131,7 +166,10 @@ def test_exporting_reports_success_and_failure(tmp_path, monkeypatch):
         def __init__(self):
             self.messages = queue.Queue()
 
-    def fine(source, output, aspect, credit, ffmpeg):
+    sounds = []
+
+    def fine(source, output, aspect, credit, ffmpeg, sound):
+        sounds.append(sound)
         Path(output).write_bytes(b"mp4")
         return Path(output)
 
@@ -146,6 +184,12 @@ def test_exporting_reports_success_and_failure(tmp_path, monkeypatch):
         logged.append(app.messages.get())
     assert all(isinstance(m, str) for m in logged)
     assert str(tmp_path / "o.mp4") in logged[-1]
+    thread = gui.PackBuilderApp._export_in_background(app, {"kind": "clip", "id": "c", "path": "c.mp4"},
+                                                      tmp_path / "o3.mp4", "9:16", "", "ffmpeg", sound=False)
+    thread.join(10)
+    assert sounds == [True, False]
+    while not app.messages.empty():
+        app.messages.get()
 
     def broken(*_args, **_kwargs):
         raise gpe.preview_video.PreviewVideoError("boom")

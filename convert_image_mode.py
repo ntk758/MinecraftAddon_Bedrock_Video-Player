@@ -657,6 +657,10 @@ def apply_priority(args: argparse.Namespace, inputs: list[Path], log=print, rese
     start = args.start or 0.0
     durations = []
     for path in inputs:
+        if atlas.is_still_image(path):
+            # 1 枚の画像は、--start・--end に関わらず 1 コマ (長さは ffmpeg で読めない)
+            durations.append(1.0 / args.fps)
+            continue
         total = atlas.probe_duration(path, args.ffmpeg)
         if total is None:
             raise ConvertError(f"動画の長さを読めませんでした: {path}")
@@ -1566,9 +1570,11 @@ def main(argv=None) -> int:
     # そのままだと UnicodeEncodeError で止まっていた (CI の Windows のジョブで見つけた)
     use_utf8_for_pipes()
     args = parse_args(argv)
-    # 動画・画像は ffmpeg で読む (MMD のモデルと立体 (.vox) だけなら要らない)。見つからないと「[WinError 2] 指定された
-    # ファイルが見つかりません」だけを出していた (リリース前の QA)
-    if any(Path(p).suffix.lower() not in (".pmx", ".vox") for p in args.inputs) and not ffmpeg_found(args.ffmpeg):
+    # 動画は ffmpeg で読む (MMD のモデル・立体 (.vox)・1 枚の画像だけなら要らない)。深度・範囲・壁の動画と --audio の曲も
+    # ffmpeg で読む。見つからないと「[WinError 2] 指定されたファイルが見つかりません」だけを出していた (リリース前の QA)
+    needs_ffmpeg = [p for p in args.inputs if Path(p).suffix.lower() not in (".pmx", ".vox") and not atlas.is_still_image(p)]
+    needs_ffmpeg += [p for p in (args.depth_video, args.mask_video, args.case_video, args.audio) if p]
+    if needs_ffmpeg and not ffmpeg_found(args.ffmpeg):
         print(f"エラー: ffmpeg が見つかりません: {args.ffmpeg} (入れて PATH に通すか、--ffmpeg でパスを指定してください) / "
               f"ffmpeg was not found: {args.ffmpeg}", file=sys.stderr)
         return 1

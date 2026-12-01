@@ -32,22 +32,24 @@ def default_output(build_output: Path, source: dict, aspect: str) -> Path:
 
 
 def export_source(source: dict, output, aspect: str = DEFAULT_ASPECT, credit: str | None = None,
-                  ffmpeg: str = "ffmpeg") -> Path:
-    """source を MP4 にする。クレジットは前後の空白を除き、空なら付けない。"""
+                  ffmpeg: str = "ffmpeg", sound: bool = True) -> Path:
+    """source を MP4 にする。クレジットは前後の空白を除き、空なら付けない。sound が偽なら元の音声を入れない。"""
     credit = (credit or "").strip() or None
     if source["kind"] == "clip":
-        return preview_video.reframe_video(source["path"], output, aspect=aspect, credit=credit, ffmpeg=ffmpeg)
+        return preview_video.reframe_video(source["path"], output, aspect=aspect, credit=credit, ffmpeg=ffmpeg,
+                                           sound=sound)
     from mvcodec.preview import render_preview
 
     text = source["frames_js"]
     data = json.loads(text[text.index("{"):text.rindex("}") + 1])
     preview = render_preview(data, max_bytes=EXPORT_MAX_BYTES)
-    return preview_video.write_preview_video(preview, output, aspect=aspect, credit=credit, audio=source.get("audio"),
-                                             ffmpeg=ffmpeg)
+    return preview_video.write_preview_video(preview, output, aspect=aspect, credit=credit,
+                                             audio=source.get("audio") if sound else None, ffmpeg=ffmpeg)
 
 
 class ExportDialog(tk.Toplevel):
-    """書き出すもの・形・クレジットを選ぶ小さな画面。閉じた後の result は {"source", "aspect", "credit"} (やめたら None)。"""
+    """書き出すもの・形・クレジット・音声を選ぶ小さな画面。閉じた後の result は {"source", "aspect", "credit", "sound"}
+    (やめたら None)。"""
 
     def __init__(self, parent, tr, sources: list[dict]):
         super().__init__(parent)
@@ -74,10 +76,12 @@ class ExportDialog(tk.Toplevel):
         ttk.Label(self, text=tr("export.credit")).grid(row=2, column=0, sticky="w", **pad)
         self.credit = tk.StringVar(value="")
         ttk.Entry(self, textvariable=self.credit, width=40).grid(row=2, column=1, sticky="ew", **pad)
+        self.sound = tk.BooleanVar(value=True)
+        ttk.Checkbutton(self, text=tr("export.sound"), variable=self.sound).grid(row=3, column=1, sticky="w", **pad)
         ttk.Label(self, text=tr("export.hint"), wraplength=420, foreground="#555555").grid(
-            row=3, column=0, columnspan=2, sticky="w", **pad)
+            row=4, column=0, columnspan=2, sticky="w", **pad)
         buttons = ttk.Frame(self)
-        buttons.grid(row=4, column=0, columnspan=2, sticky="e", **pad)
+        buttons.grid(row=5, column=0, columnspan=2, sticky="e", **pad)
         ttk.Button(buttons, text=tr("export.ok"), command=self._accept).grid(row=0, column=0, padx=4)
         ttk.Button(buttons, text=tr("export.cancel"), command=self.destroy).grid(row=0, column=1)
 
@@ -85,5 +89,5 @@ class ExportDialog(tk.Toplevel):
         if self.source.get() not in self.labels:
             return
         self.result = {"source": self.sources[self.labels.index(self.source.get())], "aspect": self.aspect.get(),
-                       "credit": self.credit.get().strip()}
+                       "credit": self.credit.get().strip(), "sound": bool(self.sound.get())}
         self.destroy()

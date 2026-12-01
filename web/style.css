@@ -399,6 +399,7 @@ label.switch input[type="checkbox"]:focus-visible { outline: 2px solid var(--acc
 .summary .pill b { font-weight: 600; color: var(--text); font-feature-settings: "tnum"; }
 .load-hint { white-space: pre-line; margin: 10px 0 18px; }
 .load-hint[data-level="heavy"] { color: var(--warn); }
+.load-hint[data-state="error"] { color: var(--danger); }
 .button-build { width: 100%; min-height: 50px; font-size: 16px; }
 /* 出来上がった後は「ダウンロード」を主役にして、作り直すボタンは控えめにする */
 #buildCard[data-state="done"] .button-build, #buildCard[data-state="finished"] .button-build { background: var(--surface-2); border-color: var(--line-strong); min-height: 44px; font-size: 14.5px; }

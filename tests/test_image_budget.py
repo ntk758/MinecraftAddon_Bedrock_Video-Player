@@ -50,6 +50,15 @@ def test_length_is_cut_only_as_a_last_resort():
     assert first < 3600 and abs(first / 3600 - second / 1800) < 0.01
 
 
+def test_cutting_the_length_keeps_one_frame_of_a_still_image():
+    # 1 枚の画像 (1 コマ = 1/30 秒) と長い動画を合わせて切るとき、画像の 1 コマは残す (前は 0 コマに切られて、
+    # 「予算にどうしても収まりません」で止まっていた。v6.43.1 の最終レビュー)
+    result = budget.plan([1 / 30, 3600], 256, 144, 30, "length", target_tier=1)
+    assert "length" in result["changed"] and result["fits"]
+    still, video = result["seconds"]
+    assert still > 0 and video < 3600
+
+
 def test_pc_tier_allows_more():
     phone = budget.plan([60], 512, 288, 30, "smooth", target_tier=2)
     pc = budget.plan([60], 512, 288, 30, "smooth", target_tier=5)
