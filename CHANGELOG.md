@@ -4,7 +4,9 @@
 
 v5.1.0 以前の 15 版 (v2.0.0〜v5.1.0) は、GitHub のリリースがありません (タグは v3.1.0 だけ)。リポジトリの中で付けていた版番号の記録として残しています。
 
-## 未リリース
+## v6.44.0
+
+ブロックモードのデータ形式と変換の出力は変えていません。アドオンのスクリプトは、動画を切り替えたときの片付けが変わります。
 
 - **showcase を、MMD の見せ方がすべて入ったオールインワンにしました**: 1 つの `.mcaddon` に、今までのブロックモードの動画 (screen・walk・waves・bounce・dancer) と、MMD の 3 つの見せ方 (ブロックの人形 `/badapple:play mmd`・ガラスケースの人物 `/badapple_img:play mmd`・描いた見せ場 `/badapple_img:play mmd_video`) が入ります。画像モードのパックは `BP_image/`・`RP_image/` に入り、ビヘイビアーパックを 2 つ有効にします。モデル (ニコニ立体ちゃん)・ダンス (CMU のモーションキャプチャ)・曲のクレジットは、パックの中の `credits.txt` にあります。作り方は `scripts/make_mmd_showcase.py` (docs/RELEASING.md)。CurseForge の説明は docs/curseforge/showcase.md。
 - **リリースのワークフロー**: showcase は pre-release `showcase-source` に元があればそこから作り直し、オールインワンなら画像モードのパックも今の版にします (`scripts/repack_addon.py`)。作り直したサンプルの画像モードの部分を `python -m image_mode.pack_check` で確かめます。

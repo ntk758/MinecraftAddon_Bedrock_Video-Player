@@ -1,8 +1,6 @@
 <!--
 CurseForge description for the all-in-one showcase (block mode + image mode, with every MMD show).
-The GIFs were recorded in game with computer use on 2026-12-01 (Windows 11, Minecraft 1.26.65) and are kept
-outside the repository in D:\bvp_work\showcase_media. Upload each GIF to the project's images on CurseForge and
-replace the file names below with the uploaded URLs. Paste the text into the description after that.
+The GIFs (docs/images/showcase/) were recorded in game with computer use on 2026-12-01 (Windows 11, Minecraft 1.26.65).
 -->
 
 # The showcase: every MMD show in one download
@@ -17,7 +15,7 @@ One `.mcaddon` holds the block mode demos and all three ways this add-on can sho
 
 ## MMD dance as real blocks
 
-![A dancing figure built from blocks](02_mmd_block_figure.gif)
+![A dancing figure built from blocks](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_block_figure.gif)
 
 A 56-block-tall dancer made of real blocks, with the song. Walk or fly around it.
 
@@ -25,7 +23,7 @@ A 56-block-tall dancer made of real blocks, with the song. Walk or fly around it
 
 ## MMD figure in a glass case, with an orbit camera
 
-![The glass-case figure with the camera circling it](01_mmd_figure_camera.gif)
+![The glass-case figure with the camera circling it](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_glass_case.gif)
 
 The same dance as a smooth textured figure (image mode). `/badapple_img:mmdcamera` turns on a camera that circles the figure; type it again to get your view back.
 
@@ -33,7 +31,7 @@ The same dance as a smooth textured figure (image mode). `/badapple_img:mmdcamer
 
 ## Rendered MMD video
 
-![The rendered dance on a screen](05_mmd_rendered_video.gif)
+![The rendered dance on a screen](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_rendered_video.gif)
 
 The dance rendered as a video (854 × 480, 15 fps) with shading and outlines, played on a screen.
 
@@ -41,7 +39,7 @@ The dance rendered as a video (854 × 480, 15 fps) with shading and outlines, pl
 
 ## Videos as blocks
 
-![The animated short on a block screen](03_block_flat_video.gif)
+![The animated short on a block screen](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/block_flat_video.gif)
 
 An original animated short with music on a flat screen of blocks.
 
@@ -49,7 +47,7 @@ An original animated short with music on a flat screen of blocks.
 
 ## Trompe-l'oeil dancer
 
-![The dancer on the stage, repainted for your eye](04_block_3d_dancer.gif)
+![The dancer on the stage, repainted for your eye](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/block_dancer.gif)
 
 A dancer painted on a floor and back wall. The picture is redrawn for your position, so she looks 3D as you walk or fly around.
 
