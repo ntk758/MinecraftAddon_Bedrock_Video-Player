@@ -15,7 +15,7 @@
   - `min_engine_version` 1.26.10
   - ブラウザ版だけは、1.21.80〜1.26.0 向けに Script API 1.x のアドオンも作れる (`legacy_target.py`。実機では未確認)
 - **変換ツール**: 3 種類
-  - Windows の EXE (Python 不要、FFmpeg は別に必要)
+  - Windows の EXE (Python 不要、FFmpeg 9.1 を同梱。v6.44.0 までは FFmpeg が別に必要)
   - Python 3.12+ の GUI・CLI (PyTorch があれば CUDA / ROCm / DirectML)
   - ブラウザ版 (Pyodide。同じ `convert.py`・`mvcodec` を動かす。CPU だけ)
 

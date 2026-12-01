@@ -4,6 +4,15 @@
 
 v5.1.0 以前の 15 版 (v2.0.0〜v5.1.0) は、GitHub のリリースがありません (タグは v3.1.0 だけ)。リポジトリの中で付けていた版番号の記録として残しています。
 
+## 未リリース
+
+ブロックモードのデータ形式・変換の出力・アドオンのスクリプトは変えていません。
+
+- **Windows 版に FFmpeg を同梱しました**: `BlockVideoPlayer-…-windows-x64.zip` に FFmpeg 9.1 (gyan.dev の release essentials、GPLv3) の `ffmpeg.exe` が入り、FFmpeg を別に入れなくても動画を変換できます。EXE の隣の `ffmpeg.exe` を先に使うので、PATH に別の FFmpeg があっても確かめた版で変換します。zip は約 40 MB 大きくなります (`ffmpeg.exe` は展開して 110 MB)。Python で動かすときは今まで通り FFmpeg が要ります。
+- **ライセンスとソース**: EXE の隣の `ffmpeg-license/` に、GPLv3 の全文 (`LICENSE`)、ビルドの設定と外部ライブラリの版 (`README.txt`)、版・取得元・ソースの場所の案内 (`NOTICE.txt`) を入れました。FFmpeg 本体のソース (`ffmpeg-9.1.tar.xz`) はリリースに添付します。外部ライブラリ (x264 など) のソースが必要なときは Issue で連絡してください。
+- **EXE のビルド** (`build_standalone.py`): FFmpeg の zip を取ってきて SHA-256 を確かめ (版と値は `ffmpeg_bundle.py`)、EXE の隣に置きます。取れなければ PyInstaller の前に止まります。手元の zip は `--ffmpeg-zip <パス>`、FFmpeg なしは `--no-ffmpeg`。
+- **リリースのワークフロー**: PATH に別の FFmpeg が無い状態で、同梱の FFmpeg だけで EXE が動画 1 本を変換できることを確かめます。FFmpeg のソースを取ってきて確かめ、`SHA256SUMS.txt` に入れて添付します。
+
 ## v6.44.0
 
 ブロックモードのデータ形式と変換の出力は変えていません。アドオンのスクリプトは、動画を切り替えたときの片付けが変わります。
