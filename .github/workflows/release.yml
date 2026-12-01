@@ -144,12 +144,25 @@ jobs:
             -p "BlockVideoPlayer-sample-$PREV.mcaddon" -p "BlockVideoPlayer-sample-3d-$PREV.mcaddon" -p "BlockVideoPlayer-$PREV-showcase.mcaddon"
           python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-$PREV.mcaddon" "out/BlockVideoPlayer-sample-$TAG.mcaddon"
           python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-3d-$PREV.mcaddon" "out/BlockVideoPlayer-sample-3d-$TAG.mcaddon"
-          python scripts/repack_addon.py "prev/BlockVideoPlayer-$PREV-showcase.mcaddon" "out/BlockVideoPlayer-$TAG-showcase.mcaddon"
+          # showcase は、手で作った元 (MMD の素材は CI に無い。pre-release showcase-source の添付) があればそれから、
+          # 無ければ前のリリースのものから作り直す (docs/RELEASING.md)
+          SHOWCASE="prev/BlockVideoPlayer-$PREV-showcase.mcaddon"
+          mkdir -p source
+          if gh release download showcase-source --repo "$GITHUB_REPOSITORY" --dir source -p "*showcase*.mcaddon"; then
+            SHOWCASE=$(ls source/*showcase*.mcaddon | head -n 1)
+          fi
+          echo "showcase from: $SHOWCASE"
+          python scripts/repack_addon.py "$SHOWCASE" "out/BlockVideoPlayer-$TAG-showcase.mcaddon"
 
       # shell: bash を書くと pipefail が付く。書かないと tee の終了コードが使われ、再生に失敗してもリリースが止まらない
       - name: Play every video in the mock
         shell: bash
         run: python scripts/play_addon_mock.py out/*.mcaddon | tee out/mock.txt
+
+      # オールインワンの showcase の画像モードの部分 (BP_image/・RP_image/) の中身を確かめる (モックは画像モードを再生しない)
+      - name: Check the image mode part of the samples
+        shell: bash
+        run: python -m image_mode.pack_check out/*.mcaddon
 
       - uses: actions/upload-artifact@v4
         with:

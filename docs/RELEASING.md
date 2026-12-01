@@ -10,6 +10,12 @@
 - **サンプル**: 前のリリースの `sample`・`sample-3d`・`showcase` を、データ (変換した映像・音声・サムネイル) はそのままで、
   アドオンの部分 (main.js・codec.js・manifest・翻訳・版) だけを今の版にして作り直す (`scripts/repack_addon.py`)。
   パック名が同じなので UUID も同じで、上書きで更新できる。**データの形式を変えた版では使えない** (そのときは手で作る)。
+  - **showcase** はオールインワン (ブロックのパック + 画像モードのパック `BP_image/`・`RP_image/`。MMD の 3 つの見せ方入り)。
+    MMD の素材 (モデル・ダンス) は CI に無いので、元は手元で作る:
+    `python scripts/make_mmd_showcase.py --base <前の showcase> --pmx <Alicia_solid.pmx> --bvh <CMU の .bvh> -o BlockVideoPlayer-showcase-source.mcaddon`。
+    これを pre-release `showcase-source` に添付すると、ワークフローはそこから作り直す (無ければ前のリリースの showcase から)。
+    pre-release は「最新のリリース」にならないので、前のリリースの読み取りは変わらない。作り直しは両方のパックを今の版にする。
+  - **画像モードの部分の確かめ**: `python -m image_mode.pack_check out/*.mcaddon` (テクスチャ・geometry・音・サブパックがそろっているか)。
 - **CI の確認**: リリースするコミットの CI (`ci.yml`) が成功していなければ止まる (main の CI が終わってからタグを付ける)。
 - **モックで再生**: サンプルの全部の動画を最後まで再生し、置いたブロックの数を参照デコーダと比べる (`scripts/play_addon_mock.py`)。
 - **SHA256SUMS.txt** と、CHANGELOG のその版の部分から作った説明文 (`scripts/release_notes.py`)。説明文の「実機」は「未確認」と書く。

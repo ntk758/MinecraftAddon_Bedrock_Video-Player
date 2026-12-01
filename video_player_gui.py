@@ -1751,6 +1751,9 @@ class PackBuilderApp(tk.Tk):
                             # MMD は画像モードの人物が主。ブロックモードの立体は、選んだときだけ作る
                             self.messages.put(self.tr("build.mmd_image_only", id=video_id))
                             continue
+                        # MMD で選んだ曲。立体にした後の .vox には音声が無いので、ここで覚えておく
+                        mmd_song = (normalize_show(glass).get("audio")
+                                    if video.suffix.lower() == PMX_SUFFIX and glass else None)
                         if video.suffix.lower() == PMX_SUFFIX:
                             # MMD: モデルと踊りから立体のアニメ (.vox) を作り、あとは .vox と同じに変換する
                             on_stage = entry.get("anamorphic", anamorphic)
@@ -1823,6 +1826,11 @@ class PackBuilderApp(tk.Tk):
                             argv += ["--palette-weight-mask", str(weight_mask), "--palette-weight", str(PALETTE_AI_WEIGHT)]
                         self._run([*converter_command(), *argv])
                         frames_js = generated_data.read_text(encoding="utf-8")
+                        if mmd_song and not background_id:
+                            # MMD の人形にも選んだ曲を入れる (以前は音声無しだった: 実機 2026-12-01)。人形の長さで切る
+                            dims = frame_data_dims(frames_js)
+                            length = dims["frame_count"] / fps if dims.get("frame_count") and fps else duration
+                            sounds = self._extract_audio(ffmpeg, Path(mmd_song), temp / "sounds" / video_id, length)
                         if sounds:
                             dims = frame_data_dims(frames_js)
                             if dims.get("frame_count") and fps:

@@ -2,7 +2,7 @@
 
 **Watch videos in Minecraft Bedrock — made of real blocks, or as smooth 30 fps textures (image mode), with synced sound.** Flat screens, walk-around 3D holograms, and a trompe-l'oeil dancer that is repainted for your eye as you move. **New in v6.41: the Video Screen block** — place it, use it and pick a video; no commands needed, and up to 16 screens can play their own videos. **No cheats and no experimental toggles needed.** Converting your own video is free and runs in your browser — **even on your phone**.
 
-This download is the **showcase with 5 demo clips** (an original animated short, three 3D holograms and a dancing trompe-l'oeil figure). To play **your own** video, convert it first with the free web converter or Windows app (see below) — it is not an in-game video player for files on your device.
+This download is the **showcase**: 5 demo clips (an original animated short, three 3D holograms and a dancing trompe-l'oeil figure) and the same MMD dance shown three ways (a figure of real blocks, a glass-case figure and a rendered video). To play **your own** video, convert it first with the free web converter or Windows app (see below) — it is not an in-game video player for files on your device.
 
 ![Mountain footage: source, block mode and image mode, recorded in game](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/genres/genre_mountain.gif)
 
@@ -19,7 +19,7 @@ _Recorded in game (Windows 11): the source clip, block mode and image mode side 
 ## ▶ Try the showcase (3 minutes)
 
 1.  Open the `.mcaddon` with Minecraft (on a phone: tap it and choose _Open with Minecraft_; see the install guides on this page).
-2.  **Use a new test world** (superflat works best) and turn on **both** the Behavior Pack and the Resource Pack (same name). **Cheats can stay off.** When you join, the add-on prints these steps in the chat.
+2.  **Use a new test world** (superflat works best) and turn on **both Behavior Packs**, _Block Video Player_ and _Block Video Player (Image)_ (their Resource Packs come with them). **Cheats can stay off.** When you join, the add-on prints these steps in the chat.
 3.  Stand on flat, open ground, **face where you want the screen**, and type **`/badapple:setup wall`**. The screen stands up in front of you like a TV. **Blocks in that area are replaced.**
 4.  Type **`/badapple:start`**.
 5.  To pause, seek, change the volume or switch videos, open the remote with **`/badapple:remote`** (or use a compass if you have one).
@@ -45,6 +45,9 @@ The commands are for the world's operators (the host in single player). **When o
 | <code>waves</code>  | A colourful wave landscape as a 3D relief (brightness = depth)                                                                   |
 | <code>bounce</code> | A MagicaVoxel animation of a striped ball bouncing on a floor                                                                    |
 | <code>dancer</code> | A trompe-l'oeil dancing girl on a floor and back wall that plays the animated short. She keeps dancing as you walk or fly around |
+| <code>mmd</code>    | An MMD dance (Alicia Solid, CMU motion capture) as a 56-block-tall figure of real blocks, with music                               |
+
+The image mode pack has the same dance as a glass-case figure (`/badapple_img:setup mmd`, `/badapple_img:play mmd`, and `/badapple_img:mmdcamera` for an orbit camera) and as a rendered video (`/badapple_img:setup mmd_video`, `/badapple_img:play mmd_video`). Credits for the model, dance and music are in `credits.txt` inside the packs.
 
 ![Animated short as blocks](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/curseforge/gif_cat.gif)
 

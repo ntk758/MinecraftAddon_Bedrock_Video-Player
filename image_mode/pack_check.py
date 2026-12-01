@@ -194,3 +194,48 @@ def texture_stats(files: dict[str, bytes]) -> dict:
     result["by_subpack"] = {scope: _tally({**shared, **textures}) for scope, textures in sorted(by_scope.items())
                             if scope != ""}
     return result
+
+
+COMBINED_PREFIXES = {"BP_image/": "BP/", "RP_image/": "RP/"}
+
+
+def image_part(files: dict[str, bytes]) -> dict[str, bytes]:
+    """アドオンの画像モードの部分 (BP/・RP/ の名前)。オールインワン (convert_image_mode.combine_addons) なら BP_image/・
+    RP_image/ を BP/・RP/ に戻したもの、画像モードだけのアドオンならそのまま、画像モードが無ければ空。"""
+    part = {}
+    for name, data in files.items():
+        for prefix, inner in COMBINED_PREFIXES.items():
+            if name.startswith(prefix):
+                part[inner + name[len(prefix):]] = data
+    if part:
+        return part
+    return dict(files) if "BP/scripts/image_main.js" in files else {}
+
+
+def main(argv=None) -> int:
+    """python -m image_mode.pack_check <addon>...: 画像モードの部分を確かめ、問題があれば 1 行ずつ出して 1 で終わる。"""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="画像モードのアドオン (オールインワンなら画像モードの部分) を確かめる")
+    parser.add_argument("addons", nargs="+")
+    # 一辺の上限は、変換 (convert_image_mode.MAX_SHEET_SIDE) が書くときに確かめるのと同じ 4096 (MMD の人物のシート)
+    parser.add_argument("--max-side", type=int, default=4096)
+    args = parser.parse_args(argv)
+    failed = False
+    for path in args.addons:
+        part = image_part(read_addon(path))
+        if not part:
+            print(f"{path}: no image mode part")
+            continue
+        problems = check_files(part, max_side=args.max_side)
+        for problem in problems:
+            print(f"{path}: {problem}")
+        print(f"{path}: image mode part, {len(problems)} problems")
+        failed = failed or bool(problems)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(main())
