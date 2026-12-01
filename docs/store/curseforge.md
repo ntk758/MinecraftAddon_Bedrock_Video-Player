@@ -1,6 +1,6 @@
 # Block & Image Video Player
 
-**Watch videos in Minecraft Bedrock — made of real blocks, or as smooth 30 fps textures (image mode), with synced sound.** Flat screens, walk-around 3D holograms, and a trompe-l'oeil dancer that is repainted for your eye as you move. **New in v6.41: the Video Screen block** — place it, use it and pick a video; no commands needed, and up to 16 screens can play their own videos. **No cheats and no experimental toggles needed.** Converting your own video is free and runs in your browser — **even on your phone**.
+**Watch videos in Minecraft Bedrock — made of real blocks, or as smooth 30 fps textures (image mode), with synced sound.** Flat screens, walk-around 3D holograms, and a trompe-l'oeil dancer that is repainted for your eye as you move. **New in v6.44: the showcase includes an MMD dance, as a figure of real blocks, a glass-case figure and a rendered video.** **Since v6.41: the Video Screen block** — place it, use it and pick a video; no commands needed, and up to 16 screens can play their own videos. **No cheats and no experimental toggles needed.** Converting your own video is free and runs in your browser — **even on your phone**.
 
 This download is the **showcase**: 5 demo clips (an original animated short, three 3D holograms and a dancing trompe-l'oeil figure) and the same MMD dance shown three ways (a figure of real blocks, a glass-case figure and a rendered video). To play **your own** video, convert it first with the free web converter or Windows app (see below) — it is not an in-game video player for files on your device.
 
@@ -48,6 +48,14 @@ The commands are for the world's operators (the host in single player). **When o
 | <code>mmd</code>    | An MMD dance (Alicia Solid, CMU motion capture) as a 56-block-tall figure of real blocks, with music                               |
 
 The image mode pack has the same dance as a glass-case figure (`/badapple_img:setup mmd`, `/badapple_img:play mmd`, and `/badapple_img:mmdcamera` for an orbit camera) and as a rendered video (`/badapple_img:setup mmd_video`, `/badapple_img:play mmd_video`). Credits for the model, dance and music are in `credits.txt` inside the packs.
+
+![MMD dance as a figure of real blocks (`/badapple:play mmd`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_block_figure.gif)
+
+![MMD figure in a glass case with the orbit camera (`/badapple_img:mmdcamera`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_glass_case.gif)
+
+![Rendered MMD video (`/badapple_img:play mmd_video`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_rendered_video.gif)
+
+_Recorded in game (Windows 11, Minecraft 1.26.65). Model: Alicia Solid (ニコニ立体ちゃん), [rules](https://3d.nicovideo.jp/alicia/rule.html). Dance: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu)._
 
 ![Animated short as blocks](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/curseforge/gif_cat.gif)
 
@@ -161,6 +169,7 @@ The Windows app can also make an **image mode** add-on: instead of placing block
 *   _Tears of Steel_ © Blender Foundation (mango.blender.org), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), converted to blocks.
 *   _A Trip to the Moon_ (Georges Méliès, 1902), public domain, converted to a 3D relief.
 *   The cat animation, its music and the dancing girl were made for this project.
+*   The MMD GIFs are in-game recordings on Windows 11 (Minecraft 1.26.65). Model: Alicia Solid (ニコニ立体ちゃん), used under its [rules](https://3d.nicovideo.jp/alicia/rule.html); the add-on contains only what was made from the model, not the model file. Dance: CMU Graphics Lab Motion Capture Database; the data used in this project was obtained from mocap.cs.cmu.edu. The music was made for this add-on.
 *   The cat, moon and neon city previews are drawn from the block colours outside the game, so lighting and textures look slightly different in-game.
 
 ## 🔓 Open source
