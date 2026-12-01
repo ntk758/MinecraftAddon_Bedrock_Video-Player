@@ -425,3 +425,20 @@ Windows 11 / Minecraft v26.65、スーパーフラット・クリエイティブ
 | EXE の起動 | ✅ 1.1〜1.9 秒でウィンドウ、閉じると終了コード 0 | — | — |
 | FFmpeg が無い | ✅ 直した後は「ffmpeg が見つかりません」と終了コード 1 | — | — |
 | スマートフォン・Firefox・Safari | — | ❌ (デスクトップの幅を変えた確認は、スマートフォンの確認にしない) | ❌ |
+
+## 9. オールインワンの showcase を実機で確かめる (2026-12-01、ブランチ `feat/mmd-showcase`)
+
+Windows 11 の PC・Minecraft 1.26.65、Claude が computer use で操作し、ffmpeg (ddagrab) で録画した。
+作ったのは `scripts/make_mmd_showcase.py --render-preset mobile --seconds 20 --clip-seconds 8` (ニコニ立体ちゃん + CMU 94_05)、
+`scripts/repack_addon.py` で詰め直したもの (10.0 MiB、`pack_check` で問題なし、`play_addon_mock.py` で全部の動画が OK)。
+
+| 確かめたこと | 結果 |
+|---|---|
+| ブロックの人形 (`/badapple:play mmd`) | ✅ 踊る。直した後は「この動画には音声が入っていません」が出ない (曲が鳴るかは耳で確かめていない) |
+| ガラスケースの人物と回るカメラ (`/badapple_img:setup mmd`・`play mmd`・`mmdcamera`) | ✅ |
+| 描いた見せ場 (`/badapple_img:setup mmd_video`・`play mmd_video`) | ✅ 直した後は全身が画面に入る (前は回るカメラで描いて頭が切れた) |
+| 平面の動画 (`screen`)・だまし絵 (`dancer`) | ✅ |
+| 切り替えの片付け (mmd → walk、セーブして終了 → 開き直す → 切り替え、`/reload` の後も) | ✅ 直した後は前の人形が残らず、片付けの `LocationInUnloadedChunkError` も出ない (前はプレイヤーから遠いチャンクに置けず残った) |
+| スマートフォン・コンソール・2 人 | ❌ 未確認 |
+
+録画から作った機能ごとの GIF (CurseForge 用) は docs/curseforge/showcase.md に名前を書いた (GIF はリポジトリの外)。
