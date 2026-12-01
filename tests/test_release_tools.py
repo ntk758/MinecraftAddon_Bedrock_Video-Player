@@ -231,3 +231,17 @@ def test_repack_of_a_block_only_addon_has_no_image_part(old_addon, tmp_path):
     new = tmp_path / "new.mcaddon"
     repack_addon.repack(old_addon, new)
     assert not any(n.startswith(("BP_image/", "RP_image/")) for n in _read_all(new))
+
+
+def test_release_prefers_the_showcase_source_and_checks_its_image_part():
+    """showcase は専用の pre-release (showcase-source) の元から作り直す (MMD の素材は CI に無いので手元で作る)。
+    無ければ今まで通り前のリリースから。画像モードの部分も確かめ、問題があればリリースを止める。"""
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    step = text[text.index("- name: Rebuild the samples from the previous release"):]
+    step = step[:step.index("\n\n")]
+    assert "gh release download showcase-source" in step
+    assert '"BlockVideoPlayer-$PREV-showcase.mcaddon"' in step  # 無いときの戻り道
+    check = text[text.index("- name: Check the image mode part"):]
+    check = check[:check.index("\n\n")]
+    assert "python -m image_mode.pack_check out/*.mcaddon" in check
+    assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v4\n        with:\n          name: samples")
