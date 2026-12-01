@@ -163,3 +163,71 @@ def test_v6_32_0_notes_do_not_contradict_the_device_check():
     """v6.32.0 の実機の確認で、動画 ID は入力の候補に出なかった。"""
     section = release_notes.changelog_section("v6.32.0")
     assert "候補に出る" not in section and "候補に出ません" in section
+
+
+# --- オールインワンの showcase (ブロックのパック + 画像モードのパック BP_image/・RP_image/) ---
+
+def _read_all(path):
+    with zipfile.ZipFile(path) as archive:
+        return {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
+
+
+@pytest.fixture(scope="module")
+def combined_addon(old_addon, tmp_path_factory):
+    """前の版のオールインワンの代わり: ブロック (old_addon) + 画像モード (1 枚の画像、Tier 1・2 のサブパック付き) +
+    credits.txt。画像モードのスクリプトと版は古くしておく。"""
+    from PIL import Image
+
+    import convert_image_mode
+
+    tmp = tmp_path_factory.mktemp("combined")
+    picture = tmp / "still.png"
+    Image.new("RGB", (64, 36), (200, 80, 40)).save(picture)
+    image = tmp / "image.mcaddon"
+    assert convert_image_mode.main([str(picture), "-o", str(image), "--width", "32", "--height", "18",
+                                    "--namespace", "badapple_img", "--pack-name", "Block Video Player Sample",
+                                    ]) == 0
+    files = _read_all(image)
+    # Tier ごとのサブパック (本物は大きな動画でしか分かれないので、manifest とフォルダを足して代わりにする)
+    manifest = json.loads(files["RP/manifest.json"])
+    manifest["subpacks"] = [{"folder_name": "tier1", "name": "Tier 1: 16x8", "memory_tier": 0},
+                            {"folder_name": "tier2", "name": "Tier 2: 32x18", "memory_tier": 1}]
+    files["RP/manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    files["RP/subpacks/tier1/textures/bvp_image/sheet.png"] = b"PNG-tier1"
+    files["RP/subpacks/tier2/textures/bvp_image/sheet.png"] = b"PNG-tier2"
+    files["BP/scripts/image_main.js"] += b"\n// OLD-IMAGE-MARK\n"
+    for name in ("BP/manifest.json", "RP/manifest.json"):
+        files[name] = files[name].replace(f"v{version_text()}".encode(), b"v6.0.0")
+    files["BP/credits.txt"] = b"image credits mocap.cs.cmu.edu\n"
+    image.write_bytes(convert_image_mode.zip_bytes(files))
+    block = tmp / "block.mcaddon"
+    block_files = _read_all(old_addon)
+    block_files["BP/credits.txt"] = b"block credits mocap.cs.cmu.edu\n"
+    block.write_bytes(convert_image_mode.zip_bytes(block_files))
+    return convert_image_mode.combine_addons(block, image, tmp / "Old Showcase.mcaddon")
+
+
+def test_repack_refreshes_both_packs_of_a_combined_addon(combined_addon, tmp_path):
+    new = tmp_path / "new.mcaddon"
+    repack_addon.repack(combined_addon, new)
+    before, after = _read_all(combined_addon), _read_all(new)
+    assert b"OLD-IMAGE-MARK" not in after["BP_image/scripts/image_main.js"]
+    assert after["BP_image/scripts/image_main.js"] == (ROOT / "image_mode" / "image_main.js").read_bytes().replace(b"\r\n", b"\n")
+    for name, title in (("BP_image/manifest.json", "Block Video Player Sample"),
+                        ("RP_image/manifest.json", "Block Video Player Sample Res")):
+        old, now = json.loads(before[name])["header"], json.loads(after[name])["header"]
+        assert now["uuid"] == old["uuid"] and now["name"] == f"{title} v{version_text()}"
+    subpacks = json.loads(before["RP_image/manifest.json"])["subpacks"]
+    assert len(subpacks) == 2 and json.loads(after["RP_image/manifest.json"])["subpacks"] == subpacks
+    data = [n for n in before if n.startswith("RP_image/") and ("textures/" in n or "subpacks/" in n)]
+    assert data and all(after[n] == before[n] for n in data)
+    assert after["BP_image/scripts/image_videos.js"] == before["BP_image/scripts/image_videos.js"]
+    assert after["BP/credits.txt"] == before["BP/credits.txt"]
+    assert after["BP_image/credits.txt"] == before["BP_image/credits.txt"]
+    assert b"OLD-VERSION-MARK" not in after["BP/scripts/main.js"]
+
+
+def test_repack_of_a_block_only_addon_has_no_image_part(old_addon, tmp_path):
+    new = tmp_path / "new.mcaddon"
+    repack_addon.repack(old_addon, new)
+    assert not any(n.startswith(("BP_image/", "RP_image/")) for n in _read_all(new))

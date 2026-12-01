@@ -429,6 +429,35 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
         put("BP/pack_icon.png", icon)
 
 
+def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
+    """前の版の画像モードのパック (BP/・RP/ の名前) の、アドオンの部分 (スクリプト・manifest・翻訳) だけを今の版にする。
+
+    データ (シート・人物・音・一覧・サブパック) は同じ bytes のまま。UUID・名前空間・パック名・RP の subpacks は前のまま
+    (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。"""
+    files = dict(files)
+    namespace, _videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
+    old_bp = json.loads(files["BP/manifest.json"])
+    old_rp = json.loads(files["RP/manifest.json"])
+    pack_name = re.sub(r"\s+v\d+\.\d+\.\d+$", "", old_bp["header"]["name"])
+    bp, rp = manifests(namespace, pack_name)
+    # UUID は前のものを使う (同じ UUID なら、読み込むと前の版を置き換える)
+    bp["header"]["uuid"], rp["header"]["uuid"] = old_bp["header"]["uuid"], old_rp["header"]["uuid"]
+    for new, old in ((bp, old_bp), (rp, old_rp)):
+        for module, old_module in zip(new["modules"], old["modules"]):
+            module["uuid"] = old_module["uuid"]
+    bp["dependencies"][-1]["uuid"] = rp["header"]["uuid"]
+    rp["dependencies"][-1]["uuid"] = bp["header"]["uuid"]
+    if "subpacks" in old_rp:
+        rp["subpacks"] = old_rp["subpacks"]
+    files["BP/manifest.json"] = (json.dumps(bp, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    files["RP/manifest.json"] = (json.dumps(rp, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    files["BP/scripts/image_main.js"] = IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
+    files["BP/scripts/film_shots.js"] = FILM_SHOTS_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
+    for relative, content in lang_files().items():
+        files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
+    return files
+
+
 def _sound_definition(namespace: str, video_id: str, index: int) -> tuple[str, dict]:
     return f"{namespace}.img.{video_id}.chunk_{index}", {
         "category": "ui",

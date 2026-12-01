@@ -66,13 +66,37 @@ def pack_name_of(archive):
     return re.sub(r"\s+v\d+\.\d+\.\d+$", "", name)
 
 
+# パックのフォルダの中の、アドオンが読まないファイル (クレジットなど)。build_addon は知らないファイルを捨てるので、拾い直す
+KEPT_FILES = ("BP/credits.txt",)
+
+
 def repack(source, output, pack_name=None):
+    """ブロックのパックを今の版で組み直す。オールインワン (画像モードのパックが BP_image/・RP_image/ にある) なら、
+    画像モードのパックも convert_image_mode.refresh_image_files で今の版にして、1 つのファイルにまとめ直す。"""
     with zipfile.ZipFile(source) as archive:
         videos = videos_of(archive)
         namespace = namespace_of(archive)
         pack_name = pack_name or pack_name_of(archive)
+        files = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
     # ゲーム内の表示は全言語 (各プレイヤーのゲームの言語)。リリースのサンプルはすべてこれ
-    return pack_builder.build_addon(output, videos, pack_name, namespace)
+    entries = pack_builder.build_addon(output, videos, pack_name, namespace)
+    kept = {name: files[name] for name in KEPT_FILES if name in files}
+    image = {}
+    for prefix, inner in (("BP_image/", "BP/"), ("RP_image/", "RP/")):
+        image.update({inner + n[len(prefix):]: data for n, data in files.items() if n.startswith(prefix)})
+    if not kept and not image:
+        return entries
+    import convert_image_mode
+
+    with zipfile.ZipFile(output) as archive:
+        result = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
+    result.update(kept)
+    if image:
+        for name, data in convert_image_mode.refresh_image_files(image).items():
+            outer = name.replace("BP/", "BP_image/", 1) if name.startswith("BP/") else name.replace("RP/", "RP_image/", 1)
+            result[outer] = data
+    pack_builder.write_file_atomic(Path(output), convert_image_mode.zip_bytes(result))
+    return entries
 
 
 def main(argv=None):
