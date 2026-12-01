@@ -2957,7 +2957,14 @@ function ensureActivePlayer(dimension) {
   const existing = getActivePlayer();
   if (existing) return existing;
   const anchorLoc = world.getDynamicProperty(ANCHOR_KEY);
-  if (!anchorLoc || !globalSelectedVideoId || !VIDEOS[globalSelectedVideoId]) return null;
+  if (!anchorLoc) return null;
+  // 前に描いた動画が分かれば、それを作り直す (選んだ動画で作ると、次の切り替えで前の動画を片付けなかった)
+  const restored = restoredPlayer(getAnchorKeyStr(anchorLoc), anchorLoc, dimension);
+  if (restored) {
+    startMainLoop();
+    return restored;
+  }
+  if (!globalSelectedVideoId || !VIDEOS[globalSelectedVideoId]) return null;
   const vp = new VideoPlayer(anchorLoc, getPlaybackDimension(dimension), globalSelectedVideoId);
   activePlayers.set(getAnchorKeyStr(anchorLoc), vp);
   startMainLoop();

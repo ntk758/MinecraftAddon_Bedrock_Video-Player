@@ -71,3 +71,32 @@ def test_switching_clears_the_previous_volume_outside_the_new_ticking_area(clips
     assert out["errors"] == []
     blocks = solid(out)
     assert len(blocks) == 27, f"{len(blocks) - 27} blocks of the previous volume are left"
+
+
+def test_volume_ui_after_reopening_does_not_skip_the_clear(clips, tmp_path):
+    """開き直した後にリモコンの音量を先に開いても、次の切り替えで前の立体を片付ける (最終レビューの指摘: 音量・シークの
+    画面が作るプレイヤーは描いた動画を知らず、片付けを飛ばしていた)。"""
+    videos = {"big": clips["big"], "small": clips["small"]}
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "big"}, {"tick": 200},
+             {"reload": True}, {"ui": [{"selection": 4}, {"formValues": [30]}]},
+             {"event": "badapple:play", "message": "small"}, {"tick": 300}]
+    out = drive(tmp_path / "w", videos, steps, prepare=hooks)
+    assert out["errors"] == []
+    assert any("bvp.volume_set" in m for m in out["messages"]), "音量の画面が開いていない (前提の確認)"
+    left = len(solid(out)) - 27
+    assert left == 0, f"{left} blocks of the previous volume are left"
+
+
+def test_two_quick_switches_leave_nothing_of_the_first_video(clips, tmp_path):
+    """描いた立体から別の動画へ切り替え、その動画が 1 コマも描かないうちにもう一度切り替えても、最初の立体は残らない。"""
+    videos = {"big": clips["big"], "small": clips["small"], "stage": clips["stage"]}
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "big"}, {"tick": 200},
+             {"event": "badapple:play", "message": "small"}, {"event": "badapple:play", "message": "stage"},
+             {"tick": 300}]
+    out = drive(tmp_path / "w", videos, steps, prepare=hooks)
+    assert out["errors"] == []
+    alone = drive(tmp_path / "s", videos,
+                  [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "stage"}, {"tick": 300}])
+    expected = solid(alone)
+    left = {pos: block for pos, block in solid(out).items() if pos not in expected}
+    assert left == {}, f"{len(left)} blocks of the first volume are left"
