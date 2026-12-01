@@ -1,4 +1,4 @@
-# 画像モード (テクスチャ再生方式、試作)
+# 画像モード (テクスチャ再生方式)
 
 ブロックモードとは別のアドオンを作ります。動画の全コマを PNG のアトラス (シート) にしてリソースパックに入れ、板状のスクリーンのエンティティに表示します。コマの切り替えはクライアントの Molang が自分の時計で行うので、30 fps で再生できます (ブロックモードは 20 fps まで)。ブロックモードの変換・再生・データ形式は変えていません。PC (Windows 11) の実機で動作を確かめました (v6.37.0。README のジャンル別の GIF)。
 
@@ -18,7 +18,7 @@ Windows 版の画面とブラウザ版では、「画像モードのアドオン
 ゲーム内: `/bvpimg:setup [動画ID]` → `/bvpimg:start`。ほかに `play <動画ID>`・`pause`・`resume`・`stop`・`seek <秒>`・`volume <0〜100>`・`stats`・`list` (`/scriptevent bvpimg:<操作>` でも可)。
 **時計**を使うか `remote` で、ブロックモードと同じリモコンが開きます (ブロックモードのリモコンはコンパス)。`setup` には `face` (向きを東西南北にそろえる)・`wall` (見ているブロックの横の面に貼る)・`align` (ブロックの格子にそろえる) を付けられます。メッセージは 10 言語です。
 
-## 角度で絵を切り替える立体 (試作)
+## 角度で絵を切り替える立体
 
 入力に `.vox` (MagicaVoxel の立体・立体アニメ) を渡すと、立体をまわりの 8 方向 (`--views`、45 度ごと) から描いた絵にして、見る人の角度に一番近い絵を、その人のほうへ向けた板に映します。歩いて回り込むと、正面・横・後ろの絵に切り替わり、立体が立っているように見えます。見る人ごとに自分の角度の絵が出るので、マルチプレイでも全員にそう見えます。
 
@@ -34,7 +34,7 @@ python convert_image_mode.py dancer.vox -o dancer_image.mcaddon --height 128 --f
 - PC (Windows 11、Minecraft 1.26.63) の実機で、正面・45 度ごと・後ろから、向きに合った絵がこちらを向いて映ること、踊りが繰り返すことを確かめました (2026-11-17)。スマートフォン・マルチプレイは未確認です。ブラウザ版・Windows 版の画面にはまだ出していません。
 - 角度の求め方と符号の決め方は DECISIONS.md の A18、作り方は `image_mode/impostor.py`。
 
-## ガラスケースの立体 (試作)
+## ガラスケースの立体
 
 立体を「ボクセルの外に出ている面」の板にして置きます (設計: [research/glass_case.md](research/glass_case.md))。板はゲームが見る人ごとに描くので、回り込んでも、上や斜め下から見ても、本物の立方体と同じ形に見えます。角度ごとの絵 (上の節) のように絵が切り替わることはありません。周りにケースを置くと、手前の壁は透けて、奥の壁だけが背景として見えます。
 
@@ -60,7 +60,7 @@ python convert_image_mode.py mv.mp4 -o relief.mcaddon --lift relief --case --end
 - PC (Windows 11、Minecraft v26.65) の実機で、人物が前・横・後ろ・斜め上から立方体に見えること、ケースの手前の壁だけが消えて残りの壁の絵が鏡写しにならないことを確かめました (2026-11-18)。板の UV の向きは、`python scripts/make_planes_test_pack.py planes_test.mcaddon` の試験用のアドオンの 16 通りから選びました (DECISIONS.md の A19)。スマートフォン・マルチプレイ・重さ (fps と読み込み時間)・遠くからの見え方は未確認です。
 - 限界: 入力はボクセル (`.vox`)、動画の浮き彫り、MMD のモデル (下の節)。光の向きは立体に固定。透明は「あり・なし」の 2 段。`.vox` は音声なしで繰り返し再生。
 
-### MMD の人物を骨で動かす (試作)
+### MMD の人物を骨で動かす
 
 MMD のモデル (`.pmx`) を入力にすると、人物を初期姿勢で 1 回だけボクセルにしてボーンごとの部品に分け、踊り (`.vmd`) はボーンのアニメーションにします (設計: [research/glass_case_practical.md](research/glass_case_practical.md))。コマごとに板を持たないので、1 曲を通してもテクスチャは 1〜2 MiB で、動きは描画のたびになめらかに補間されます。
 
@@ -85,7 +85,7 @@ python convert_image_mode.py model.pmx --motion dance.vmd --case --case-video mv
 - MMD のモデル・踊り・曲には作者の利用規約があります。規約で許された範囲で使ってください。作ったアドオンを人に配れるかも規約しだいです。
 - Windows 版の画面: 動画リストに MMD のモデルを足し、踊りを選んだ後の「ガラスケースの人物にもしますか」で「はい」を選ぶと、画像モードのアドオンにケース付きで入ります (曲と奥の壁の絵も選べる)。普通の動画と同じアドオンに入り、動画の予算は人物とケースのテクスチャを引いた残りで決めます。細かさ・重ね代などは既定のまま (128 ボクセル・重ね代 1・高さ 6 ブロック) です。ブラウザ版にはまだありません。
 
-## MMD を描いた動画 (Rendered Mode、試作)
+## MMD を描いた動画 (Rendered Mode)
 
 骨で動かす人物 (上) とは別の経路です。PMX・VMD・曲から、MMD を **PC で動画 (MP4) に描き**、その動画を普通の動画として画像モードのアドオンに入れます。
 設計は [research/mmd_dual_path_design_2026-11.md](research/mmd_dual_path_design_2026-11.md)、計測は [research/mmd_dual_path_benchmark_2026-11.md](research/mmd_dual_path_benchmark_2026-11.md)。
@@ -118,6 +118,7 @@ python scripts/render_mmd.py --pmx model.pmx --motion dance.vmd --face-motion fa
   確かめ終えたら作業フォルダーのコマを消します (`--keep-frames` で残す)。エンコードは AMD の GPU (h264_amf) を先に試し、使えなければ libx264。
 - 並べる数: CPU の数と、空いているメモリの 6 割に入る数の小さいほう (`--jobs` で変えられる)。
 - `--addon` で、描いた動画から画像モードのアドオンも作ります (`--target-tier`・`--priority`・`--subpack-tiers`。既定の優先は smooth = fps を守って大きさを下げる)。
+- PC (Windows 11、Minecraft 1.26.65) の実機で、v6.44.0 の showcase の描いた見せ場 (`mmd_video`、854×480・15 fps) を最後まで再生して録画しました (2026-12-01)。スマートフォン・コンソールは未確認です。
 
 ### 描いた動画を Minecraft に入れるときの大きさ
 
@@ -135,7 +136,7 @@ python scripts/render_mmd.py --pmx model.pmx --motion dance.vmd --face-motion fa
 それより長い動画は、`--priority` で大きさ (smooth)・fps (quality)・長さ (length) のどれかを下げて予算に入れます。
 40 秒の踊りを 30 fps のまま入れると、`budget.plan` (smooth) で Tier 2 は 252×142、Tier 5 は 482×272 になります。720p 30 fps のまま入るのは Tier 5 で約 7 秒 (7 秒で 739 MiB)、1080p は約 3 秒 (3 秒で 712 MiB) までです。PNG・JPEG のファイルの大きさは、このメモリを減らしません。
 
-## 端末ごとの大きさ (サブパック、試作)
+## 端末ごとの大きさ (サブパック)
 
 `--subpack-tiers 2,5` (`convert_image_mode.py` と `scripts/render_mmd.py --addon`) で、Tier ごとに予算に入る大きさのシートを作り、RP のサブパック
 (`RP/subpacks/tier<n>/`) に入れます。fps・長さ・音声はどの Tier でも同じで、違うのはシートと、それを使う entity・geometry・render controller だけです

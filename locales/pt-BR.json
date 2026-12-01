@@ -581,7 +581,7 @@
   "web.group_time": "Taxa de quadros e duração",
   "web.group_display": "Modo de exibição e profundidade",
   "web.group_color": "Cor e paleta",
-  "web.group_image": "Modo imagem (experimental)",
+  "web.group_image": "Modo imagem",
   "web.group_optimize": "Otimização",
   "web.group_compat": "Compatibilidade com o Minecraft",
   "web.group_advanced": "Nome do pacote e comandos",

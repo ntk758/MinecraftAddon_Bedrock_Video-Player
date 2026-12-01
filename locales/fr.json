@@ -581,7 +581,7 @@
   "web.group_time": "Images par seconde et durée",
   "web.group_display": "Mode d'affichage et profondeur",
   "web.group_color": "Couleur et palette",
-  "web.group_image": "Mode image (expérimental)",
+  "web.group_image": "Mode image",
   "web.group_optimize": "Optimisation",
   "web.group_compat": "Compatibilité Minecraft",
   "web.group_advanced": "Nom du pack et commandes",

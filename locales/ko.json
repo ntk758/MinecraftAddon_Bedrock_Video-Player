@@ -581,7 +581,7 @@
   "web.group_time": "프레임 속도와 길이",
   "web.group_display": "표시 모드와 깊이",
   "web.group_color": "색상과 팔레트",
-  "web.group_image": "이미지 모드 (실험적)",
+  "web.group_image": "이미지 모드",
   "web.group_optimize": "최적화",
   "web.group_compat": "Minecraft 호환성",
   "web.group_advanced": "팩 이름과 명령어",
