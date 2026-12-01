@@ -20,7 +20,7 @@ Most people now reach the project from CurseForge, and many of them do not read 
 - No release in this work. Whether and when to release (likely with the FFmpeg bundling as v6.45.0) is decided after it is done.
 - No change to the converter's or the add-on's behavior, apart from the image pack's manifest description text.
 - The figure detail preset named `experimental` (`--figure-preset experimental`, 384 voxels) keeps its name: it is a name, not a label. Renaming it would break command lines people already use.
-- Two image-mode features keep "試作" / experimental because no in-game check is on record: the angle-switching figure from `.vox` (`--views`, impostors) and the per-device subpacks (`--subpack-tiers`). Their CLI help and error texts keep it too. *(User's decision.)*
+- Every "試作" / experimental label in image mode goes, including the angle-switching figure from `.vox` (`--views`, checked on PC 2026-11-17) and the per-device subpacks (`--subpack-tiers`, checked on PC 2026-11-23), their CLI help and error texts in `convert_image_mode.py`, and the docstring of `image_mode/impostor.py`. What was not checked (phones, consoles, multiplayer, memory) stays written as not checked, as for every other feature. *(User's decision, after I corrected my earlier claim that these two had no in-game check.)*
 - The web converter keeps its "(beta)" subtitle. That is the converter, not image mode. *(My call.)*
 - No other doc is translated. PROJECT_STATUS, TESTING and every `docs/*.md` (including `docs/IMAGE_MODE.md`, which only loses its "試作" labels) stay Japanese only.
 - Past version records are history and stay as written: `pack_metadata.py` `RELEASE_NOTES`, the version history in `README.ja.md`, old CHANGELOG entries. *(My call.)*
