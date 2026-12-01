@@ -131,6 +131,9 @@ const TICKING_NAMES_KEY = `${EVENT_NAMESPACE}:ticking_areas`;
 // 選んだ動画と音量 (ワールドを開き直しても同じ動画・同じ音量で続ける)
 const SELECTED_KEY = `${EVENT_NAMESPACE}:selected`;
 const VOLUME_KEY = `${EVENT_NAMESPACE}:volume`;
+// 今の画面に最後に描き始めた動画の ID。ワールドを開き直すとプレイヤーはメモリに無いので、別の動画に切り替えたとき、
+//   これで前の動画を作り直して片付ける (以前は前の立体がそのまま残った: 実機 2026-12-01)
+const DRAWN_KEY = `${EVENT_NAMESPACE}:drawn`;
 const MESSAGE_PREFIX = `§b[${EVENT_NAMESPACE}]`;
 const START_LOAD_DELAY_TICKS = 5;
 // 再生を始める前に、スクリーンの範囲のチャンクが読み込まれるのを待つ最大の tick 数 (10 秒)。setup の直後は常時読み込み
@@ -1983,7 +1986,7 @@ class VideoPlayer {
       if (onDone) onDone();
     };
     // 切り替えのときは、前の動画が一度も描かれていなければ片付ける物が無い (setup の直後に別の動画を選んだときなど)
-    if (keepBox && !(this.board && this.board.some((level) => level >= 0))) {
+    if (keepBox && !this.restored && !(this.board && this.board.some((level) => level >= 0))) {
       this.stopPlayback();
       done();
       return;
@@ -2729,6 +2732,8 @@ function commitSetup(player, videoData, origin, layout) {
   // 保存するのは位置 (x・y・z) だけ。向きは LAYOUT_KEY に別に保存してある
   world.setDynamicProperty(ANCHOR_KEY, { x: anchor.x, y: anchor.y, z: anchor.z }); // For single remote control backwards compatibility
   world.setDynamicProperty(ANCHOR_DIMENSION_KEY, player.dimension.id);
+  // 新しい場所にはまだ何も描いていない (前の場所の動画を、ここで片付けないように)
+  world.setDynamicProperty(DRAWN_KEY, undefined);
   startMainLoop();
 
   notify("setup_done", EVENT_PREFIX);
@@ -2819,7 +2824,7 @@ function startPlayback(dimension) {
     return;
   }
   const keyStr = getAnchorKeyStr(anchorLoc);
-  let vp = activePlayers.get(keyStr);
+  let vp = activePlayers.get(keyStr) ?? restoredPlayer(keyStr, anchorLoc, dimension);
   // 別の動画が選ばれていたらプレイヤーを作り直す (以前は古い動画のまま再生されていた)
   if (!vp || (globalSelectedVideoId && vp.videoId !== globalSelectedVideoId)) {
     if (!globalSelectedVideoId) return;
@@ -2858,11 +2863,26 @@ function startPlayback(dimension) {
   }
   ensureTickingAreaForPlayback(vp);
 
+  vp.restored = false;
+  world.setDynamicProperty(DRAWN_KEY, vp.videoId);
   vp.restart();
   notify("starting");
   // 音声が入っていない動画なら、音が出ない理由が分かるよう知らせる (古い版で作ったアドオンには数が無いので何も出さない)
   const audioEntry = VIDEO_LIST.find((v) => v.id === vp.audioVideoId);
   if (audioEntry?.audio_chunks === 0) notify("no_audio");
+}
+
+/**
+ * ワールドを開き直した後で、今の画面に前に描いた動画 (DRAWN_KEY) のプレイヤーを作り直す。盤面は分からないので、
+ * 切り替えの片付けでは描いたかどうかにかかわらず前の動画の範囲を片付ける (restored)。覚えていなければ undefined。
+ */
+function restoredPlayer(keyStr, anchorLoc, dimension) {
+  const drawn = world.getDynamicProperty(DRAWN_KEY);
+  if (typeof drawn !== "string" || !Object.prototype.hasOwnProperty.call(VIDEOS, drawn)) return undefined;
+  const vp = new VideoPlayer(anchorLoc, getPlaybackDimension(dimension), drawn);
+  vp.restored = true;
+  activePlayers.set(keyStr, vp);
+  return vp;
 }
 
 function resumeOrStartPlayback(dimension) {

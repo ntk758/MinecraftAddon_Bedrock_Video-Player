@@ -175,6 +175,57 @@ def test_gui_builds_an_anamorphic_addon_from_mmd(doll, tmp_path, extreme, low, h
     assert any("エクストリーム" in line for line in log) == extreme
 
 
+def test_gui_block_figure_plays_the_chosen_song(doll, tmp_path):
+    """ブロックで作る MMD の人形にも、選んだ曲 (glass の audio) を入れる (以前は .vox と同じに音声無しで、ゲームで
+    「この動画には音声が入っていません」と出た: 実機の確認 2026-12-01)。曲は人形の長さで切る。"""
+    import queue
+    import subprocess
+    import zipfile
+
+    import video_player_gui as gui
+    from gui_i18n import Translator
+
+    _, _, pmx, vmd = doll
+    ffmpeg = gui.get_ffmpeg_path()
+    if not ffmpeg:
+        pytest.skip("ffmpeg が必要")
+    song = tmp_path / "song.wav"
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
+                    str(song)], check=True)
+
+    class Var:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+    class Headless:
+        def __init__(self):
+            self.tr = Translator("ja")
+            self.messages = queue.Queue()
+            self.keyframe_interval_var = Var(30)
+            self.perceptual_var = Var(True)
+
+        def __getattr__(self, name):
+            return getattr(gui.PackBuilderApp, name).__get__(self)
+
+    app = Headless()
+    output = tmp_path / "mmd.mcaddon"
+    entry = {"file_path": str(pmx), "video_id": "doll", "thumb_sec": 0, "motion": str(vmd),
+             "glass": {"audio": str(song), "figure": False, "rendered": False, "block": True}}
+    gui.PackBuilderApp._build_pack(app, [entry], output, "MMD", "badapple", 64, 64, 10, None, "auto", "none",
+                                   "cpu", "screen", 16)
+    log = []
+    while not app.messages.empty():
+        log.append(str(app.messages.get()))
+    assert output.is_file(), "\n".join(log)
+    with zipfile.ZipFile(output) as z:
+        chunks = sorted(n for n in z.namelist() if n.startswith("RP/sounds/music/doll/"))
+    # 人形は 1 秒 (11 コマ、10 fps) なので、12 秒の曲は最初のチャンク 1 つだけ
+    assert chunks == ["RP/sounds/music/doll/chunk_0.ogg"], "\n".join(log)
+
+
 def test_mmd_extreme_limits_and_estimates():
     import video_player_gui as gui
 
