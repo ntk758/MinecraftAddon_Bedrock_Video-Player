@@ -218,6 +218,8 @@ def main(argv=None) -> int:
 
     parser = argparse.ArgumentParser(description="画像モードのアドオン (オールインワンなら画像モードの部分) を確かめる")
     parser.add_argument("addons", nargs="+")
+    # 一辺の上限は、変換 (convert_image_mode.MAX_SHEET_SIDE) が書くときに確かめるのと同じ 4096 (MMD の人物のシート)
+    parser.add_argument("--max-side", type=int, default=4096)
     args = parser.parse_args(argv)
     failed = False
     for path in args.addons:
@@ -225,7 +227,7 @@ def main(argv=None) -> int:
         if not part:
             print(f"{path}: no image mode part")
             continue
-        problems = check_files(part)
+        problems = check_files(part, max_side=args.max_side)
         for problem in problems:
             print(f"{path}: {problem}")
         print(f"{path}: image mode part, {len(problems)} problems")
