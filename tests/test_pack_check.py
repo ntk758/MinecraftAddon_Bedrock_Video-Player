@@ -194,3 +194,38 @@ def test_write_output_refuses_a_pack_whose_entity_names_a_missing_texture(tmp_pa
     args.output = str(tmp_path / "y.mcaddon")
     convert_image_mode._write_output(args, good, dict(report), log=lambda *_: None)
     assert (tmp_path / "y.mcaddon").exists()
+
+
+# --- オールインワン (ブロックのパック + 画像モードのパック BP_image/・RP_image/) の画像モードの部分 ---
+
+def _combined(tmp_path):
+    picture = tmp_path / "still.png"
+    Image.new("RGB", (64, 36), (200, 80, 40)).save(picture)
+    image = tmp_path / "image.mcaddon"
+    assert convert_image_mode.main([str(picture), "-o", str(image), "--width", "32", "--height", "18"]) == 0
+    block = tmp_path / "block.mcaddon"
+    block.write_bytes(convert_image_mode.zip_bytes({"BP/manifest.json": b"{}", "RP/manifest.json": b"{}"}))
+    return convert_image_mode.combine_addons(block, image, tmp_path / "all.mcaddon")
+
+
+def test_a_combined_addon_is_checked_by_its_image_part(tmp_path, capsys):
+    combined = _combined(tmp_path)
+    files = pack_check.read_addon(combined)
+    part = pack_check.image_part(files)
+    assert "BP/scripts/image_main.js" in part and not any(n.startswith(("BP_image/", "RP_image/")) for n in part)
+    assert pack_check.main([str(combined)]) == 0
+    texture = next(n for n in files if n.startswith("RP_image/textures/") and n.endswith(".png"))
+    del files[texture]
+    broken = tmp_path / "broken.mcaddon"
+    broken.write_bytes(convert_image_mode.zip_bytes(files))
+    capsys.readouterr()
+    assert pack_check.main([str(broken)]) == 1
+    assert texture.split("/")[-1].rsplit(".", 1)[0] in capsys.readouterr().out
+
+
+def test_a_block_only_addon_has_no_image_part(tmp_path, capsys):
+    block = tmp_path / "block.mcaddon"
+    block.write_bytes(convert_image_mode.zip_bytes({"BP/manifest.json": b"{}", "BP/scripts/main.js": b""}))
+    assert pack_check.image_part(pack_check.read_addon(block)) == {}
+    assert pack_check.main([str(block)]) == 0
+    assert "no image" in capsys.readouterr().out.lower()
