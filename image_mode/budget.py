@@ -171,7 +171,8 @@ def plan(durations: list[float], width: int, height: int, fps: float, priority: 
                 lo = mid
             else:
                 hi = mid
-        seconds = [math.floor(s * lo * f) / f for s in seconds]
+        # 長さのある動画は 1 コマ残す (1 枚の画像は 1 コマ = 1/fps 秒で、割合で切ると 0 コマになっていた)
+        seconds = [max(math.floor(s * lo * f), 1 if s > 0 else 0) / f for s in seconds]
         _mark(changed, "length")
 
     nbytes = total_bytes(seconds, w, h, f, **layout)

@@ -28,6 +28,13 @@ MAX_HANDLES = 4000
 # Tier 2 は多くのスマートフォン・PS4・Xbox One の水準
 PHONE_TIER = 2
 TOP_TIER = 5
+# 1 枚の画像。ffmpeg を使わず Pillow で 1 コマとして読む (convert.py の IMAGE_EXTENSIONS と同じ)。ffmpeg が無いと
+# 画像 1 枚でも止まっていた (v6.43.0 の総合テスト)
+STILL_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".ppm")
+
+
+def is_still_image(path) -> bool:
+    return Path(path).suffix.lower() in STILL_IMAGE_SUFFIXES
 
 
 def _subprocess_kwargs() -> dict:
@@ -96,6 +103,12 @@ def parse_video_size(ffmpeg_stderr: str) -> tuple[int, int] | None:
 
 def probe_size(path, ffmpeg: str = "ffmpeg") -> tuple[int, int] | None:
     """動画の幅と高さ。読めなければ None。"""
+    if is_still_image(path):
+        try:
+            with Image.open(path) as image:
+                return image.size
+        except OSError:
+            return None
     try:
         result = subprocess.run([ffmpeg, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=60, **_subprocess_kwargs())
@@ -112,7 +125,13 @@ def probe_duration(path, ffmpeg: str = "ffmpeg") -> float | None:
 def read_frames(path, width: int, height: int, fps: float, start: float | None = None, end: float | None = None,
                 fit: str = "pad", ffmpeg: str = "ffmpeg", warn=None) -> Iterator[np.ndarray]:
     """動画を width × height・fps に直して、H×W×3 (uint8) のコマを 1 枚ずつ返す。start / end は秒。
-    warn (1 行の文を受け取る関数) があれば、映像が短い・壊れた所があるなどの注意を渡す (mvcodec/truncation.py)。"""
+    warn (1 行の文を受け取る関数) があれば、映像が短い・壊れた所があるなどの注意を渡す (mvcodec/truncation.py)。
+    1 枚の画像は Pillow で読んで 1 コマにする (ブロックモードと同じ。ffmpeg の fps のフィルターは 1 枚の画像を落とす)。"""
+    if is_still_image(path):
+        from convert import still_image_frame_generator
+
+        yield from still_image_frame_generator(path, width, height, fit)
+        return
     cmd = [ffmpeg, "-v", "error", *_trim_args(start, end), "-i", str(path), "-an",
            "-vf", build_video_filter(width, height, fps, fit, probe_size(path, ffmpeg)),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
@@ -357,8 +376,10 @@ def extract_audio_chunks(path, out_dir, chunk_seconds: float = 4, start: float |
     ffmpeg の設定は Windows アプリ (video_player_gui.py の _extract_audio) と同じ。
     戻り値は [(チャンクの番号, "ogg", bytes), ...] (番号順)。out_dir に chunk_<n>.ogg も残る。
     max_seconds があれば、音声をその秒数 (映像の長さ) で切る。音声のほうがわずかに長い動画で、ffmpeg の版によって
-    最後にごく短いチャンクが 1 つ増えるのを防ぐ。
+    最後にごく短いチャンクが 1 つ増えるのを防ぐ。1 枚の画像には音声が無いので、ffmpeg を起動しない。
     """
+    if is_still_image(path):
+        return []
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("chunk_*.ogg"):

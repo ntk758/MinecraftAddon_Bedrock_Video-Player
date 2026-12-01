@@ -194,3 +194,38 @@ def test_flat_areas_checkbox_adds_the_option_only_when_checked(app):
         assert gui.PackBuilderApp._flat_areas_args(app) == ["--flat-areas", gui.FLAT_AREAS_CHOICE]
     finally:
         app.flat_areas_var.set(False)
+
+
+@pytest.mark.parametrize("block, asked", [(False, False), (True, True)])
+def test_the_block_load_warning_is_only_for_block_videos(app, tmp_path, monkeypatch, block, asked):
+    """重い設定の確かめ (ブロックを置く負荷) は、ブロックモードの動画を作るときだけ出す。MMD の人物だけ (ブロックの立体なし)
+    のときにも、メインの画面の幅・高さから「重い」と聞いていた (v6.43.0 の総合テスト)。"""
+    from gui_mmd import default_settings, glass_settings
+
+    model = tmp_path / "doll.pmx"
+    model.write_bytes(b"pmx")
+    app.add_video_path(model)
+    app.mmd_motions[str(model)] = str(tmp_path / "dance.vmd")
+    app.mmd_glass[str(model)] = glass_settings({**default_settings(), "figure": True, "rendered": False, "block": block})
+    app.width_var.set(256)
+    app.height_var.set(256)
+    app.fps_var.set(20)
+    questions, started = [], []
+    monkeypatch.setattr(gui.messagebox, "askyesno", lambda title, text, **kw: questions.append(text) or False)
+    monkeypatch.setattr(gui.threading, "Thread", lambda *args, **kw: type("T", (), {"start": lambda self: started.append(1)})())
+    try:
+        app._start_build()
+        heavy = [text for text in questions if text.startswith(app.tr("warn.heavy", ms="").split("{")[0][:20])]
+        assert bool(heavy) is asked, (questions, app.shown)
+        assert bool(started) is not asked
+    finally:
+        app.mmd_motions.pop(str(model), None)
+        app.mmd_glass.pop(str(model), None)
+        app.building = False
+        app.progress.stop()
+        app.build_button.configure(state="normal")
+        app.cancel_button.configure(state="disabled")
+        app.language_box.configure(state="readonly")
+        app.width_var.set(64)
+        app.height_var.set(64)
+        app.fps_var.set(10)

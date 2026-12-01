@@ -415,7 +415,7 @@ const UI = (() => {
         box.append(pill);
       }
       // 負荷の目安の色 (app.js の updateLoadHint と同じ式。文は app.js が入れる)
-      const blocks = Number(w) * Number(h) * ($("mode").value === "screen" ? 1 : 2) * Number(fps);
+      const blocks = ListRules.blocksPerSecond({ width: Number(w), height: Number(h), fps: Number(fps), mode: $("mode").value }) ?? 0;
       $("loadHint").dataset.level = blocks > 160000 ? "heavy" : blocks > 60000 ? "medium" : "light";
       // 画像モードの設定は、画像モードを選んだときだけはっきり見せる (選べるのは同じ)
       for (const el of document.querySelectorAll('[data-depends="imageMode"]')) el.classList.toggle("is-off", !$("imageMode").checked);
@@ -532,15 +532,32 @@ const UI = (() => {
     text.textContent = value > 0 ? `${Math.floor(value * 100)}%` : "";
   }
 
-  function buildStart() {
-    const card = $("buildCard");
-    card.dataset.state = "working";
+  /** 段階の印・進み具合・できたファイル・エラーを消す (作り始め・作る前の失敗・一覧が空になったとき)。 */
+  function clearProgress() {
     stage = null;
+    cancelAnimationFrame(progressLoop);
     $("buildError").hidden = true;
     $("results").hidden = true;
     $("imageResult").hidden = true;
     $("buildActivity").textContent = "";
-    for (const li of document.querySelectorAll("#stepper li")) li.classList.remove("is-done", "is-active", "is-error");
+    $("progress").value = 0;
+    $("progressText").textContent = "";
+    for (const li of document.querySelectorAll("#stepper li")) {
+      li.classList.remove("is-done", "is-active", "is-error");
+      li.removeAttribute("aria-current");
+    }
+  }
+
+  /** 一覧から最後のファイルを外したとき: 前に作ったアドオンの結果を出したままにしない (v6.43.0 の総合テスト)。 */
+  function clearBuild() {
+    clearProgress();
+    $("buildCard").dataset.state = "idle";
+  }
+
+  function buildStart() {
+    const card = $("buildCard");
+    clearProgress();
+    card.dataset.state = "working";
     setStage("frames");
     cancelAnimationFrame(progressLoop);
     const loop = () => { showProgress(); if (card.dataset.state === "working") progressLoop = requestAnimationFrame(loop); };
@@ -590,10 +607,13 @@ const UI = (() => {
   function buildFailed(text) {
     const card = $("buildCard");
     if (engineState !== "ready") engine("error"); // Python を読み込めなかったとき
-    // 作っている途中なら、止まった段階に印を付ける (作っていないときの失敗は、段階の表示を変えない)
+    // 作っている途中なら、止まった段階に印を付ける。作り始める前の失敗 (範囲の外の値など) では、前に作ったときの
+    // 「すべて済み・100%」を消す (失敗なのに出来上がったように見えた。v6.43.0 の総合テスト)
     if (card.dataset.state === "working") {
       const li = document.querySelector(`#stepper li[data-stage="${stage || "frames"}"]`);
       if (li) { li.classList.remove("is-active"); li.classList.add("is-error"); }
+    } else {
+      clearProgress();
     }
     card.dataset.state = "error";
     cancelAnimationFrame(progressLoop);
@@ -891,6 +911,6 @@ const UI = (() => {
     else init();
   }
 
-  return { icon, renderIcons, fileCard, toast, engine, buildStart, handedOver, workerLog, activity, buildDone, buildFailed, refresh: schedule,
+  return { icon, renderIcons, fileCard, toast, engine, buildStart, handedOver, workerLog, activity, buildDone, buildFailed, clearBuild, refresh: schedule,
            formatBytes, formatTime, splitLabel };
 })();

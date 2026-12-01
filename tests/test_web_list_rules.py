@@ -1,0 +1,54 @@
+"""ブラウザ版の一覧と負荷の目安の決まり (web/list_rules.js) のテスト。v6.43.0 の総合テストで見つかった表示の問題:
+
+- 同じファイルをもう一度足すと「一覧に追加しました: 1」と出るのに、一覧は 1 件のままに見えた
+- 幅が負・FPS が 0 のとき、負荷の目安が「-0 blocks/s」になった
+"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
+
+
+def run(calls):
+    result = subprocess.run(["node", str(ROOT / "tests" / "js" / "list_rules.mjs"), str(ROOT / "web" / "list_rules.js"),
+                             json.dumps(calls)], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def file(name, size=100, modified=1):
+    return {"name": name, "size": size, "lastModified": modified}
+
+
+def test_the_same_file_is_not_added_twice():
+    out = run([["splitDuplicates", [file("test.mp4")], [file("test.mp4"), file("other.mp4")]]])
+    assert out == [{"fresh": ["other.mp4"], "duplicates": ["test.mp4"]}]
+
+
+def test_a_file_chosen_twice_at_once_is_added_once():
+    out = run([["splitDuplicates", [], [file("a.mp4"), file("a.mp4")]]])
+    assert out == [{"fresh": ["a.mp4"], "duplicates": ["a.mp4"]}]
+
+
+def test_a_different_file_with_the_same_name_is_still_added():
+    """別のフォルダの同じ名前の動画 (大きさか更新日時が違う) は別の動画 (ID は test_2 などになる)。"""
+    out = run([["splitDuplicates", [file("test.mp4")], [file("test.mp4", size=200), file("test.mp4", modified=2)]]])
+    assert out == [{"fresh": ["test.mp4", "test.mp4"], "duplicates": []}]
+
+
+@pytest.mark.parametrize("settings, blocks", [
+    ({"width": 64, "height": 36, "fps": 20, "mode": "screen"}, 46080),
+    ({"width": 64, "height": 36, "fps": 20, "mode": "relief"}, 92160),
+    ({"width": -5, "height": 36, "fps": 20, "mode": "screen"}, None),
+    ({"width": 64, "height": 36, "fps": 0, "mode": "screen"}, None),
+    ({"width": 0, "height": 36, "fps": 20, "mode": "screen"}, None),
+    ({"width": None, "height": 36, "fps": 20, "mode": "screen"}, None),
+])
+def test_blocks_per_second_is_only_counted_for_usable_settings(settings, blocks):
+    assert run([["blocksPerSecond", settings]]) == [blocks]

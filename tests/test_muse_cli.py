@@ -82,6 +82,71 @@ def test_a_missing_ffmpeg_is_named_in_image_mode(tmp_path, capsys):
     assert "ffmpeg" in err and str(missing) in err and not (tmp_path / "out.mcaddon").exists()
 
 
+@pytest.mark.parametrize("extra", [[], ["--priority", "quality", "--target-tier", "2"]])
+def test_a_still_image_needs_no_ffmpeg_in_image_mode(tmp_path, extra):
+    """画像モードの CLI も、1 枚の画像は Pillow で読む (ffmpeg が無くても作る)。前は画像も ffmpeg で読むので、
+    ffmpeg が無いと「見つかりません」で止まっていた (v6.43.0 の総合テスト)。"""
+    from PIL import Image
+
+    picture = tmp_path / "in.png"
+    Image.new("RGB", (64, 36), (200, 80, 40)).save(picture)
+    out = tmp_path / "out.mcaddon"
+    code = cim.main([str(picture), "-o", str(out), "--width", "32", "--height", "18",
+                     "--ffmpeg", str(tmp_path / "no_ffmpeg.exe"), *extra])
+    assert code == 0 and out.is_file()
+    report = json.loads(out.with_suffix(".report.json").read_text(encoding="utf-8"))
+    assert [(v["frame_count"], v["audio_chunks"]) for v in report["videos"]] == [(1, 0)]
+
+
+def test_a_still_image_ignores_the_start_when_fitting_the_budget(tmp_path):
+    """画像 1 枚は --start があっても 1 コマ (前は --priority で長さが 0 になり、「予算にどうしても収まりません」)。"""
+    from PIL import Image
+
+    picture = tmp_path / "in.png"
+    Image.new("RGB", (64, 36), (200, 80, 40)).save(picture)
+    out = tmp_path / "out.mcaddon"
+    code = cim.main([str(picture), "-o", str(out), "--width", "32", "--height", "18", "--start", "2",
+                     "--priority", "quality", "--target-tier", "2", "--ffmpeg", str(tmp_path / "no_ffmpeg.exe")])
+    assert code == 0 and out.is_file()
+    report = json.loads(out.with_suffix(".report.json").read_text(encoding="utf-8"))
+    assert [v["frame_count"] for v in report["videos"]] == [1]
+
+
+@pytest.mark.parametrize("extra", [["--lift", "relief", "--depth-video", "side.mp4"],
+                                   ["--lift", "extrude", "--mask-video", "side.mp4"],
+                                   ["--lift", "relief", "--case", "--case-video", "side.mp4"]])
+def test_a_still_image_with_a_side_video_still_names_the_missing_ffmpeg(tmp_path, capsys, extra):
+    """画像 1 枚は ffmpeg が要らなくても、深度・範囲・壁の動画は ffmpeg で読む。ffmpeg が無ければ、作り始める前に
+    「ffmpeg が見つかりません」と出す (「[WinError 2]」だけにしない。v6.43.1 の最終レビュー)。"""
+    from PIL import Image
+
+    picture = tmp_path / "in.png"
+    Image.new("RGB", (64, 36), (200, 80, 40)).save(picture)
+    (tmp_path / "side.mp4").write_bytes(b"\0" * 16)
+    missing = tmp_path / "no_ffmpeg.exe"
+    extra = [str(tmp_path / a) if a == "side.mp4" else a for a in extra]
+    code = cim.main([str(picture), "-o", str(tmp_path / "out.mcaddon"), "--ffmpeg", str(missing), *extra])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "ffmpeg" in err and str(missing) in err and not (tmp_path / "out.mcaddon").exists()
+
+
+def test_a_model_with_a_song_names_the_missing_ffmpeg(tmp_path, capsys):
+    """MMD のモデルは ffmpeg が要らなくても、--audio の曲は ffmpeg で読む。無ければ作り始める前に知らせる。"""
+    sys.path.insert(0, str(ROOT / "tests"))
+    from mmd_fixture import write_doll
+
+    pmx, vmd = write_doll(tmp_path, [("左腕", 0, (0, 0, 0), (0, 0, 0, 1))])
+    song = tmp_path / "song.wav"
+    song.write_bytes(b"\0" * 16)
+    missing = tmp_path / "no_ffmpeg.exe"
+    code = cim.main([str(pmx), "-o", str(tmp_path / "out.mcaddon"), "--ffmpeg", str(missing),
+                     "--motion", str(vmd), "--audio", str(song)])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "ffmpeg" in err and str(missing) in err
+
+
 def test_ffmpeg_is_found_beside_the_running_program(tmp_path):
     """Windows は、起動したプログラム (EXE・python.exe) と同じフォルダを PATH より先に探す。EXE の隣の ffmpeg.exe を
     「無い」としないように、同じフォルダも見る。"""

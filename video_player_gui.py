@@ -126,6 +126,14 @@ def kill_process_tree(process: subprocess.Popen) -> None:
         pass
 
 
+def makes_block_video(entry: dict) -> bool:
+    """ブロックモードの動画になるか。MMD の行は「ブロックの立体」を選んだときだけ (人物・描いた見せ場は画像モード)。"""
+    glass = entry.get("glass")
+    if Path(entry["file_path"]).suffix.lower() == PMX_SUFFIX and glass:
+        return bool(normalize_show(glass)["block"])
+    return True
+
+
 def _in_image_pack(entry: dict, image_mode: bool) -> bool:
     """画像モードのアドオンに入るか (描いた見せ場・水槽を選んだ MMD・「画像モードも作る」のときの普通の動画)。"""
     suffix = Path(entry["file_path"]).suffix.lower()
@@ -1424,15 +1432,17 @@ class PackBuilderApp(tk.Tk):
                                       max_depth=MAX_DEPTH, max_height=MAX_VOLUME_HEIGHT) for key in errors)
             messagebox.showerror(self.tr("error.settings_title"), text)
             return
-        # 重い設定は、そのまま作るか確かめる (ゲームが重くなる・映像が遅れる)
+        # 重い設定は、そのまま作るか確かめる (ゲームが重くなる・映像が遅れる)。ブロックを置く負荷なので、ブロックモードの
+        # 動画を作るときだけ (MMD の人物だけのときにも、使わない幅・高さから聞いていた。v6.43.0 の総合テスト)
+        block_videos = any(makes_block_video(entry) for entry in video_entries)
         load = estimate_load(width, height, fps, mode, depth, self.anamorphic_var.get(),
                              bool(self.stage_background_var.get().strip()))
-        if load["level"] == "heavy" and not messagebox.askyesno(
+        if block_videos and load["level"] == "heavy" and not messagebox.askyesno(
             self.tr("warn.heavy_title"), self.tr("warn.heavy", ms=f"{load['ms_per_tick']:.0f}")
         ):
             return
         # 高さが世界 (オーバーワールドは 384 ブロック) より大きい平面は、壁 (setup wall) に立てられない。床なら置ける
-        if mode == "screen" and height > WORLD_HEIGHT and not messagebox.askyesno(
+        if block_videos and mode == "screen" and height > WORLD_HEIGHT and not messagebox.askyesno(
             self.tr("warn.heavy_title"), self.tr("warn.too_tall", height=height, world=WORLD_HEIGHT)
         ):
             return
@@ -1737,7 +1747,7 @@ class PackBuilderApp(tk.Tk):
                         thumbnail = temp / f"thumb_{video_id}.png"
 
                         glass = entry.get("glass")
-                        if video.suffix.lower() == PMX_SUFFIX and glass and not normalize_show(glass)["block"]:
+                        if not makes_block_video(entry):
                             # MMD は画像モードの人物が主。ブロックモードの立体は、選んだときだけ作る
                             self.messages.put(self.tr("build.mmd_image_only", id=video_id))
                             continue
@@ -1899,9 +1909,11 @@ class PackBuilderApp(tk.Tk):
                         continue
                     self.building_exports.append({"kind": "clip", "id": clip_id, "path": str(clip)})
                     from mvcodec.mmd_video import RENDER_PRESETS
-                    size = RENDER_PRESETS[normalize_show(glass).get("render_preset", "standard")][:2]
+                    clip_width, clip_height, clip_fps = RENDER_PRESETS[normalize_show(glass).get("render_preset", "standard")]
+                    # 題名はモデルの名前 (クリップのファイルは出力の名前から付くので、「<出力>_<ID>」になっていた)
                     image_entries.append({"file_path": str(clip), "video_id": clip_id, "rendered": True,
-                                          "render_size": size})
+                                          "render_size": (clip_width, clip_height), "render_fps": clip_fps,
+                                          "title": Path(entry["file_path"]).stem})
                 image_output = self._build_image_pack(image_entries, output, pack_name, namespace, width, height,
                                                       duration, ffmpeg, image_mode)
                 if image_output and not block_needed:
@@ -2008,7 +2020,7 @@ class PackBuilderApp(tk.Tk):
             path = Path(entry["file_path"])
             if entry.get("rendered"):
                 # MMD を描いた見せ場の動画は、「画像モードも作る」を選んでいなくても入れる
-                sources.append((path, str(entry["video_id"])))
+                sources.append((path, str(entry["video_id"]), entry.get("title") or path.stem))
             elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass") and not normalize_show(entry["glass"])["figure"]:
                 continue  # 水槽を選んでいない (動画に描く・ブロックだけ)
             elif path.suffix.lower() == PMX_SUFFIX and entry.get("glass"):
@@ -2022,23 +2034,28 @@ class PackBuilderApp(tk.Tk):
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):
                 self.messages.put(self.tr("build.image_skipped", id=entry["video_id"]))
             elif path.suffix.lower() in IMAGE_SUFFIXES:
-                # 画像モードの変換は長さの無い 1 枚の画像を読めず、画像モードのアドオン全体が「動画の長さを読めません
-                # でした」で作れなかった (リリース前の QA)。画像は外して知らせ、ほかの動画と人物で作る
+                # v6.43.0 より前は、画像モードの変換が 1 枚の画像を読めず、画像モードのアドオン全体が「動画の長さを
+                # 読めませんでした」で作れなかった (リリース前の QA)。変換は v6.43.1 で画像を読めるようになったが、
+                # Windows 版は今まで通り画像を外して知らせ、ほかの動画と人物で作る
                 if include_videos:
                     self.messages.put(self.tr("build.image_still_skipped", id=entry["video_id"]))
             elif not include_videos:
                 continue
             else:
-                sources.append((path, str(entry["video_id"])))
+                sources.append((path, str(entry["video_id"]), path.stem))
         if not sources and not figures:
             self.messages.put(self.tr("build.image_none"))
             return None
         tex_width, tex_height = image_mode_size(width, height)
-        rendered_sizes = [entry["render_size"] for entry in video_entries if entry.get("render_size")]
-        if rendered_sizes:
-            # 描いた見せ場は、描いた大きさで入れる (予算の計算がさらに縮めることはある)。同じアドオンの普通の動画も
-            # この大きさになる (コマの大きさはアドオンで 1 つ)
-            tex_width, tex_height = max(rendered_sizes, key=lambda size: size[0] * size[1])
+        fps = IMAGE_MODE_FPS
+        rendered = [entry for entry in video_entries if entry.get("render_size")]
+        if rendered:
+            # 描いた見せ場は、描いた大きさと fps で入れる (予算の計算がさらに縮めることはある)。同じアドオンの普通の動画も
+            # この大きさ・fps になる (コマの大きさと fps はアドオンで 1 つ)。前は fps を画像モードの 30 に直していたので、
+            # 24 fps で描いた見せ場のコマが増え、MMD の画面の見込みと合わなかった (v6.43.0 の総合テスト)
+            largest = max(rendered, key=lambda entry: entry["render_size"][0] * entry["render_size"][1])
+            tex_width, tex_height = largest["render_size"]
+            fps = largest.get("render_fps", IMAGE_MODE_FPS)
         image_namespace = f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
         priority, tier = self.image_priority_key, self.image_tier_key
         # 明るさ・--snap・PNG の最適化 (画面に無い古い呼び出し元では既定)
@@ -2047,11 +2064,11 @@ class PackBuilderApp(tk.Tk):
         snap = snap_var.get() if snap_var is not None else True
         png_optimize = optimize_var.get() if optimize_var is not None else False
         self.messages.put(self.tr("build.image_start", output=image_output, width=tex_width, height=tex_height,
-                                  fps=IMAGE_MODE_FPS))
-        named = ["--ids", *[video_id for _, video_id in sources], "--titles", *[path.stem for path, _ in sources]]
+                                  fps=fps))
+        named = ["--ids", *[video_id for _, video_id, _ in sources], "--titles", *[title for _, _, title in sources]]
         args = image_mode.parse_args([
-            *[str(path) for path, _ in sources], *(named if sources else []), "-o", str(image_output),
-            "--width", str(tex_width), "--height", str(tex_height), "--fps", str(IMAGE_MODE_FPS),
+            *[str(path) for path, _, _ in sources], *(named if sources else []), "-o", str(image_output),
+            "--width", str(tex_width), "--height", str(tex_height), "--fps", str(fps),
             "--namespace", image_namespace, "--pack-name", f"{pack_name} (Image)", "--ffmpeg", ffmpeg,
             "--priority", priority, "--target-tier", tier, "--lighting", lighting,
             "--snap" if snap else "--no-snap", *(["--png-optimize"] if png_optimize else []),
@@ -2242,16 +2259,19 @@ class PackBuilderApp(tk.Tk):
         if not ffmpeg:
             messagebox.showerror(self.tr("export.title"), self.tr("build.ffmpeg_missing"))
             return
-        self._export_in_background(choice["source"], Path(target), choice["aspect"], choice["credit"], ffmpeg)
+        self._export_in_background(choice["source"], Path(target), choice["aspect"], choice["credit"], ffmpeg,
+                                   sound=choice.get("sound", True))
 
-    def _export_in_background(self, source: dict, output: Path, aspect: str, credit: str, ffmpeg: str):
+    def _export_in_background(self, source: dict, output: Path, aspect: str, credit: str, ffmpeg: str,
+                              sound: bool = True):
         """書き出しを別のスレッドで行い、始めた・できた・失敗したをログ (messages の文字) に出す。スレッドを返す。"""
         import gui_preview_export
 
         def work():
             self.messages.put(self.tr("export.running", id=source["id"], path=output))
             try:
-                written = gui_preview_export.export_source(source, output, aspect=aspect, credit=credit, ffmpeg=ffmpeg)
+                written = gui_preview_export.export_source(source, output, aspect=aspect, credit=credit, ffmpeg=ffmpeg,
+                                                           sound=sound)
             except Exception as error:  # noqa: BLE001 (書き出せなくても、アドオンと画面はそのまま使える)
                 self.messages.put(self.tr("export.failed", id=source["id"], error=error))
                 return

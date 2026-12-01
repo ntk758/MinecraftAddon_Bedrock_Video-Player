@@ -106,6 +106,18 @@ def test_rendered_only_row_builds_an_image_addon_with_the_video(tmp_path):
 
 
 @needs_ffmpeg
+def test_a_rendered_clip_keeps_its_fps_and_the_model_name(tmp_path):
+    """描いた見せ場は、描いた fps のまま画像モードのアドオンに入れる (前は画像モードの 30 fps に直し、mobile の 24 fps の
+    見せ場のコマが増えて、見込みと合わなかった)。題名はモデルの名前 (前は出力の名前から「out_doll」になっていた)。
+    v6.43.0 の総合テスト。"""
+    output = tmp_path / "out.mcaddon"
+    (kind, _), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True)], output)
+    assert kind == "success", log
+    _, videos = image_videos(output)
+    assert [(v["fps"], v["title"]) for v in videos] == [(10, "doll")]
+
+
+@needs_ffmpeg
 def test_figure_and_video_share_one_image_addon(tmp_path):
     output = tmp_path / "out.mcaddon"
     (kind, _), log = build(Headless(), [entry(tmp_path, figure=True, rendered=True)], output)
@@ -132,8 +144,9 @@ def test_an_image_only_build_tells_the_image_mode_commands(tmp_path):
 
 @needs_ffmpeg
 def test_a_still_image_is_left_out_of_image_mode_and_the_rest_is_built(tmp_path):
-    """画像モードの変換は 1 枚の画像を読めない (動画の長さが無い)。前は「動画の長さを読めませんでした」で画像モードの
-    アドオン全体が作れなかった (ブラウザ版は作れる)。画像は画像モードから外して知らせ、動画は入れる (リリース前の QA)。"""
+    """前は画像モードの変換が 1 枚の画像を読めず、「動画の長さを読めませんでした」で画像モードのアドオン全体が
+    作れなかった (ブラウザ版は作れる)。画像は画像モードから外して知らせ、動画は入れる (リリース前の QA)。
+    変換は v6.43.1 で画像を読めるようになったが、Windows 版は今まで通り画像を外す。"""
     import subprocess
 
     from PIL import Image

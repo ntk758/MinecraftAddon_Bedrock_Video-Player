@@ -127,16 +127,17 @@ async function addFiles(fileList) {
   const hadVideo = videos.some((v) => !v.vox);
   const before = videos.length;
   const used = new Set(videos.map((v) => v.id));
-  const subtitleFiles = [];
-  for (const file of fileList) {
-    if (isSubtitle(file)) {
-      subtitleFiles.push(file);
-      continue;
-    }
+  const subtitleFiles = Array.from(fileList).filter(isSubtitle);
+  // 同じファイルをもう一度選んでも足さない (「一覧に追加しました: 1」と出るのに一覧が増えず、分かりにくかった)
+  const { fresh, duplicates } = ListRules.splitDuplicates(videos.map((v) => v.file).filter(Boolean),
+                                                          Array.from(fileList).filter((f) => !isSubtitle(f)));
+  // 開けないファイルは知らせる (処理ログに書くだけで、画面には何も出ていなかった。v6.43.0 の総合テスト)
+  const unreadable = [];
+  for (const file of fresh) {
     if (isVox(file)) {
       // MagicaVoxel の立体アニメ: 大きさ・コマ数は .vox のまま (設定は FPS とパレットだけを使う)
       const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-      if (String.fromCharCode(...header) !== "VOX ") { log(t("web.not_vox", { name: file.name })); continue; }
+      if (String.fromCharCode(...header) !== "VOX ") { log(t("web.not_vox", { name: file.name })); unreadable.push(file.name); continue; }
       videos.push({ file, id: safeId(file.name, used), title: file.name.replace(/\.[^.]+$/, ""), vox: true });
       continue;
     }
@@ -147,6 +148,7 @@ async function addFiles(fileList) {
                       width: bitmap.width, height: bitmap.height });
       } catch (e) {
         log(t("web.cannot_open", { name: file.name }));
+        unreadable.push(file.name);
       }
       continue;
     }
@@ -157,12 +159,15 @@ async function addFiles(fileList) {
                     width: el.videoWidth, height: el.videoHeight, duration: el.duration });
     } catch (e) {
       log(e.message);
+      unreadable.push(file.name);
     }
   }
   attachSubtitles(subtitleFiles);
   renderList();
   fillDuration();
   if (videos.length > before) UI.toast(t("web.toast_added", { count: videos.length - before }), "file");
+  if (duplicates.length) UI.toast(t("web.toast_duplicate", { names: duplicates.map((f) => f.name).join(", ") }), "file");
+  if (unreadable.length) UI.toast(t("web.toast_unreadable", { names: unreadable.join(", ") }), "error");
   // 最初の動画を足したら、その縦横比に合わせる (Windows 版のはじめてガイドと同じく黒帯を出さない)
   if (!hadVideo && videos.some((v) => !v.vox)) fitAspect();
 }
@@ -211,6 +216,11 @@ function removeVideo(v) {
   videos.splice(index, 1);
   renderList();
   fillDuration();
+  // 最後の 1 本を外したら、前に作ったアドオンの結果とプレビューも消す (一覧が空なのに残っていた。v6.43.0 の総合テスト)
+  if (videos.length === 0) {
+    UI.clearBuild();
+    Preview.hide();
+  }
 }
 
 // GUI の「動画の縦横比に合わせる」と同じ: 長い辺をそのままに、短い辺を縦横比に合わせる (偶数にそろえる)
@@ -244,7 +254,21 @@ function settings() {
 // GUI の負荷の目安と同じ考え方: 画面全体が変わったとき 1 秒に置くブロック数
 function updateLoadHint() {
   const s = settings();
-  const blocks = s.width * s.height * (s.mode === "screen" ? 1 : 2) * s.fps;
+  // 範囲の外の値・使えない値 (幅が負、FPS が 0 など) があれば、作るボタンを押せなくして、その欄の名前を出す。
+  // 前は欄が赤くなるだけで、目安は「-0 blocks/s」になり、作ってから失敗していた (v6.43.0 の総合テスト)
+  const blocks = ListRules.blocksPerSecond(s);
+  let invalid = invalidFields();
+  if (!invalid.length && blocks === null) {
+    invalid = ["width", "height", "fps"].filter((id) => !(Number($(id).value) > 0)).map((id) => fieldLabel($(id)));
+  }
+  $("build").disabled = videos.length === 0 || building || invalid.length > 0;
+  if (invalid.length) {
+    $("loadHint").textContent = t("web.invalid_settings", { fields: invalid.join(", ") });
+    $("loadHint").dataset.state = "error";
+    UI.refresh?.();
+    return;
+  }
+  delete $("loadHint").dataset.state;
   const level = t(blocks > 160000 ? "load.heavy" : blocks > 60000 ? "load.medium" : "load.light");
   let hint = t("web.load_estimate", { blocks: blocks.toLocaleString(I18n.language), level });
   // ブラウザ版は取り出したコマ (1 コマ 幅×高さ×3 バイト) をすべてメモリに持つので、長い動画では注意を出す
@@ -637,13 +661,17 @@ function cancelBuild() {
   }
 }
 
+/** 入力欄の名前 (画面に出ているラベル)。 */
+function fieldLabel(el) {
+  return el.closest("label")?.querySelector(".field-label")?.textContent.trim() || el.id;
+}
+
 /** 入力欄の値が範囲 (min・max) の外なら、その欄の名前の一覧。作り始める前に断る (#173)。 */
 function invalidFields() {
   const names = [];
   for (const el of document.querySelectorAll(".studio input[type=number], .studio input[type=text][pattern]")) {
     if (el.disabled || el.closest("[hidden]") || el.checkValidity()) continue;
-    const label = el.closest("label")?.querySelector(".field-label")?.textContent.trim() || el.id;
-    names.push(label);
+    names.push(fieldLabel(el));
   }
   return names;
 }
@@ -787,7 +815,10 @@ setInterval(() => {
   log(t("web.worker_silent", { seconds: Math.round(WORKER_SILENT_MS / 1000) }));
 }, 5000);
 
-$("files").addEventListener("change", (e) => addFiles(e.target.files));
+// 読んだら選んだファイルを空にする (同じファイルをもう一度選ぶと change が起きず、何も出なかった)
+$("files").addEventListener("change", async (e) => {
+  try { await addFiles(e.target.files); } finally { e.target.value = ""; }
+});
 Camera.onRecorded((file) => addFiles([file]));
 // MMD: .vox と同じ扱い (大きさは人物の高さで決まり、音声は無い) にして一覧に加える
 Mmd.onAdd(({ title, files, pmx, motion }) => {
@@ -813,6 +844,10 @@ for (const id of ["width", "height", "fps"]) $(id).addEventListener("input", () 
 $("build").addEventListener("click", () => build().catch((e) => failed(e instanceof BuildCancelled ? t("web.cancelled") : e.message)));
 $("cancelBuild").addEventListener("click", cancelBuild);
 for (const id of ["width", "height", "fps", "mode", "duration"]) $(id).addEventListener("change", updateLoadHint);
+// 数の欄を打つたびに、範囲の外の値を知らせる (作るボタンもそこで押せなくする)
+document.querySelector(".studio")?.addEventListener("input", (e) => {
+  if (e.target.matches?.("input[type=number], input[type=text][pattern]")) updateLoadHint();
+});
 // 利用者が長さを書き換えたら、動画を追加しても上書きしない。空にしたら、また動画の長さを入れる
 $("duration").addEventListener("change", () => { durationEdited = $("duration").value.trim() !== ""; if (!durationEdited) fillDuration(); });
 $("namespace").addEventListener("input", renderHowto);

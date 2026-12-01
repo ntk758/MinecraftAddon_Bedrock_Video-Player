@@ -1,0 +1,28 @@
+// 動画の一覧に足すファイルの振り分けと、負荷の目安の数え方 (app.js が使う。tests/test_web_list_rules.py が Node で確かめる)。
+"use strict";
+(() => {
+  /** 同じファイルか (名前・大きさ・更新日時がすべて同じ)。別のフォルダの同じ名前の動画は別のファイル。 */
+  const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+  /**
+   * existing: 一覧にあるファイル。incoming: 今回選んだファイル。
+   * 返す値: {fresh: 足すファイル, duplicates: 一覧か今回の中に同じファイルがあって足さないもの}
+   */
+  function splitDuplicates(existing, incoming) {
+    const fresh = [];
+    const duplicates = [];
+    for (const file of incoming) {
+      if (existing.some((f) => sameFile(f, file)) || fresh.some((f) => sameFile(f, file))) duplicates.push(file);
+      else fresh.push(file);
+    }
+    return { fresh, duplicates };
+  }
+
+  /** 1 秒に置くブロックの数 (立体は前後の 2 面)。幅・高さ・fps のどれかが正の数でなければ null (目安を出さない)。 */
+  function blocksPerSecond({ width, height, fps, mode }) {
+    if (![width, height, fps].every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)) return null;
+    return width * height * (mode === "screen" ? 1 : 2) * fps;
+  }
+
+  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond };
+})();
