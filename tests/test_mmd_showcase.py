@@ -92,3 +92,34 @@ def test_the_showcase_survives_a_repack(showcase, tmp_path):
     assert data and all(after[n] == before[n] for n in data)
     assert after["BP/credits.txt"] == before["BP/credits.txt"]
     assert pack_check.check_files(pack_check.image_part(after), max_side=convert_image_mode.MAX_SHEET_SIDE) == []
+
+
+@needs_ffmpeg
+def test_the_rendered_clip_frames_the_whole_body_without_the_orbit_camera(tmp_path, monkeypatch):
+    """回るカメラ (人物の mmdcamera 用) は、動画に描く見せ場には使わない。近くて見下ろすので、描くと頭が切れた
+    (実機の確認、2026-12-01)。描く側はカメラ無しで、全身が入る固定のカメラ (mmd_render.framing_camera) になる。"""
+    monkeypatch.setitem(mmd_video.RENDER_PRESETS, "mobile", (96, 64, 10))
+    monkeypatch.setattr(mmd_video, "default_jobs", lambda *_: 1)
+    cameras = []
+    original = mmd_video.render_video
+
+    def spy(job, *args, **kwargs):
+        cameras.append(job.camera_motion)
+        return original(job, *args, **kwargs)
+    monkeypatch.setattr(mmd_video, "render_video", spy)
+    make_scene_frames(tmp_path / "frames")
+    run_convert(tmp_path / "frames", tmp_path / "demo.js", "--keyframe-interval", "10")
+    base = tmp_path / "base.mcaddon"
+    pack_builder.build_addon(base, [{"id": "demo", "title": "Demo", "sounds": [],
+                                     "frames_js": (tmp_path / "demo.js").read_text(encoding="utf-8")}],
+                             "Block Video Player Showcase", "showcase")
+    pmx, vmd = write_doll(tmp_path, KEYS)
+    out = tmp_path / "all.mcaddon"
+    result = make_mmd_showcase.build_showcase(base, pmx, vmd, out, seconds=1.0, render_preset="mobile",
+                                              clip_seconds=1.0, detail="standard", physics="off",
+                                              block_height=16, log=lambda *_: None)
+    assert cameras == [None]
+    assert sorted(result["image_ids"]) == ["mmd", "mmd_video"]
+    _, videos = convert_image_mode.read_image_videos_js(read(out)["BP_image/scripts/image_videos.js"].decode("utf-8"))
+    figure = next(v for v in videos if v["id"] == "mmd")
+    assert "camera" in json.dumps(figure)

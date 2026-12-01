@@ -183,13 +183,16 @@ def build_showcase(base: Path, pmx: Path, motion: Path, output: Path, *, seconds
         settings = {**gui_mmd.default_settings(), "pmx": str(pmx), "motion": str(dance), "audio": str(song),
                     "face_motions": [str(face)], "camera_motion": str(camera_path) if camera_path else None,
                     "render_preset": render_preset, "clip_start": 0.0, "clip_seconds": clip_seconds,
-                    "detail": detail, "physics": physics, "figure": True, "rendered": True, "block": True}
-        entry = {"file_path": str(pmx), "video_id": MMD_ID, "thumb_sec": 0, "motion": str(dance),
-                 "glass": gui_mmd.glass_settings(settings)}
+                    "detail": detail, "physics": physics, "figure": True, "rendered": False, "block": True}
+        # 動画に描く見せ場は別の行にして、回るカメラ (人物の mmdcamera 用。近くて見下ろす) を渡さない。渡すと頭が
+        # 切れた (実機の確認、2026-12-01)。カメラ無しなら、全身が入る固定のカメラ (mmd_render.framing_camera) で描く
+        rendered = {**settings, "camera_motion": None, "figure": False, "rendered": True, "block": False}
+        entries = [{"file_path": str(pmx), "video_id": MMD_ID, "thumb_sec": 0, "motion": str(dance),
+                    "glass": gui_mmd.glass_settings(show)} for show in (settings, rendered)]
         app = _Headless()
         mmd_out = temp / "mmd.mcaddon"
         width = max(2, round(block_height * 16 / 9))
-        video_player_gui.PackBuilderApp._build_pack(app, [entry], mmd_out, pack_name, namespace, width, block_height,
+        video_player_gui.PackBuilderApp._build_pack(app, entries, mmd_out, pack_name, namespace, width, block_height,
                                                     block_fps, None, "full", "none", "cpu")
         messages = []
         while not app.messages.empty():
