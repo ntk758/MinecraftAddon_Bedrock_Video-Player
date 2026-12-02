@@ -99,3 +99,76 @@ def test_readme_does_not_call_image_mode_or_mmd_experimental(page, titles):
     text = read(page)
     image_heading = re.search(r"^#+ .*(?:Image mode|画像モード).*$", text, re.MULTILINE).group(0)
     assert not LABELS.search(image_heading), image_heading
+
+
+# --- 10 言語のページがそろっていること (PR #111 のテストを README.md = 英語、README.ja.md = 日本語に合わせた) ---
+
+BAR = re.compile(r'<p align="center">\s*((?:(?:<b>[^<]+</b>|<a href="[^"]+">[^<]+</a>)\s*·?\s*)+)</p>')
+ITEM = re.compile(r'<b>([^<]+)</b>|<a href="([^"]+)">([^<]+)</a>')
+EXPECTED_NAMES = ["English", "简体中文", "繁體中文", "日本語", "한국어", "Deutsch", "Français", "Español", "Português",
+                  "Русский"]
+
+
+def language_bar(page: str) -> list[tuple[str, str | None]]:
+    """(表示名, リンク先。自分のページなら None) の一覧。"""
+    match = BAR.search(read(page)[:3000])
+    assert match, f"{page}: 上に言語の切り替えが無い"
+    return [(bold, None) if bold else (name, href) for bold, href, name in ITEM.findall(match.group(1))]
+
+
+def image_paths(page: str) -> set[str]:
+    return set(re.findall(r'(docs/images/[^"\s)]+)', read(page)))
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_lists_all_languages_in_the_same_order(page):
+    bar = language_bar(page)
+    assert [name for name, _ in bar] == EXPECTED_NAMES
+    targets = [href for _, href in bar]
+    assert targets.count(None) == 1 and targets.index(None) == PAGES.index(page)   # 自分だけ太字
+    for index, href in enumerate(targets):
+        if href is not None:
+            assert href == PAGES[index] and (ROOT / href).is_file(), href
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_relative_links_point_to_existing_files(page):
+    links = re.findall(r'\]\(([^)#\s]+)(?:#[^)]*)?\)|src="([^"]+)"|href="([^"#]+)"', read(page))
+    for groups in links:
+        target = next(g for g in groups if g)
+        if re.match(r"^[a-z]+:", target):
+            continue  # https: など
+        assert (ROOT / target).exists(), f"{page}: {target} が無い"
+
+
+@pytest.mark.parametrize("page", TRANSLATIONS)
+def test_translation_has_the_same_sections_and_images_as_english(page):
+    assert len(sections(page)) == len(ENGLISH_OUTLINE)
+    assert image_paths(page) == image_paths("README.md")
+
+
+@pytest.mark.parametrize("page", TRANSLATIONS)
+def test_translation_lists_every_command_and_the_mmd_shows(page):
+    text = read(page)
+    block, image = registered_commands()
+    for name in block:
+        assert f"/badapple:{name}" in text, name
+    for name in image:
+        assert f"/badapple_img:{name}" in text, name
+    for item in MMD_COMMANDS + MMD_GIFS + [LATEST_RELEASE, ".pmx", ".vmd", ".bvh"]:
+        assert item in text, item
+
+
+@pytest.mark.parametrize("page", TRANSLATIONS)
+def test_translation_names_no_version_and_no_experimental_label(page):
+    text = read(page)
+    assert not re.search(r"BlockVideoPlayer-[a-z0-9-]*v\d+\.\d+\.\d+", text)   # 版の番号は書かない (vX.Y.Z)
+    # MMD と画像モードの節 (英語の並びの 2 番目と 3 番目)。「試験的な機能は不要」の文はほかの節にあるので見ない
+    for body in nth_sections(page, [1, 2]):
+        assert not LABELS.search(body)
+
+
+def nth_sections(page: str, indexes: list[int]) -> list[str]:
+    """## の節の本文を、並びの番号で取り出す (見出しの行も含める)。"""
+    parts = re.split(r"(?=^## )", read(page), flags=re.MULTILINE)[1:]
+    return [parts[i] for i in indexes]
