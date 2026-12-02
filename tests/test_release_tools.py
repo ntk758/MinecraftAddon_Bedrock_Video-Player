@@ -130,6 +130,37 @@ def test_release_stops_when_the_mock_playback_or_the_ci_failed():
     assert "--workflow ci.yml" in check and '--commit "$GITHUB_SHA"' in check and "exit 1" in check
 
 
+
+def _workflow():
+    yaml = pytest.importorskip("yaml")
+    return yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+
+
+def test_release_checks_the_bundled_ffmpeg():
+    """同梱の FFmpeg だけで (PATH に別の FFmpeg が無い状態で) EXE が動画 1 本を変換できること、zip に案内が入ること。"""
+    steps = _workflow()["jobs"]["exe"]["steps"]
+    names = [step.get("name", "") for step in steps]
+    index = next(i for i, name in enumerate(names) if "bundled FFmpeg" in name)
+    run = steps[index]["run"]
+    for needed in ("ffmpeg.exe", "testsrc", "libx264", "--run-converter", "smoke.mp4", "$env:PATH", "NOTICE.txt", "LICENSE"):
+        assert needed in run, needed
+    assert "'--ffmpeg'" not in run and "--ffmpeg " not in run  # 同梱のものを自分で見つけること
+    assert names.index("Build the EXE") < index < names.index("Zip")
+
+
+def test_release_attaches_the_ffmpeg_source():
+    """FFmpeg 本体のソースを取ってきて確かめ、チェックサムに入れてリリースに添付する。"""
+    steps = _workflow()["jobs"]["release"]["steps"]
+    run = "\n".join(step.get("run", "") for step in steps)
+    assert "python ffmpeg_bundle.py source artifacts" in run
+    sums = next(line for line in run.splitlines() if "sha256sum" in line)
+    assert "ffmpeg-*.tar.xz" in sums
+    create = run[run.index("gh release create"):]
+    assert "artifacts/ffmpeg-*.tar.xz" in create
+    assert "同梱の FFmpeg" in run
+    assert run.index("ffmpeg_bundle.py source") < run.index("sha256sum")
+
+
 def test_notes_can_be_rebuilt_keeping_the_checks(tmp_path):
     """公開済みの説明文を作り直すとき、「確認したこと」はそのまま使い、実機の行だけ差し替える。"""
     changelog = tmp_path / "CHANGELOG.md"

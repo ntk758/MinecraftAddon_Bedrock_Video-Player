@@ -1,5 +1,14 @@
-"""PyInstaller を使って Python・Node未インストール環境用の単体実行 EXE (dist/BlockVideoPlayer/BlockVideoPlayer.exe) を作成するスクリプト。"""
+"""PyInstaller を使って Python・Node未インストール環境用の単体実行 EXE (dist/BlockVideoPlayer/BlockVideoPlayer.exe) を作成するスクリプト。
 
+FFmpeg (gyan.dev の essentials、版と SHA-256 は ffmpeg_bundle.py) を取ってきて確かめ、EXE の隣に ffmpeg.exe と
+ffmpeg-license/ を置く。取ってきた zip は build/ffmpeg-cache/ に残り、次のビルドで使い回す。
+
+    python build_standalone.py                      # FFmpeg を取ってきて同梱する
+    python build_standalone.py --ffmpeg-zip <zip>   # 手元の essentials の zip を使う (SHA-256 は同じく確かめる)
+    python build_standalone.py --no-ffmpeg          # FFmpeg を入れずに作る
+"""
+
+import argparse
 import importlib.util
 import os
 import sys
@@ -8,6 +17,11 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
+
+import ffmpeg_bundle  # noqa: E402
+
+DIST_DIR = APP_DIR / "dist" / "BlockVideoPlayer"
+FFMPEG_CACHE = APP_DIR / "build" / "ffmpeg-cache"
 
 
 def bundled_data() -> list[tuple[Path, str]]:
@@ -26,10 +40,25 @@ def bundled_data() -> list[tuple[Path, str]]:
     files.append((APP_DIR / "locales", "locales"))
     return files
 
-def build_standalone_exe():
+def _ffmpeg_step(step, *args):
+    """FFmpeg の取得・展開の OSError (ネット・ディスク) を BundleError にする。ほかの段の OSError と区別するため。"""
+    try:
+        return step(*args)
+    except OSError as error:
+        raise ffmpeg_bundle.BundleError(str(error)) from error
+
+
+def build_standalone_exe(bundle_ffmpeg: bool = True, ffmpeg_zip: Path | None = None) -> None:
+    """EXE を作る。bundle_ffmpeg なら、PyInstaller の前に FFmpeg の zip を用意し (取れなければここで止まる)、後で EXE の隣に置く。
+    FFmpeg を用意・展開できないときは ffmpeg_bundle.BundleError を上げる (ネットの失敗などの OSError もこれにする)。"""
     print("==================================================")
     print("  Block & Image Video Player スタンドアロン EXE ビルド")
     print("==================================================")
+
+    ffmpeg_archive = None
+    if bundle_ffmpeg:
+        print(f"[0/3] FFmpeg {ffmpeg_bundle.VERSION} を用意しています...")
+        ffmpeg_archive = _ffmpeg_step(ffmpeg_bundle.fetch_build, FFMPEG_CACHE, ffmpeg_zip)
 
     # PyInstaller チェック
     if importlib.util.find_spec("PyInstaller") is not None:
@@ -79,13 +108,37 @@ def build_standalone_exe():
     print("[2/3] 単体 EXE のビルドを開始します...")
     subprocess.check_call(cmd)
 
-    dist_dir = APP_DIR / "dist" / "BlockVideoPlayer"
+    if ffmpeg_archive is not None:
+        _ffmpeg_step(ffmpeg_bundle.install, ffmpeg_archive, DIST_DIR)
+
     print("--------------------------------------------------")
     print("[3/3] ビルド完了!")
-    print(f"  出力ディレクトリ: {dist_dir}")
-    print(f"  実行ファイル: {dist_dir / 'BlockVideoPlayer.exe'}")
-    print("  ※ ポータブル用 ffmpeg.exe を上記ディレクトリに配置すると、PATH未設定の環境でも動作します。")
+    print(f"  出力ディレクトリ: {DIST_DIR}")
+    print(f"  実行ファイル: {DIST_DIR / 'BlockVideoPlayer.exe'}")
+    if ffmpeg_archive is not None:
+        print(f"  FFmpeg {ffmpeg_bundle.VERSION} を同梱しました (ffmpeg.exe・{ffmpeg_bundle.LICENSE_DIR}/)")
+    else:
+        print("  ※ FFmpeg は入っていません (EXE の隣に ffmpeg.exe を置くか PATH に通す)")
     print("==================================================")
 
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Windows 版の EXE を作る (FFmpeg を同梱する)")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--ffmpeg-zip", type=Path, default=None,
+                        help=f"手元にある {ffmpeg_bundle.BUILD_NAME} を使う (SHA-256 は確かめる)")
+    choice.add_argument("--no-ffmpeg", action="store_true", help="FFmpeg を入れずに作る")
+    args = parser.parse_args(argv)
+    try:
+        build_standalone_exe(bundle_ffmpeg=not args.no_ffmpeg, ffmpeg_zip=args.ffmpeg_zip)
+    except ffmpeg_bundle.BundleError as error:
+        print(f"FFmpeg を用意できませんでした: {error}", file=sys.stderr)
+        print(f"  手元に {ffmpeg_bundle.BUILD_NAME} があれば --ffmpeg-zip <パス> で渡せます"
+              f" ({ffmpeg_bundle.BUILD_URL})。", file=sys.stderr)
+        print("  FFmpeg 無しで作るなら --no-ffmpeg を付けてください。", file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    build_standalone_exe()
+    sys.exit(main())

@@ -76,7 +76,7 @@ Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif 
 
 **C. Convertir sous Windows (plus rapide, plus d'options)**
 1. Décompressez `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` depuis la [dernière version](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) et lancez `BlockVideoPlayer.exe` (pas besoin de Python).
-2. FFmpeg doit être installé à part : exécutez `winget install Gyan.FFmpeg`, ou placez `ffmpeg.exe` à côté de l'EXE.
+2. FFmpeg est inclus dans le zip (`ffmpeg.exe` à côté de l'EXE) : rien d'autre à installer. Les versions jusqu'à v6.44.0 demandent de l'installer à part : exécutez `winget install Gyan.FFmpeg`.
 3. Le guide du premier lancement vérifie votre PC (FFmpeg, GPU, mémoire, espace libre, Minecraft), propose des réglages pour votre vidéo et vous indique les commandes pour la lire. Sans le guide : *Ajouter des vidéos* → *Adapter au format de la vidéo* → *Créer le .mcaddon*. Si la **charge de lecture estimée** indique *élevée*, réduisez la taille ou les fps.
 4. En cas de problème, consultez les [problèmes connus](docs/KNOWN_ISSUES.md) (en japonais).
 
@@ -191,7 +191,7 @@ L'ancienne forme `/scriptevent badapple:setup` fonctionne toujours, avec les com
 
 - **Minecraft Bedrock 1.26.10 ou plus récent** (Windows, téléphones, consoles). Seule l'API Script stable est utilisée (`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0), donc aucune option expérimentale n'est nécessaire. Pour les versions 1.21.80 à 1.26.0, créez l'add-on dans le convertisseur web avec la *Version de Minecraft* réglée sur 1.21.80–1.26.0 (commandes de triche et `/scriptevent` requis).
 - **Testé** sur un seul PC Windows 11. Les téléphones, les consoles, Realms et le multijoueur ne sont pas encore testés ([compatibilité](docs/COMPATIBILITY.md), en japonais).
-- **Application Windows** : Windows 10 ou 11. FFmpeg doit être installé à part.
+- **Application Windows** : Windows 10 ou 11. FFmpeg est inclus.
 - **Convertisseur web** : un navigateur récent ; rien à installer.
 - **Depuis les sources** : Python 3.12 et FFmpeg (dans le PATH ou à côté de `video_player_gui.py`) ; la ligne de commande fonctionne aussi sous Linux.
 
@@ -219,5 +219,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Crédits et licence
 
 - Licence MIT ([LICENSE](LICENSE)).
+- L'application Windows inclut FFmpeg (GPLv3, la version de gyan.dev). Sa licence et l'endroit où obtenir le code source sont dans `ffmpeg-license/` à côté de l'EXE ; le code source de FFmpeg est joint à la release.
 - Images d'aperçu : [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) et [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD du showcase : Alicia Solid (ニコニ立体ちゃん, [conditions](https://3d.nicovideo.jp/alicia/rule.html)) ; l'add-on contient seulement ce qui a été créé à partir du modèle, pas le fichier du modèle. Danse : la CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).
