@@ -6,8 +6,8 @@ v5.1.0 以前の 15 版 (v2.0.0〜v5.1.0) は、GitHub のリリースがあり�
 
 ## 未リリース
 
-ブロックモードのデータ形式・変換の出力・アドオンのスクリプトは変えていません。
-
+- **README を 10 言語に**: GitHub のページに出る `README.md` を英語にし、日本語の全文は `README.ja.md` に移しました。中国語 (簡体・繁体)・韓国語・ドイツ語・フランス語・スペイン語・ポルトガル語・ロシア語の README を足し、どのページにも上に言語の切り替えを付けました (訳は AI によるもので、母語話者の確認はしていません)。どの言語にも、MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた動画) の節と、全部のコマンドの表があります。
+- **画像モードを正式な機能に**: 画像モードと、その中のガラスケース・MMD の人物・MMD を描いた動画・.vox の角度ごとの絵・端末ごとのサブパックから「試作 / experimental」を外しました。Windows 版とブラウザ版の画面 (10 言語)、画像モードのパックの説明 (ゲームのパックの一覧に出る文)、`convert_image_mode.py` のヘルプとエラー文、`docs/IMAGE_MODE.md` が変わります。描いた動画は v6.44.0 の showcase で PC の実機で再生を確かめました。スマートフォン・コンソールは今までどおり未確認です。
 - **Windows 版に FFmpeg を同梱しました**: `BlockVideoPlayer-…-windows-x64.zip` に FFmpeg 9.1 (gyan.dev の release essentials、GPLv3) の `ffmpeg.exe` が入り、FFmpeg を別に入れなくても動画を変換できます。EXE の隣の `ffmpeg.exe` を先に使うので、PATH に別の FFmpeg があっても確かめた版で変換します。zip は約 40 MB 大きくなります (`ffmpeg.exe` は展開して 110 MB)。Python で動かすときは今まで通り FFmpeg が要ります。
 - **ライセンスとソース**: EXE の隣の `ffmpeg-license/` に、GPLv3 の全文 (`LICENSE`)、ビルドの設定と外部ライブラリの版 (`README.txt`)、版・取得元・ソースの場所の案内 (`NOTICE.txt`) を入れました。FFmpeg 本体のソース (`ffmpeg-9.1.tar.xz`) はリリースに添付します。外部ライブラリ (x264 など) のソースが必要なときは Issue で連絡してください。
 - **EXE のビルド** (`build_standalone.py`): FFmpeg の zip を取ってきて SHA-256 を確かめ (版と値は `ffmpeg_bundle.py`)、EXE の隣に置きます。取れなければ PyInstaller の前に止まります。手元の zip は `--ffmpeg-zip <パス>`、FFmpeg なしは `--no-ffmpeg`。

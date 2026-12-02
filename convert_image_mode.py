@@ -213,7 +213,7 @@ def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
     # 作るたびに版を上げる (ブロックモードと同じ)。同じ名前で作り直すと UUID が同じなので、版が同じだと古いパックが使われる
     version = build_manifest_version()
     bp_uuid, rp_uuid = pack_uuid(namespace, pack_name, "bp"), pack_uuid(namespace, pack_name, "rp")
-    description = f"Image mode (experimental): a video on a screen entity at 30 fps. Run /{namespace}:setup, then /{namespace}:start"
+    description = f"Image mode: a video on a screen entity at 30 fps. Run /{namespace}:setup, then /{namespace}:start"
     bp = {
         "format_version": 2,
         "header": {"name": f"{pack_name} v{version_text()}", "description": description, "uuid": bp_uuid,
@@ -750,7 +750,7 @@ def build(args: argparse.Namespace, log=print, figures: list[dict] | None = None
     voxes = [path.suffix.lower() == ".vox" for path in inputs]
     if any(voxes):
         if not all(voxes):
-            raise ConvertError("立体 (.vox) と動画は同じアドオンに入れられません (試作)。別々に作ってください")
+            raise ConvertError("立体 (.vox) と動画は同じアドオンに入れられません。別々に作ってください")
         return _build_impostor(args, inputs, ids, titles, log)
     if args.fps is None:
         args.fps = 30.0
@@ -893,7 +893,7 @@ def _build_impostor(args: argparse.Namespace, inputs: list[Path], ids: list[str]
     from mvcodec.volume import load_vox_frames_with_palettes
 
     if args.priority != "none":
-        raise ConvertError("立体 (.vox) では --priority を使えません (試作)")
+        raise ConvertError("立体 (.vox) では --priority を使えません")
     views = args.views
     fps = args.fps if args.fps is not None else IMPOSTOR_DEFAULT_FPS
     loaded = []
@@ -1486,16 +1486,16 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
     parser.add_argument("--near-threshold", type=_bounded_float(0, 255), default=DEFAULT_NEAR_THRESHOLD,
                         help=f"--dedup near で同じとみなす画素ごとの差の平均 (0〜255、既定 {DEFAULT_NEAR_THRESHOLD})")
     parser.add_argument("--views", type=_bounded_int(1, MAX_VIEWS), default=impostor.DEFAULT_VIEWS,
-                        help=f"立体 (.vox) を何方向から描くか (試作。1〜{MAX_VIEWS}、既定 8 = 45 度ごと。"
+                        help=f"立体 (.vox) を何方向から描くか (1〜{MAX_VIEWS}、既定 8 = 45 度ごと。"
                              "テクスチャは向きの数だけ増える)")
     parser.add_argument("--figure-blocks", type=_bounded_float(0, MAX_SCREEN_BLOCKS, low_open=True), default=6,
                         help="立体 (.vox) の高さ (ブロック数、既定 6)")
     glass_group = parser.add_argument_group(
-        "ガラスケースの立体 (試作。docs/research/glass_case.md)",
+        "ガラスケースの立体 (docs/research/glass_case.md)",
         "立体を、ボクセルの外に出ている面の板にして置きます。どの向きから見ても本物の立方体と同じに見え、ケースの奥の壁に"
         "背景や動画を出せます。--case・--case-image・--case-video・--lift を付けると --solid planes になります")
     glass_group.add_argument("--solid", default=None, choices=["views", "planes"],
-                             help="立体 (.vox) の見せ方。views=角度ごとの絵 (今までの試作)、planes=面の板。既定は views "
+                             help="立体 (.vox) の見せ方。views=角度ごとの絵 (今までの見せ方)、planes=面の板。既定は views "
                                   "(ケース・浮き彫りのオプションがあれば planes)")
     glass_group.add_argument("--plane-split", default="rect", choices=["rect", "tile8", "tile16"],
                              help="面の板の分け方。rect=平面ごとに 1 枚 (板が少ない)、tile8・tile16=区画に分ける "
