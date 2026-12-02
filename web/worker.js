@@ -189,6 +189,14 @@ cim.zip_bytes(_files)
   } catch (e) {
     say("web.image_failed", { error: String(e && e.message ? e.message : e) });
     return null;
+  } finally {
+    // worker は次の作成でも使うので、コマを指す Python の変数を残さない (残すと次の作成のメモリに上乗せされる。#174)
+    try {
+      pyodide.runPython(`
+for _name in ("img_jobs", "img_settings", "img_chunk_seconds", "_s", "_first", "_sources", "_job", "_sounds", "_files", "_report"):
+    globals().pop(_name, None)
+`);
+    } catch (e) { /* 消せなくても、できたアドオンはそのまま出す */ }
   }
 }
 
@@ -357,5 +365,8 @@ if build_target != "latest":
     post("done", { addon, previews, imageAddon, skipped }, transfer);
   } catch (e) {
     post("error", { text: errorText(e) });
+  } finally {
+    // 画像モードのために残したコマを手放す (worker は次の作成でも使う。#174)
+    for (const job of jobs) job.frames?.fill(null);
   }
 };
