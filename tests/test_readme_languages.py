@@ -172,3 +172,26 @@ def nth_sections(page: str, indexes: list[int]) -> list[str]:
     """## の節の本文を、並びの番号で取り出す (見出しの行も含める)。"""
     parts = re.split(r"(?=^## )", read(page), flags=re.MULTILINE)[1:]
     return [parts[i] for i in indexes]
+
+
+# --- 最後のレビューで足したもの: 訳のページが数字や画面の文言で遅れたら止める ---
+
+def _locale(page: str) -> dict:
+    import json
+    lang = "en" if page == "README.md" else page[len("README."):-len(".md")]
+    return json.loads((ROOT / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("page", TRANSLATIONS)
+def test_translation_names_the_current_block_color_count(page):
+    from mvcodec.color import OPAQUE_BLOCKS
+    features = nth_sections(page, [3])[0]   # 英語の並びの 4 番目 (Features)
+    assert re.search(rf"(?<!\d){len(OPAQUE_BLOCKS)}(?!\d)", features), "ブロックの色数が今の値でない"
+
+
+@pytest.mark.parametrize("page", TRANSLATIONS)
+def test_translation_faq_names_the_device_log_line_as_shown_in_that_language(page):
+    # ログの行は画面の言語で出る (convert.device_gpu)。FAQ はその言語での表示名で案内する
+    label = _locale(page)["convert.device_gpu"].removeprefix("[MVCodec] ").split("{gpu}")[0].strip()
+    faq = nth_sections(page, [6])[0]
+    assert label in faq, label

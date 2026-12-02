@@ -201,7 +201,7 @@ A forma antiga `/scriptevent badapple:setup` ainda funciona, com as trapaças at
 - **Dá para reproduzir no jogo um arquivo de vídeo do meu dispositivo?** Não. Converta o vídeo primeiro e depois importe o add-on.
 - **Lag, ou o vídeo fica atrás do som?** Reduza o tamanho ou o fps e confira `/badapple:stats`. Mais nos [problemas conhecidos](docs/KNOWN_ISSUES.md) (em japonês).
 - **A tela não apareceu?** Ative o pacote de comportamento e o pacote de recursos (no showcase, os dois pacotes de comportamento) e execute `setup` em um terreno plano e aberto.
-- **A GPU não é usada?** Confira a linha `Conversion device:` no log. O DirectML precisa do Python 3.12.
+- **A GPU não é usada?** Confira a linha `Dispositivo de conversão:` no log (`Conversion device:` com a interface em inglês). O DirectML precisa do Python 3.12.
 
 ## 🧪 Para desenvolvedores
 

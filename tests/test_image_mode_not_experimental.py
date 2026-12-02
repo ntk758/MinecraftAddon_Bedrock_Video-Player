@@ -43,3 +43,7 @@ def test_image_mode_doc_and_cli_have_no_experimental_label():
     source = (ROOT / "convert_image_mode.py").read_text(encoding="utf-8")
     assert "試作" not in source and "(experimental)" not in source
     assert "試作" not in (ROOT / "image_mode" / "impostor.py").read_text(encoding="utf-8")
+
+
+def test_testing_doc_does_not_call_image_mode_experimental():
+    assert "試作の画像モード" not in (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8")

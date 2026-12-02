@@ -284,7 +284,7 @@ ffprobe -v error -count_frames -show_entries stream=codec_type,duration,nb_read_
 
 ## 5. 画像モード (方式 A / C) を実機で確かめる
 
-試作の画像モード (docs/IMAGE_MODE.md) を、方式 A と C それぞれについて確かめる手順です。結果は方式ごとに「4. リリースごとの記録」の備考に書きます。
+画像モード (docs/IMAGE_MODE.md) を、方式 A と C それぞれについて確かめる手順です。結果は方式ごとに「4. リリースごとの記録」の備考に書きます。
 
 ### 準備
 1. 自作か合成の映像で変換する (例: `ffmpeg -f lavfi -i testsrc2=s=640x360:r=30:d=10 -f lavfi -i sine=d=10 -shortest test10.mp4`)。数字が毎コマ変わる `testsrc2` は、コマの飛びと音ズレが見やすい。
