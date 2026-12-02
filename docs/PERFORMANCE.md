@@ -48,7 +48,7 @@ GPU AMD Radeon RX 9070 XT (DirectML)、Python 3.12.15、PyTorch 2.4.1 (+ torch-d
 ## 2. データ量と削減率
 
 `benchmark/codec_bench.py` で、合成映像 (パン・アニメ風・白黒シルエット・testsrc2・mandelbrot、128×72、60 フレーム、10 fps、
-39 色) を変換し、出力の大きさを比べます。結果は README の [ベンチマーク](../README.md#-ベンチマーク-phase-7x) にあります。
+39 色) を変換し、出力の大きさを比べます。結果は README の [ベンチマーク](../README.ja.md#-ベンチマーク-phase-7x) にあります。
 
 - 平面: v5.4.0 比で **−47〜88%** (ディザなし)、−43〜67% (Blue Noise)
 - 立体: 2.5D の平面で送ると、ボクセルで送るより **−54〜85%** (deflate 後、Phase 8.3)

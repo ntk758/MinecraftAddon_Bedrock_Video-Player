@@ -581,7 +581,7 @@
   "web.group_time": "Fotogramas y duración",
   "web.group_display": "Modo de visualización y profundidad",
   "web.group_color": "Color y paleta",
-  "web.group_image": "Modo imagen (experimental)",
+  "web.group_image": "Modo imagen",
   "web.group_optimize": "Optimización",
   "web.group_compat": "Compatibilidad con Minecraft",
   "web.group_advanced": "Nombre del paquete y comandos",

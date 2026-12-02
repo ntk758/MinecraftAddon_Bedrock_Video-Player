@@ -581,7 +581,7 @@
   "web.group_time": "Bildrate und Länge",
   "web.group_display": "Anzeigemodus und Tiefe",
   "web.group_color": "Farbe und Palette",
-  "web.group_image": "Bildmodus (experimentell)",
+  "web.group_image": "Bildmodus",
   "web.group_optimize": "Optimierung",
   "web.group_compat": "Minecraft-Kompatibilität",
   "web.group_advanced": "Paketname und Befehle",

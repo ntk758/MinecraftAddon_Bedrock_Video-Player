@@ -581,7 +581,7 @@
   "web.group_time": "帧率与时长",
   "web.group_display": "显示模式与深度",
   "web.group_color": "颜色与调色板",
-  "web.group_image": "图像模式（实验性）",
+  "web.group_image": "图像模式",
   "web.group_optimize": "优化",
   "web.group_compat": "Minecraft 兼容性",
   "web.group_advanced": "包名与命令",

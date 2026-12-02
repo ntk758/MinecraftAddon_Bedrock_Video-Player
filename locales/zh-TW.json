@@ -581,7 +581,7 @@
   "web.group_time": "影格率與長度",
   "web.group_display": "顯示模式與深度",
   "web.group_color": "顏色與調色盤",
-  "web.group_image": "圖像模式（實驗性）",
+  "web.group_image": "圖像模式",
   "web.group_optimize": "最佳化",
   "web.group_compat": "Minecraft 相容性",
   "web.group_advanced": "套件名稱與指令",

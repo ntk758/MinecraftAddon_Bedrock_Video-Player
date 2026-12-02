@@ -581,7 +581,7 @@
   "web.group_time": "Частота кадров и длина",
   "web.group_display": "Режим отображения и глубина",
   "web.group_color": "Цвет и палитра",
-  "web.group_image": "Режим изображений (экспериментальный)",
+  "web.group_image": "Режим изображений",
   "web.group_optimize": "Оптимизация",
   "web.group_compat": "Совместимость с Minecraft",
   "web.group_advanced": "Имя пакета и команды",

@@ -36,8 +36,8 @@ git tag v6.31.0 && git push origin v6.31.0
 
 ## 手で行う場合 / Manual steps
 
-1. **版を上げる**: `pack_metadata.py` の `PACK_VERSION`、`manifest.json` の `version` (2 か所)、README の版のバッジ・
-   「すぐ試す」のファイル名、`PROJECT_STATUS.md` の最新バージョン、[CHANGELOG.md](../CHANGELOG.md) の「未リリース」を版の見出しに。
+1. **版を上げる**: `pack_metadata.py` の `PACK_VERSION`、`manifest.json` の `version` (2 か所)、`README.ja.md` の版のバッジ・「すぐ試す」のファイル名・SHA-256 の例と、
+   英語の `README.md` の SHA-256 の例 (ほかの言語の README は版の番号を書かないので直さない)、`PROJECT_STATUS.md` の最新バージョン、[CHANGELOG.md](../CHANGELOG.md) の「未リリース」を版の見出しに。
 2. **自動テスト**: `pytest -q` がすべて成功し、`main` の CI が成功していること。
 3. **サンプルを作る**: GUI (またはビルド用のスクリプト) でサンプル (平面) と 3D サンプルの `.mcaddon` を作る。
 4. **モックで再生**: `tests/js/drive_main.mjs` でサンプルを最後まで再生し、最終画面が参照デコーダと一致すること。
