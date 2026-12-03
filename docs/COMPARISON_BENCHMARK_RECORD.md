@@ -15,7 +15,7 @@
 | 画面の解像度・描画距離 | |
 | 録画のソフトと設定 (fps・音声の遅延の補正) | |
 | Block & Image Video Player の版 | |
-| Working Projector の版 (CurseForge のファイル名・更新日) | |
+| 比較するアドオンの名前と版 (CurseForge のファイル名・更新日) | |
 
 ## 元の動画
 
@@ -24,17 +24,19 @@
 | fps_test.mp4 | | | | |
 | sync_test.mp4 | | | | |
 
+sync_test.mp4 そのものの 音 − 光 (秒、手順 5 の 4): ______
+
 ## 変換の設定
 
 | アドオン | 変換に使ったもの (Web アプリ・変換ツールの名前と版) | 選べた設定 | 選んだ設定 |
 |---|---|---|---|
 | Block & Image Video Player (ブロックモード) | | | |
 | Block & Image Video Player (画像モード) | | | |
-| Working Projector | | | |
+| 比較するアドオン | | | |
 
 ## 結果のまとめ
 
-| 項目 | Block & Image Video Player (ブロックモード) | Block & Image Video Player (画像モード) | Working Projector |
+| 項目 | Block & Image Video Player (ブロックモード) | Block & Image Video Player (画像モード) | 比較するアドオン |
 |---|---|---|---|
 | 映像の fps (3 回の平均) | | | |
 | ゲームの描画の fps (再生中の最低〜最高) | | | |
@@ -56,9 +58,9 @@
 | 画像モード | 1 | | | | | | |
 | 画像モード | 2 | | | | | | |
 | 画像モード | 3 | | | | | | |
-| Working Projector | 1 | | | | | | |
-| Working Projector | 2 | | | | | | |
-| Working Projector | 3 | | | | | | |
+| 比較するアドオン | 1 | | | | | | |
+| 比較するアドオン | 2 | | | | | | |
+| 比較するアドオン | 3 | | | | | | |
 
 ## 5. 音ズレの記録
 
@@ -108,7 +110,7 @@
 |---|---|---|---|
 | Block & Image Video Player (ブロックモード) | | | |
 | Block & Image Video Player (画像モード) | | | |
-| Working Projector | | | |
+| 比較するアドオン | | | |
 
 ## 8. ファイルサイズの記録
 
@@ -116,7 +118,7 @@
 |---|---|---|
 | Block & Image Video Player (ブロックモード) | | |
 | Block & Image Video Player (画像モード) | | |
-| Working Projector | | |
+| 比較するアドオン | | |
 
 ## メモ
 

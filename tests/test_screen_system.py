@@ -118,6 +118,11 @@ def test_screen_block_has_a_survival_crafting_recipe():
     assert shaped["description"]["identifier"] == "ns:video_screen"
     assert shaped["tags"] == ["crafting_table"]
     assert shaped["result"] == {"item": "ns:video_screen", "count": 1}
+    # 並びと記号の対応 (docs/SCREEN_SYSTEM.md の表と同じ: 角が鉄インゴット、辺が板ガラス、真ん中がレッドストーン)
+    assert shaped["pattern"] == ["IPI", "PRP", "IPI"]
+    assert shaped["key"]["I"]["item"] == "minecraft:iron_ingot"
+    assert shaped["key"]["P"]["item"] == "minecraft:glass_pane"
+    assert shaped["key"]["R"]["item"] == "minecraft:redstone"
     used = {c for row in shaped["pattern"] for c in row if c != " "}
     assert used == set(shaped["key"])
     assert all(len(row) == 3 for row in shaped["pattern"]) and len(shaped["pattern"]) == 3

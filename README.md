@@ -15,7 +15,7 @@
 </p>
 
 - **MMD dance (`.pmx` + `.vmd`)**: turn an MMD model and a dance into a dancing figure ([MMD dance](#-mmd-dance)).
-- **No experimental toggles**: the add-on works with every experimental option off, and cheats can stay off.
+- **No experimental toggles**: the add-on works with every experimental option off, and cheats can stay off (Minecraft 1.26.10 or newer).
 - **Converts in your browser**: the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones, with nothing to install.
 - **Open source**: MIT license, all the code is in this repository.
 - **Tested in game**: Minecraft Bedrock 1.26.65 on a Windows 11 PC. Phones and consoles are not tested yet.

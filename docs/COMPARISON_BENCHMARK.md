@@ -1,4 +1,4 @@
-# 実機の比較ベンチマークの手順 (Block & Image Video Player と Working Projector)
+# 実機の比較ベンチマークの手順 (Block & Image Video Player と、比較するアドオン)
 
 同じ動画を 2 つのアドオンで流し、同じ PC・同じ Minecraft で、次の 5 つを測る手順です。記録は
 [COMPARISON_BENCHMARK_RECORD.md](COMPARISON_BENCHMARK_RECORD.md) に書きます。
@@ -12,6 +12,7 @@
 | ファイルサイズ | バイト | 8 |
 
 この文書は内部の作業用です。数値は測ったものだけを書き、推測で埋めません。測れなかった欄は「未計測」と、その理由を書きます。
+比較するアドオンの名前は、この文書と記録表のテンプレートには書かない (記入した記録表はリポジトリに入れない)。
 結果を配布ページに載せるときは、相手の名前を出したり、相手を下げたりする書き方はしません (自分の数値と条件だけを書く)。
 
 ## 1. そろえる条件
@@ -24,7 +25,7 @@
 
 ## 2. 使う動画
 
-両方のアドオンに、同じ 2 本の動画を入れる。Working Projector は Web アプリでアップロードする方式なので、その Web アプリで
+両方のアドオンに、同じ 2 本の動画を入れる。比較するアドオンが Web アプリでアップロードする方式なら、その Web アプリで
 この 2 本を変換する (どんな設定を選べたか、何を選んだかを記録表に書く)。
 
 1. **fps の動画** `fps_test.mp4`: 1 コマごとに絵が変わる 30 fps・30 秒の動画。
@@ -37,7 +38,7 @@ ffmpeg -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=30" -c:v libx264 -pi
 ```
 
 ```powershell
-ffmpeg -f lavfi -i "color=c=black:s=1280x720:r=30:d=30" -f lavfi -i "sine=frequency=1000:sample_rate=48000:duration=30" -filter_complex "[0:v]drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t,2),0.1)'[v];[1:a]volume=volume=0:enable='gte(mod(t,2),0.1)'[a]" -map "[v]" -map "[a]" -c:v libx264 -pix_fmt yuv420p -c:a aac sync_test.mp4
+ffmpeg -f lavfi -i "color=c=black:s=1280x720:r=30:d=30" -f lavfi -i "aevalsrc=exprs='sin(2*PI*1000*t)*lt(mod(t\,2)\,0.1)':s=48000:d=30" -filter_complex "[0:v]drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t,2),0.1)'[v];[1:a]anull[a]" -map "[v]" -map "[a]" -c:v libx264 -pix_fmt yuv420p -c:a aac sync_test.mp4
 ```
 
 作った 2 本の大きさ (バイト) も記録表に書く (8 のファイルサイズの比べる元)。
@@ -90,7 +91,10 @@ ffmpeg -i rec_sync.mp4 -af "silencedetect=noise=-30dB:d=0.05" -vn -f null - 2>&1
 
 4. 光るたびに「音の時刻 − 光の時刻」を出す。10 回分を記録表に書き、平均を出す。プラスなら音が遅れ、マイナスなら音が早い。
    録画は 60 fps なので、1 回の値には ±0.017 秒の幅がある。動画の 0 秒の光は黒から始まらないので出ない (2 秒目から数える)。
-   コマンドは、元の sync_test.mp4 そのものに使うと光と音の差が 0.01 秒以内になることを確かめた (2026-12-03、ファイルは作らずに解析)。
+   音は aevalsrc でサンプル単位に作る (sine と volume の enable だと、音の出入りが 1024 サンプル (約 21 ms) 刻みにずれる)。
+   元の音そのものの立ち上がりは 2.000021 秒・4.000021 秒・6.000021 秒と出ることを確かめた (2026-12-03、ファイルは作らずに解析)。
+   AAC に変換すると、音の頭に数 ms のずれが入ることがある。録画の前に、作った sync_test.mp4 そのものを 2 と 3 のコマンドで解析し、
+   そのずれ (元の動画での 音 − 光) を記録表に書いて、録画の値から引く。
 5. 光った回数と音の回数が合わないときは、`pix_th`・`noise` を変えてやり直し、使った値を書く。
 6. 一時停止とシークができるなら、一時停止して 5 秒後に再開した後と、10 秒先へシークした後でも同じように測る (できなければ「機能なし」)。
 
