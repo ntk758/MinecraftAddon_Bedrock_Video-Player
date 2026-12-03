@@ -36,6 +36,8 @@ ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "fil
 SCREEN_BLOCK_MARKER = "// <legacy:screens>"
 # カスタムブロックの定義の版 (カスタムコンポーネント V2 を書ける版)。アドオンの min_engine_version (1.26.10) より古い
 SCREEN_BLOCK_FORMAT = "1.21.90"
+# スクリーンブロックのレシピの定義の版 (Microsoft の Troubleshooting Add-Ons にある minecraft:recipe_shaped の例と同じ)
+RECIPE_FORMAT = "1.21.40"
 
 BUILD_STAMP_EPOCH = 1704067200  # 2024-01-01T00:00:00Z
 # 再ビルドしたパックをワールドが「新しい版」と認識できるよう、ビルド日時をバージョン番号に使う。
@@ -213,6 +215,27 @@ def screen_block_textures() -> dict[str, bytes]:
     return {"side": _png_rgba(side), "top": _png_rgba(top)}
 
 
+def screen_block_recipe(block_id: str) -> dict:
+    """スクリーンブロックの作業台のレシピ。バニラの素材だけで、サバイバルの序盤から中盤に作れるもの
+    (鉄インゴット 4・板ガラス 4・レッドストーン 1)。レシピ本には鉄インゴットを手に入れると出る。
+    形式は Microsoft の minecraft:recipe_shaped (Troubleshooting Add-Ons の例と同じ形)。"""
+    return {
+        "format_version": RECIPE_FORMAT,
+        "minecraft:recipe_shaped": {
+            "description": {"identifier": block_id},
+            "tags": ["crafting_table"],
+            "pattern": ["IPI", "PRP", "IPI"],
+            "key": {
+                "I": {"item": "minecraft:iron_ingot"},
+                "P": {"item": "minecraft:glass_pane"},
+                "R": {"item": "minecraft:redstone"},
+            },
+            "unlock": [{"item": "minecraft:iron_ingot"}],
+            "result": {"item": block_id, "count": 1},
+        },
+    }
+
+
 def screen_block_files(namespace: str, pack_name: str) -> dict:
     """スクリーンブロック (<接頭辞>:video_screen) の定義・テクスチャ。識別子とテクスチャの名前は接頭辞ごとに別にする
     (同じワールドに 2 つのアドオンを入れても、ブロックとテクスチャの名前がぶつからない)。"""
@@ -252,6 +275,7 @@ def screen_block_files(namespace: str, pack_name: str) -> dict:
     textures = screen_block_textures()
     return {
         "BP/blocks/video_screen.json": json.dumps(block, ensure_ascii=False, indent=2) + "\n",
+        "BP/recipes/video_screen.json": json.dumps(screen_block_recipe(block_id), ensure_ascii=False, indent=2) + "\n",
         "RP/textures/terrain_texture.json": json.dumps(terrain, ensure_ascii=False, indent=2) + "\n",
         f"RP/textures/blocks/{side}.png": textures["side"],
         f"RP/textures/blocks/{top}.png": textures["top"],
