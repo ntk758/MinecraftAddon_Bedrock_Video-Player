@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- Language switcher (the same on every README page; tests/test_readme_languages.py) -->
 <p align="center">
@@ -13,6 +13,12 @@
   <a href="README.pt-BR.md">Português</a> ·
   <a href="README.ru.md">Русский</a>
 </p>
+
+- **MMD dance (`.pmx` + `.vmd`)**: turn an MMD model and a dance into a dancing figure ([MMD dance](#-mmd-dance)).
+- **No experimental toggles**: the add-on works with every experimental option off, and cheats can stay off.
+- **Converts in your browser**: the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones, with nothing to install.
+- **Open source**: MIT license, all the code is in this repository.
+- **Tested in game**: Minecraft Bedrock 1.26.65 on a Windows 11 PC. Phones and consoles are not tested yet.
 
 **Videos in Minecraft Bedrock, as real blocks or as smooth 30 fps textures, with synced sound.** One tool builds both kinds of add-on: *block mode* draws the video with real blocks (flat screens, walk-around 3D holograms, a trompe-l'oeil dancer), and *image mode* plays it as textures on a screen. It can also turn an MMD model and dance into a dancing figure.
 
@@ -67,7 +73,7 @@
 
 The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (flat) and `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (3D holograms). They have one behavior pack and one resource pack; turn both on.
 
-You can also place a **Video Screen** block from the creative inventory (*Items*) and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
+You can also place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
 
 **B. Convert your own video in the browser (no install, beta)**
 - Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. It works on Windows, Mac, Linux, Chromebook and phones, and your videos never leave the browser.

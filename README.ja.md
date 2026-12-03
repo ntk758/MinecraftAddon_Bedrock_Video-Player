@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- 言語の切り替え (README の各言語で同じ。tests/test_readme_languages.py) -->
 <p align="center">
@@ -13,6 +13,12 @@
   <a href="README.pt-BR.md">Português</a> ·
   <a href="README.ru.md">Русский</a>
 </p>
+
+- **MMD (`.pmx` + `.vmd`) に対応**: MMD のモデルと踊りを、踊る人形にできます ([MMD のダンス](#-mmd-のダンス--mmd-dance))。
+- **実験的機能は不要**: 「試験的な機能」をすべて切ったまま動きます。チートも不要です。
+- **ブラウザで変換**: [ブラウザ版の変換ツール](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) は Windows・Mac・Linux・Chromebook・スマートフォンで動き、インストールはいりません。
+- **オープンソース**: MIT ライセンス。コードはすべてこのリポジトリにあります。
+- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.65。スマートフォン・ゲーム機はまだ確かめていません。
 
 **動画を、本物のブロックでも、なめらかな 30 fps の映像でも。** 1 つのツールで、ブロックで描く「ブロックモード」と、テクスチャで映す「画像モード」の両方のアドオンを作れます (1 つのファイルにまとめることもできます)。
 **Videos in Minecraft Bedrock — as real blocks, or as smooth 30 fps textures.** One tool builds both kinds of add-on (optionally in one file).
@@ -94,8 +100,8 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
 3. 平らな場所でチャットに `/badapple:setup` → `/badapple:start`。コンパスを使うとリモコンが開きます (v6.31.0 以前の版は `/scriptevent badapple:setup` → `/scriptevent badapple:start`)。
    Run `/badapple:setup` then `/badapple:start`. Use a compass to open the remote control (up to v6.31.0: `/scriptevent badapple:setup`).
-4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
-   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*) and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
+4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (次の版からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
+   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
 1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.44.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は別に必要** です: `winget install Gyan.FFmpeg` を実行するか、`ffmpeg.exe` を EXE と同じフォルダに置きます。

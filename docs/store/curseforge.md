@@ -1,4 +1,10 @@
-# Block & Image Video Player
+# Block & Image Video Player + MMD Dance
+
+*   **MMD dance (`.pmx` + `.vmd`)** — turn an MMD model and a dance into a dancing figure. The showcase download has one ready to play.
+*   **No experimental toggles** — works with every experimental option off. Cheats can stay off too.
+*   **Convert in your browser, on any OS** — the free [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones. Nothing to install.
+*   **Open source** — MIT license. All the code is on [GitHub](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player).
+*   **Tested in game on Minecraft Bedrock 1.26.65** (Windows 11 PC). Phones and consoles are not tested yet.
 
 **Watch videos in Minecraft Bedrock — made of real blocks, or as smooth 30 fps textures (image mode), with synced sound.** Flat screens, walk-around 3D holograms, and a trompe-l'oeil dancer that is repainted for your eye as you move. **New in v6.44: the showcase includes an MMD dance, as a figure of real blocks, a glass-case figure and a rendered video.** **Since v6.41: the Video Screen block** — place it, use it and pick a video; no commands needed, and up to 16 screens can play their own videos. **No cheats and no experimental toggles needed.** Converting your own video is free and runs in your browser — **even on your phone**.
 

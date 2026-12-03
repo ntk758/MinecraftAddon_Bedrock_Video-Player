@@ -110,6 +110,30 @@ def test_identifiers_do_not_collide_between_two_addons():
     assert len(ids) == len(set(ids)) == 8
 
 
+def test_screen_block_has_a_survival_crafting_recipe():
+    # サバイバルでも作れるように、作業台のレシピを入れる (バニラの素材だけ、序盤から中盤に手に入るもの)
+    z = build()
+    recipe = json.loads(z.read("BP/recipes/video_screen.json"))
+    shaped = recipe["minecraft:recipe_shaped"]
+    assert shaped["description"]["identifier"] == "ns:video_screen"
+    assert shaped["tags"] == ["crafting_table"]
+    assert shaped["result"] == {"item": "ns:video_screen", "count": 1}
+    used = {c for row in shaped["pattern"] for c in row if c != " "}
+    assert used == set(shaped["key"])
+    assert all(len(row) == 3 for row in shaped["pattern"]) and len(shaped["pattern"]) == 3
+    items = {entry["item"] for entry in shaped["key"].values()}
+    assert items == {"minecraft:iron_ingot", "minecraft:glass_pane", "minecraft:redstone"}
+    # レシピ本に出る条件 (unlock が無いレシピは、新しい形式では読まれない)
+    assert shaped["unlock"] == [{"item": "minecraft:iron_ingot"}]
+
+
+def test_recipe_identifier_follows_the_namespace():
+    z = build(namespace="other")
+    shaped = json.loads(z.read("BP/recipes/video_screen.json"))["minecraft:recipe_shaped"]
+    assert shaped["description"]["identifier"] == "other:video_screen"
+    assert shaped["result"]["item"] == "other:video_screen"
+
+
 def test_one_language_addon_names_the_block_in_that_language():
     z = build(addon_language="ja")
     assert "tile.ns:video_screen.name=ビデオスクリーン" in z.read("RP/texts/en_US.lang").decode("utf-8")
@@ -120,7 +144,7 @@ def test_the_legacy_target_has_no_screen_block():
               manifest_text=legacy_target.manifest_text(pack_builder.MANIFEST.read_text(encoding="utf-8")),
               lang_transform=legacy_target.lang_text)
     names = set(z.namelist())
-    assert not any(n.startswith(("BP/blocks/", "RP/textures/")) for n in names)
+    assert not any(n.startswith(("BP/blocks/", "BP/recipes/", "RP/textures/")) for n in names)
     assert "BP/scripts/screen_ui.js" not in names
     # main.js が import する screen_system.js は入れる (旧版の Script API でも動く、Minecraft を使わないモジュール)
     assert "BP/scripts/screen_system.js" in names
