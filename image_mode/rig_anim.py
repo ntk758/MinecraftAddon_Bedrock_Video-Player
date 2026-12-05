@@ -623,6 +623,51 @@ def mmd_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: float
     raise AssertionError("fallback_resolutions は空にならない")
 
 
+def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: float, writer: str = "plates",
+                sheet: int = 2048, shade: bool = True, seconds: float | None = None, rate: float = ANIMATION_RATE,
+                log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None,
+                loop: bool = False, in_place: bool = True, mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
+                expression_states: int | None = None) -> dict:
+    """PMX と VMD から、三角形の人物 (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。mmd_figure と同じ形の
+    dict (figure["rig"] にアニメーション) に、"resolution": {"shape": "mesh", "writer", "sheet", "density"} を入れる。
+    writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)。"""
+    from image_mode import rig_face, rig_mesh
+    from mvcodec import mmd_physics
+
+    dance = PosedDance(pmx_path, vmd_path, seconds=seconds, rate=rate, log=log, face_vmds=face_vmds,
+                       expressions=expressions, physics=physics, camera_vmd=camera_vmd)
+    moving = bool(dance.tracks) or dance.physics is not None
+    mesh = rig_mesh.build_mesh_rig(dance.model, [dance.tracks] if moving else [],
+                                   posed=[dance.skins] if moving else None)
+    if any(mesh.skipped.values()):
+        log(f"三角形: 面積 0 の {mesh.skipped['degenerate']} 個と、隠しの材質の {mesh.skipped['hidden']} 個を使いません")
+    if dance.morph_tracks:
+        mesh = rig_mesh.build_mesh_patches(mesh, dance.model, dance.morph_tracks, dance.frames,
+                                           states=expression_states or rig_face.DEFAULT_STATES, log=log)
+    log(f"部品: 三角形 {len(mesh.faces)}、geometry のボーン {len(mesh.bones)} 本 (関節の中間のボーン "
+        f"{len(mesh.joints)} 本を含む)")
+    skins = rig_mesh.extend_skins(dance.skins, mesh)
+    motion = Motion(mesh, skins, dance.poser, in_place)
+    movers = motion.movers()
+    placing = rig_mesh.mesh_placing(mesh, figure_blocks, motion.extent)
+    sheet_data = rig_mesh.mesh_sheet(mesh, dance.model, Path(pmx_path).parent,
+                                     rig_mesh.triangle_points_geo(mesh, placing, mapping),
+                                     placing.scale * mesh.grid.scale, sheet=sheet, shade=shade, log=log,
+                                     patch_points=rig_mesh.patch_points_geo(mesh, placing, mapping))
+    figure = rig_mesh.mesh_figure_dict(mesh, sheet_data, writer=writer, placing=placing, movers=movers,
+                                       extent=motion.extent, mapping=mapping)
+    tolerance = mmd_physics.PRESETS[dance.physics].tolerance if dance.physics else ROTATION_TOLERANCE
+    animation, stats = build_animation(motion, placing, identifier, rate=dance.rate, loop=loop, movers=movers,
+                                       mapping=mapping, patches=mesh.patches, rotation_tolerance=tolerance)
+    figure["rig"].update({"animation": dump(animation), "seconds": stats["seconds"], "bones": len(mesh.bones),
+                          "keys": stats["rotation_keys"] + stats["position_keys"], "stats": stats})
+    if dance.camera_keys:
+        figure["rig"]["camera"] = camera_track(dance, mesh.grid, placing, mapping, in_place, stats["seconds"])
+        log(f"カメラ: {len(figure['rig']['camera']['points'])} 点 ({CAMERA_RATE} Hz) をアドオンに入れます")
+    figure["resolution"] = {"shape": "mesh", "writer": writer, "sheet": sheet, "density": round(sheet_data.density, 3)}
+    return figure
+
+
 def fallback_resolutions(voxels: int, texels: int) -> list[tuple[int, int]]:
     """人物がシートに入らないときに試す (ボクセル, 板の画素) の順。最初は選んだもの、次に板の画素だけ 1×1
     (形の細かさはそのまま、テクスチャは 1/4)、それでも入らなければ FALLBACK_VOXELS の小さい段へ。"""

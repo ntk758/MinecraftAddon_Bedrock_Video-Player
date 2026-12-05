@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mmd_fixture import INDEX, write_doll  # noqa: E402
-from image_mode import planes, rig, rig_mesh  # noqa: E402
+from image_mode import mesh_geom, planes, rig, rig_mesh  # noqa: E402
 from mvcodec import mmd  # noqa: E402
 
 S45, C45 = math.sin(math.pi / 4), math.cos(math.pi / 4)
@@ -32,41 +32,15 @@ def doll(tmp_path):
     return model, materials, mmd.read_vmd(vmd)
 
 
-KNEE = INDEX["左ひざD"]
-THIGH = INDEX["左足"]
-
-
-def add_knee_ring(model):
-    """左ひざの周りに、ウェイトを 左足 と 左ひざD に分けた細い輪 (箱の側面 8 つの三角形) を足す。人形は全部の頂点が
-    1 つのボーンなので、関節をまたぐ三角形はこの輪だけ。足した三角形の PMX の番号を返す。"""
-    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float64)
-    ring = np.array([1.0, 5.0, 0.0]) + corners * np.array([0.46, 0.25, 0.46])
-    low = corners[:, 1] < 0          # 下の 4 つはひざ寄り、上の 4 つは腿寄り
-    indices = np.zeros((8, 4), np.int64)
-    weights = np.zeros((8, 4), np.float32)
-    indices[:, 0] = np.where(low, KNEE, THIGH)
-    indices[:, 1] = np.where(low, THIGH, KNEE)
-    weights[:, 0], weights[:, 1] = 0.75, 0.25
-    base = len(model.positions)
-    quads = [(0, 4, 5, 1), (2, 3, 7, 6), (0, 1, 3, 2), (4, 6, 7, 5)]   # 側面 4 つ (上下の面は無し)
-    tris = np.array([[base + a, base + b, base + c] for a, b, c, d in quads for a, b, c in ((a, b, c), (a, c, d))])
-    model.positions = np.concatenate([model.positions, ring.astype(model.positions.dtype)])
-    for name, fill in (("normals", 0.0), ("uvs", 0.5), ("edge_scales", 1.0)):
-        array = getattr(model, name)
-        if array is not None:
-            model.__dict__[name] = np.concatenate([array, np.full((8,) + array.shape[1:], fill, array.dtype)])
-    model.bone_indices = np.concatenate([model.bone_indices, indices.astype(model.bone_indices.dtype)])
-    model.bone_weights = np.concatenate([model.bone_weights, weights.astype(model.bone_weights.dtype)])
-    first = len(model.faces)
-    model.faces = np.concatenate([model.faces, tris.astype(model.faces.dtype)])
-    model.materials.append(dict(model.materials[0], name="knee", face_count=3 * len(tris)))
-    return np.arange(first, len(model.faces))
+RING_TRIANGLES = 8     # mmd_fixture の knee_ring (左ひざの周りの、ウェイトを 左足 と 左ひざD に分けた輪の側面)
 
 
 @pytest.fixture
-def knee_doll(doll):
-    model, materials, tracks = doll
-    return model, materials, tracks, add_knee_ring(model)
+def knee_doll(tmp_path):
+    """人形はほかの頂点が全部 1 つのボーンなので、関節をまたぐ三角形はこの輪だけ。(モデル, 材質, 踊り, 輪の三角形の番号)"""
+    pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
+    model, materials = rig.load_model(pmx)
+    return model, materials, mmd.read_vmd(vmd), np.arange(len(model.faces) - RING_TRIANGLES, len(model.faces))
 
 
 def _area(points):
@@ -332,3 +306,96 @@ def test_no_morph_keys_leave_the_rig_unchanged(doll):
     model, _materials, tracks = doll
     built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
     assert rig_mesh.build_mesh_patches(built, model, {}, np.arange(5), log=lambda _t: None) is built
+
+
+# --- 書き出し (Task 7) ---
+
+def _figure(model, built, base_dir, writer, **options):
+    placing = rig_mesh.mesh_placing(built, 3)
+    sheet = rig_mesh.mesh_sheet(built, model, base_dir, rig_mesh.triangle_points_geo(built, placing), placing.scale * built.grid.scale,
+                                sheet=512, log=lambda _t: None,
+                                patch_points=rig_mesh.patch_points_geo(built, placing))
+    return placing, sheet, rig_mesh.mesh_figure_dict(built, sheet, writer=writer, placing=placing, **options)
+
+
+def _cubes_in_order(figure, built):
+    by_name = {b["name"]: b for b in figure["bones"]}
+    cubes = []
+    for bone in built.bones:
+        cubes += by_name[rig.bone_name(bone)].get("cubes", [])
+    order = np.concatenate([np.flatnonzero(built.owner == bone) for bone in built.bones])
+    return cubes, order
+
+
+def test_plate_corners_land_on_the_rest_triangles(knee_doll, tmp_path):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    placing, sheet, figure = _figure(model, built, tmp_path, "plates")
+    points = rig_mesh.triangle_points_geo(built, placing)
+    cubes, order = _cubes_in_order(figure, built)
+    assert len(cubes) == len(built.faces) == figure["quads"]
+    for cube, i in zip(cubes, order):
+        frame, texel = sheet.frames[i], sheet.texels[i]
+        corners = mesh_geom.plate_corners(cube)
+        width, height = cube["size"][0], cube["size"][1]
+        right, up = corners[1] - corners[0], corners[3] - corners[0]
+        p0, p1, apex = (points[i][k] for k in frame.order)
+        assert np.allclose(corners[0], p0, atol=1e-3)
+        assert np.allclose(corners[0] + right * frame.length / width, p1, atol=2e-3)
+        assert np.allclose(corners[0] + right * frame.apex / width + up * frame.height / height, apex, atol=2e-3)
+        assert cube["uv"]["north"]["uv"] == [sheet.places[i].x, sheet.places[i].y]
+
+
+def test_polymesh_bones_hold_every_triangle_once(knee_doll, tmp_path):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    _placing, _sheet, figure = _figure(model, built, tmp_path, "polymesh")
+    meshes = [b["poly_mesh"] for b in figure["bones"] if "poly_mesh" in b]
+    assert sum(len(m["polys"]) for m in meshes) == len(built.faces) == figure["quads"]
+    for m in meshes:
+        assert m["normalized_uvs"] is False
+        assert len(m["positions"]) == len(m["normals"]) == len(m["uvs"]) == 3 * len(m["polys"])
+        assert np.isfinite(np.array(m["positions"], float)).all() and np.isfinite(np.array(m["uvs"], float)).all()
+        assert np.allclose(np.linalg.norm(np.array(m["normals"], float), axis=1), 1, atol=1e-3)
+        assert all(len(poly) == 3 and all(len(set(corner)) == 1 for corner in poly) for poly in m["polys"])
+    assert not any("cubes" in b for b in figure["bones"])
+
+
+def test_figure_dict_has_the_same_keys_as_the_voxel_figure(doll, tmp_path):
+    model, materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    _placing, _sheet, figure = _figure(model, built, tmp_path, "plates")
+    voxel = rig.rig_figure(rig.build_rig(model, materials, [tracks], voxels=32), figure_blocks=3)
+    assert set(figure) == set(voxel)
+    assert set(figure["rig"]) >= {"placing", "bones", "parents"}
+    assert figure["frames"] == figure["per_sheet"] == 1 and len(figure["sheets"]) == 1
+    assert (figure["sheet_width"], figure["sheet_height"]) == figure["sheets"][0].size
+    assert figure["size_blocks"][2] == 3
+
+
+def test_movers_get_a_moving_parent_bone(doll, tmp_path):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    root = built.bones[0]
+    _placing, _sheet, figure = _figure(model, built, tmp_path, "plates", movers=[root])
+    names = {b["name"]: b for b in figure["bones"]}
+    assert names[rig.bone_name(root)]["parent"] == f"m{root}"
+
+
+def test_patch_states_become_switch_bones(tmp_path):
+    from image_mode import rig_face
+    pmx, vmd = write_doll(tmp_path, DANCE, morphs=MOUTH, extras=True)
+    model, _materials = rig.load_model(pmx)
+    built = rig_mesh.build_mesh_rig(model, [], voxels=48)
+    built = rig_mesh.build_mesh_patches(built, model, rig_face.merged_morph_tracks(vmd), np.arange(31), states=3,
+                                        log=lambda _t: None)
+    [patch] = built.patches
+    for writer in rig_mesh.WRITERS:
+        _placing, sheet, figure = _figure(model, built, tmp_path, writer)
+        names = {b["name"]: b for b in figure["bones"]}
+        assert len(sheet.frames) == len(built.faces) + len(patch.states) * len(patch.faces)
+        for state in range(len(patch.states)):
+            entry = names[f"e0s{state}"]
+            assert entry["parent"] == rig.bone_name(patch.bone)
+            count = len(entry["cubes"]) if writer == "plates" else len(entry["poly_mesh"]["polys"])
+            assert count == len(patch.faces)

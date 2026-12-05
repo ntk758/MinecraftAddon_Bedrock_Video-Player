@@ -27,6 +27,12 @@ MESH_SHEETS = (1024, 2048, 4096)
 DEFAULT_MESH_SHEET = 2048
 # 細かさの二分探索の回数
 DENSITY_STEPS = 20
+# 書き出し方: 回した板 (cube) か、poly_mesh か
+WRITERS = ("plates", "polymesh")
+# poly_mesh の決まり (推測。試験用のアドオン (scripts/make_mesh_test_pack.py) を実機で見て直す。計画の Task 9):
+# positions を全体の座標 ("model") で書くか、ボーンの pivot からの座標 ("bone") で書くか。uvs の v が下向き (画像の行) か
+POLY_SPACE = "model"
+POLY_UV_DOWN = True
 # 三角形の縁を広げる幅 (画素)。隣の三角形との間に隙間が見えないように、画素の中心が三角形の外でもこの距離までは塗る
 EDGE_GROW = 0.5
 
@@ -201,14 +207,14 @@ def extend_skins(skins: np.ndarray, mesh: MeshRig) -> np.ndarray:
 
     親 p・子 c の組で R = inv(S_p) @ S_c (親から見た子の変形)。R x = Q (x − c0) + c0 + t (c0 は子の初期位置) と分け、
     H = T(c0 + t/2) · (Q の半分) · T(−c0)、中間のボーンは S_p @ H。"""
-    skins = np.asarray(skins, np.float64)
+    skins = np.asarray(skins)
     if not mesh.joints:
         return skins
     frames = len(skins)
     out = [skins]
     for joint in mesh.joints:
-        s_p = skins[:, joint.parent]
-        r = np.linalg.inv(s_p) @ skins[:, joint.child]
+        s_p = skins[:, joint.parent].astype(np.float64)
+        r = np.linalg.inv(s_p) @ skins[:, joint.child].astype(np.float64)
         c0 = mesh.rest_positions[joint.bone]
         q = r[:, :3, :3]
         t = np.einsum("fij,j->fi", q, c0) + r[:, :3, 3] - c0
@@ -218,7 +224,7 @@ def extend_skins(skins: np.ndarray, mesh: MeshRig) -> np.ndarray:
         h = np.tile(np.eye(4), (frames, 1, 1))
         h[:, :3, :3] = half
         h[:, :3, 3] = c0 + t / 2 - np.einsum("fij,j->fi", half, c0)
-        out.append((s_p @ h)[:, None])
+        out.append((s_p @ h)[:, None].astype(skins.dtype))   # 姿勢の配列と同じ型 (pose_song は float32)
     return np.concatenate(out, axis=1)
 
 
@@ -233,7 +239,8 @@ def posed_vertices(mesh: MeshRig, skin_ext: np.ndarray) -> np.ndarray:
 class MeshSheet:
     """三角形のテクスチャのシート (1 枚)。density は決まった細かさ (MMD 1 単位あたりのテクセル)。frames・texels
     (三角形ごとの geometry 1 単位あたりのテクセル)・pixels (三角形の 3 点の画像の中の座標。frame.order の順)・places
-    (三角形の画像の左上) は、どれも rig.faces と同じ順。"""
+    (三角形の画像の左上) は、どれも rig.faces と同じ順で、その後に表情の差し替えの三角形 (場所ごと・状態ごと・patch.faces の順)。
+    normals は三角形の 3 頂点の法線 (T, 3, 3。MMD の座標、元の頂点の順。poly_mesh が使う)。"""
     image: Image.Image
     size: tuple[int, int]
     density: float
@@ -241,6 +248,7 @@ class MeshSheet:
     texels: np.ndarray
     pixels: list
     places: list
+    normals: np.ndarray | None = None
 
 
 def _texture_caps(model, scene: mmd_render.Scene, faces: np.ndarray, face_vertices: np.ndarray) -> np.ndarray:
@@ -311,21 +319,44 @@ def _choose_density(frames, caps, unit: float, sheet: int, gutter: int, count: i
 
 
 def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: float, *, sheet: int = DEFAULT_MESH_SHEET,
-               shade: bool = True, gutter: int = 1, log=print) -> MeshSheet:
+               shade: bool = True, gutter: int = 1, log=print, patch_points=()) -> MeshSheet:
     """三角形ごとの画像を 1 枚のシートに詰める。細かさはシートに入る一番大きな値 (三角形ごとに、元のテクスチャより
-    細かくしない)。points_geo は geometry の座標の三角形 (T, 3, 3)、unit は MMD 1 単位あたりの geometry の単位。
+    細かくしない)。points_geo は geometry の座標の三角形 (T, 3, 3。triangle_points_geo)、unit は MMD 1 単位あたりの
+    geometry の単位。patch_points は表情の差し替えの三角形の geometry の座標 (patch_points_geo。場所ごと・状態ごと)。
     色は mmd_render.bake_colours (初期姿勢の法線)。三角形の外の画素はアルファ 0 (縁は EDGE_GROW 画素だけ広げる)。"""
     log = log or (lambda _message: None)
     scene = mmd_render.Scene(model, base_dir, log=log)
-    points_geo = np.asarray(points_geo, np.float64)
-    frames = [mesh_geom.triangle_frame(points) for points in points_geo]
+    faces_all = [mesh.faces]
+    corners_all = [mesh.face_vertices]
+    mmd_all = [mesh.vertices[mesh.face_vertices]]
+    geo_all = [np.asarray(points_geo, np.float64).reshape(-1, 3, 3)]
+    for patch, states in zip(mesh.patches, patch_points):
+        corners = np.asarray(model.faces, np.int64)[patch.faces]
+        for vertices, points in zip(patch.states, states):
+            faces_all.append(patch.faces)
+            corners_all.append(corners)
+            mmd_all.append(np.asarray(vertices, np.float64)[corners])
+            geo_all.append(np.asarray(points, np.float64).reshape(-1, 3, 3))
+    faces = np.concatenate(faces_all)
+    corners = np.concatenate(corners_all)
+    triangles_mmd = np.concatenate(mmd_all)
+    geo = np.concatenate(geo_all)
+    frames = [mesh_geom.triangle_frame(points) for points in geo]
     if any(frame is None for frame in frames):
         raise ValueError("平面を作れない三角形があります (build_mesh_rig で飛ばすはずの三角形)")
-    caps = _texture_caps(model, scene, mesh.faces, mesh.face_vertices)
-    density, texels, sizes, (positions, used) = _choose_density(frames, caps, unit, sheet, gutter, len(mesh.faces))
+    caps = _texture_caps(model, scene, faces, corners)
+    density, texels, sizes, (positions, used) = _choose_density(frames, caps, unit, sheet, gutter, len(faces))
     pixels = [mesh_geom.triangle_pixels(frame, texel)[0] for frame, texel in zip(frames, texels)]
     log(f"三角形のシート: {used[0]}x{used[1]} 画素、細かさ {density:.2f} テクセル / MMD 単位 "
         f"(人物の高さ {density * rig.rest_height(model):.0f} テクセル)")
+
+    normals_v = getattr(model, "normals", None)
+    if normals_v is not None and np.abs(np.asarray(normals_v)).sum() > 0:
+        vertex_normals = np.asarray(normals_v, np.float64)[corners]
+    else:   # 法線の無いモデルは面の向き
+        flat = np.cross(triangles_mmd[:, 1] - triangles_mmd[:, 0], triangles_mmd[:, 2] - triangles_mmd[:, 0])
+        vertex_normals = np.repeat(flat[:, None], 3, axis=1)
+    vertex_normals = vertex_normals / np.maximum(np.linalg.norm(vertex_normals, axis=2, keepdims=True), 1e-12)
 
     width, height = max(1, used[0]), max(1, used[1])
     canvas = np.zeros((height, width, 4), np.uint8)
@@ -336,9 +367,8 @@ def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: flo
     local = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
     xs = local % widths[tri]
     ys = local // widths[tri]
-    corners = np.stack(pixels)[tri]                                    # (N, 3, 2)
     centre = np.stack([xs + 0.5, ys + 0.5], axis=1)
-    weights, distance = _barycentric(corners, centre)
+    weights, distance = _barycentric(np.stack(pixels)[tri], centre)
     keep = distance >= -EDGE_GROW
     tri, xs, ys, weights = tri[keep], xs[keep], ys[keep], weights[keep]
     weights = np.clip(weights, 0.0, None)
@@ -346,23 +376,17 @@ def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: flo
     orders = np.array([frame.order for frame in frames], np.int64)     # 画像の 3 点 → 元の頂点
     bary = np.zeros_like(weights)
     np.put_along_axis(bary, orders[tri], weights, axis=1)
-    normals_v = model.normals if getattr(model, "normals", None) is not None else None
-    vertex_ids = mesh.face_vertices[tri]
-    if normals_v is not None and np.abs(np.asarray(normals_v)).sum() > 0:
-        normals = np.einsum("nk,nkj->nj", bary, np.asarray(normals_v, np.float64)[vertex_ids])
-    else:
-        p = mesh.vertices[vertex_ids]
-        normals = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
-    colour, alpha = mmd_render.bake_colours(scene, mesh.faces[tri], bary, normals, shade=shade)
-    rgba = np.concatenate([colour, alpha[:, None]], axis=1)
-    rgba = np.round(np.clip(rgba, 0, 1) * 255).astype(np.uint8)
+    normals = np.einsum("nk,nkj->nj", bary, vertex_normals[tri])
+    colour, alpha = mmd_render.bake_colours(scene, faces[tri], bary, normals, shade=shade)
+    rgba = np.round(np.clip(np.concatenate([colour, alpha[:, None]], axis=1), 0, 1) * 255).astype(np.uint8)
     rgba[:, 3] = np.where(rgba[:, 3] >= 128, 255, 0)                  # 透けない材質の板 (アルファは 0 か 255)
     starts = np.array(positions, np.int64)
     canvas[starts[tri, 1] + ys, starts[tri, 0] + xs] = rgba
     if gutter:
         _fill_gutters(canvas, starts, widths, heights, gutter)
     places = [planes.Placement(0, int(x), int(y)) for x, y in positions]
-    return MeshSheet(Image.fromarray(canvas, "RGBA"), (width, height), float(density), frames, texels, pixels, places)
+    return MeshSheet(Image.fromarray(canvas, "RGBA"), (width, height), float(density), frames, texels, pixels, places,
+                     vertex_normals)
 
 
 def _barycentric(corners: np.ndarray, points: np.ndarray):
@@ -403,6 +427,7 @@ class MeshFacePatch:
     states: list
     faces: np.ndarray
     labels: np.ndarray
+    corners: np.ndarray | None = None    # faces の 3 頂点の番号 (N, 3)
 
 
 def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, states: int = rig_face.DEFAULT_STATES,
@@ -443,7 +468,8 @@ def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, stat
         if bone not in mesh.parents:
             bone = mesh.bones[0]
         taken |= chosen
-        patches.append(MeshFacePatch(bone, names, centres, state_vertices, mesh.faces[chosen].copy(), labels))
+        patches.append(MeshFacePatch(bone, names, centres, state_vertices, mesh.faces[chosen].copy(), labels,
+                                     mesh.face_vertices[chosen].copy()))
         log(f"表情: 顔の場所 {len(patches)} ({', '.join(names[:6])}{' など' if len(names) > 6 else ''}) を "
             f"{len(centres)} 通りの差し替えにしました (三角形 {int(chosen.sum())} 個)")
     if not patches:
@@ -451,3 +477,153 @@ def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, stat
     keep = ~taken
     return replace(mesh, faces=mesh.faces[keep], owner=mesh.owner[keep], face_vertices=mesh.face_vertices[keep],
                    patches=tuple(patches))
+
+
+# --- 書き出し ---
+
+def _rest_range(mesh: MeshRig) -> tuple[np.ndarray, np.ndarray]:
+    """使う三角形の頂点の、ボクセルの座標の範囲 (最小, 最大)。"""
+    points = mesh.grid.to_voxel(mesh.vertices[mesh.face_vertices].reshape(-1, 3))
+    return points.min(axis=0), points.max(axis=0)
+
+
+def mesh_placing(mesh: MeshRig, figure_blocks: float, extent=None) -> planes.Placing:
+    """rig.rig_placing と同じ置き方 (初期姿勢の高さを figure_blocks ブロック、水平の中心を原点、MMD の床を y = 0)。
+    初期姿勢の範囲は、三角形の頂点のボクセルの座標の最小・最大。"""
+    scale = 16 * figure_blocks / mesh.grid.height
+    lo, hi = (np.asarray(extent[0]), np.asarray(extent[1])) if extent is not None else _rest_range(mesh)
+    return planes.Placing(scale=scale, centre=((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2),
+                          offset=(0.0, -mesh.grid.floor * scale, 0.0))
+
+
+def _geo(voxels: np.ndarray, placing: planes.Placing, mapping: planes.FaceMapping) -> np.ndarray:
+    """ボクセルの座標の点 (..., 3) → geometry の座標 (planes.model_point を配列で)。"""
+    voxels = np.asarray(voxels, np.float64)
+    centres = (placing.centre[0], placing.centre[1], 0.0)
+    out = np.zeros(voxels.shape)
+    for vox_axis in range(3):
+        model, sign = mapping.model_axis(vox_axis)
+        out[..., model] = sign * (voxels[..., vox_axis] - centres[vox_axis]) * placing.scale + placing.offset[model]
+    return out
+
+
+def _geo_directions(vectors_mmd: np.ndarray, mapping: planes.FaceMapping) -> np.ndarray:
+    """MMD の向き (..., 3) → geometry の軸の向き (長さ 1)。"""
+    voxels = np.asarray(vectors_mmd, np.float64)[..., [0, 2, 1]]       # RestGrid.to_voxel と同じ入れ替え
+    out = np.zeros(voxels.shape)
+    for vox_axis in range(3):
+        model, sign = mapping.model_axis(vox_axis)
+        out[..., model] = sign * voxels[..., vox_axis]
+    return out / np.maximum(np.linalg.norm(out, axis=-1, keepdims=True), 1e-12)
+
+
+def triangle_points_geo(mesh: MeshRig, placing: planes.Placing,
+                        mapping: planes.FaceMapping = planes.DEFAULT_MAPPING) -> np.ndarray:
+    """部品の三角形 (rig.faces の順) の geometry の座標 (T, 3, 3)。"""
+    return _geo(mesh.grid.to_voxel(mesh.vertices[mesh.face_vertices]), placing, mapping)
+
+
+def patch_points_geo(mesh: MeshRig, placing: planes.Placing,
+                     mapping: planes.FaceMapping = planes.DEFAULT_MAPPING) -> list:
+    """表情の差し替えの三角形の geometry の座標 (場所ごと・状態ごとの (N, 3, 3))。"""
+    out = []
+    for patch in mesh.patches:
+        corners = _patch_corners(mesh, patch)
+        out.append([_geo(mesh.grid.to_voxel(np.asarray(vertices, np.float64)[corners]), placing, mapping)
+                    for vertices in patch.states])
+    return out
+
+
+def _patch_corners(mesh: MeshRig, patch: MeshFacePatch) -> np.ndarray:
+    """差し替えの三角形の 3 頂点の番号 (N, 3)。MeshRig は抜いた三角形の頂点の番号を持たないので、patch に持たせる。"""
+    return patch.corners
+
+
+def _frame_points(frame) -> np.ndarray:
+    """板の平面 frame から、元の 3 点 (元の順。geometry の座標) を戻す。"""
+    u, v = frame.axes[:, 0], frame.axes[:, 1]
+    points = np.zeros((3, 3))
+    points[frame.order[0]] = frame.origin
+    points[frame.order[1]] = frame.origin + u * frame.length
+    points[frame.order[2]] = frame.origin + u * frame.apex + v * frame.height
+    return points
+
+
+def _poly_mesh(indices, sheet: MeshSheet, mapping: planes.FaceMapping, pivot) -> dict:
+    positions, normals, uvs, polys = [], [], [], []
+    shift = np.asarray(pivot, np.float64) if POLY_SPACE == "bone" else np.zeros(3)
+    for i in indices:
+        frame, pixels, place = sheet.frames[i], sheet.pixels[i], sheet.places[i]
+        points = _frame_points(frame) - shift
+        normal = _geo_directions(sheet.normals[i], mapping)
+        uv = np.zeros((3, 2))
+        for k in range(3):
+            uv[frame.order[k]] = pixels[k] + (place.x, place.y)
+        if not POLY_UV_DOWN:
+            uv[:, 1] = sheet.size[1] - uv[:, 1]
+        base = len(positions)
+        positions += [[planes._num(v) for v in p] for p in points]
+        normals += [[planes._num(v) for v in n] for n in normal]
+        uvs += [[planes._num(v) for v in p] for p in uv]
+        polys.append([[base, base, base], [base + 1, base + 1, base + 1], [base + 2, base + 2, base + 2]])
+    return {"normalized_uvs": False, "positions": positions, "normals": normals, "uvs": uvs, "polys": polys}
+
+
+def _shapes(indices, sheet: MeshSheet, writer: str, mapping, convention, pivot) -> dict:
+    """ボーン 1 本に入れる三角形の形 ({"cubes": [...]} か {"poly_mesh": {...}})。"""
+    indices = list(indices)
+    if writer == "polymesh":
+        return {"poly_mesh": _poly_mesh(indices, sheet, mapping, pivot)} if indices else {}
+    cubes = []
+    for i in indices:
+        size = mesh_geom.triangle_pixels(sheet.frames[i], sheet.texels[i])[1]
+        cubes.append(mesh_geom.plate_cube(sheet.frames[i], sheet.texels[i], size, sheet.places[i], convention))
+    return {"cubes": cubes}
+
+
+def mesh_figure_dict(mesh: MeshRig, sheet: MeshSheet, *, writer: str, placing: planes.Placing, movers=(), extent=None,
+                     mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
+                     convention: mesh_geom.RotationConvention = mesh_geom.DEFAULT_CONVENTION) -> dict:
+    """三角形の人物の geometry のボーンとシート (rig.rig_figure と同じ形)。ボーンは b<番号> (仮想のボーンも)、
+    表情の差し替えは e<場所>s<状態>。各ボーンの三角形は rig.faces の順。movers のボーンには移動のボーン m<番号> を足す。"""
+    if writer not in WRITERS:
+        raise ValueError(f"書き出し方は {' / '.join(WRITERS)} のどれかにしてください: {writer}")
+    geometry_bones = []
+    for bone in mesh.bones:
+        entry = {"name": rig.bone_name(bone)}
+        parent = mesh.parents[bone]
+        pivot = rig.bone_pivot(mesh, bone, placing, mapping)
+        if bone in movers:
+            mover = {"name": f"m{bone}"}
+            if parent >= 0:
+                mover["parent"] = rig.bone_name(parent)
+            mover["pivot"] = pivot
+            geometry_bones.append(mover)
+            entry["parent"] = mover["name"]
+        elif parent >= 0:
+            entry["parent"] = rig.bone_name(parent)
+        entry["pivot"] = pivot
+        entry.update(_shapes(np.flatnonzero(mesh.owner == bone), sheet, writer, mapping, convention, pivot))
+        geometry_bones.append(entry)
+    cursor = len(mesh.faces)
+    for region, patch in enumerate(mesh.patches):
+        pivot = rig.bone_pivot(mesh, patch.bone, placing, mapping)
+        for state in range(len(patch.states)):
+            indices = range(cursor, cursor + len(patch.faces))
+            cursor += len(patch.faces)
+            entry = {"name": f"e{region}s{state}", "parent": rig.bone_name(patch.bone), "pivot": pivot}
+            entry.update(_shapes(indices, sheet, writer, mapping, convention, pivot))
+            geometry_bones.append(entry)
+    s = placing.scale / 16
+    if extent is None:
+        lo, hi = _rest_range(mesh)
+        size_blocks = ((hi[0] - lo[0]) * s, (hi[1] - lo[1]) * s, mesh.grid.height * s)
+    else:   # rig.rig_figure と同じ (範囲は外形の近似なので 1 ボクセルの余白を足す)
+        lo, hi = np.asarray(extent[0]) - 1, np.asarray(extent[1]) + 1
+        size_blocks = ((hi[0] - lo[0]) * s, (hi[1] - lo[1]) * s, max(mesh.grid.height * s, (hi[2] - mesh.grid.floor) * s))
+    return {
+        "frames": 1, "per_sheet": 1, "sheet_width": sheet.size[0], "sheet_height": sheet.size[1],
+        "sheets": [sheet.image], "bones": geometry_bones, "quads": cursor,
+        "size_blocks": tuple(round(float(v), 4) for v in size_blocks),
+        "rig": {"placing": placing, "bones": list(mesh.bones), "parents": dict(mesh.parents)},
+    }
