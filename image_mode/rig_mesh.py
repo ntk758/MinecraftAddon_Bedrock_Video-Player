@@ -12,12 +12,12 @@ docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md の 1 章。今の�
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
 
-from image_mode import mesh_geom, planes, rig
+from image_mode import mesh_geom, planes, rig, rig_face
 from mvcodec import mmd, mmd_render
 
 # 隠しの材質とみなす diffuse のアルファ (rig.surface_voxels と同じ)
@@ -389,3 +389,65 @@ def _fill_gutters(canvas: np.ndarray, starts: np.ndarray, widths: np.ndarray, he
         block = canvas[y:y + h, x:x + w]
         canvas[y - gutter:y + h + gutter, x - gutter:x + w + gutter] = np.pad(
             block, ((gutter, gutter), (gutter, gutter), (0, 0)), mode="edge")
+
+
+@dataclass(frozen=True)
+class MeshFacePatch:
+    """顔の場所 1 つの差し替え (三角形)。bone は載せるボーン (MeshRig.bones の 1 つ)、weights は状態ごとのモーフの重み
+    (S, m)、states は状態ごとの頂点 (V, 3。MMD の初期姿勢にモーフを足したもの)、faces はこの場所の三角形の PMX の番号
+    (部品から抜いたもの)、labels はアニメーションのコマごとの状態の番号。rig_anim.build_animation は states の長さと
+    labels を使う (rig_face.FacePatch と同じ名前)。"""
+    bone: int
+    morphs: list
+    weights: np.ndarray
+    states: list
+    faces: np.ndarray
+    labels: np.ndarray
+
+
+def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, states: int = rig_face.DEFAULT_STATES,
+                       log=print) -> MeshRig:
+    """表情の差し替えを作り、部品からその場所の三角形を抜いた MeshRig を返す (rig_face.build_patches と同じ考え方。
+    場所の決め方・状態のまとめ方は rig_face の関数をそのまま使う)。表情のキーが無い・使われる頂点モーフが無いときは、
+    mesh をそのまま返す。frames はアニメーションのコマの MMD のフレーム番号。"""
+    if not morph_tracks:
+        return mesh
+    morphs, table = rig_face.vertex_morph_weights(model, rig_face.frame_weights(morph_tracks, frames))
+    if not morphs:
+        return mesh
+    log = log or (lambda _message: None)
+    grid = mesh.grid
+    rest = np.asarray(model.positions, np.float64)
+    taken = np.zeros(len(mesh.faces), bool)
+    patches = []
+    for group in rig_face.face_regions(model, grid, morphs):
+        names = [model.morphs[morphs[i]]["name"] for i in group]
+        boxes = [rig_face._morph_box(model, grid, morphs[i]) for i in group]
+        box = (np.min([b[0] for b in boxes], axis=0) - rig_face.MARGIN,
+               np.max([b[1] for b in boxes], axis=0) + rig_face.MARGIN)
+        region = rig_face._region_faces(model, grid, [morphs[i] for i in group], box)
+        chosen = region[mesh.faces] & ~taken
+        if not chosen.any():
+            continue
+        centres, labels = rig_face.quantize(table[:, group], states)
+        state_vertices = []
+        for centre in centres:
+            vertices = rest.copy()
+            for j, i in enumerate(group):
+                m = model.morphs[morphs[i]]
+                np.add.at(vertices, m["vertices"], np.asarray(m["offsets"], np.float64) * centre[j])
+            state_vertices.append(vertices)
+        # 載せるボーン: 抜いた三角形のボーンの多数決
+        values, counts = np.unique(mesh.owner[chosen], return_counts=True)
+        bone = int(values[np.argmax(counts)])
+        if bone not in mesh.parents:
+            bone = mesh.bones[0]
+        taken |= chosen
+        patches.append(MeshFacePatch(bone, names, centres, state_vertices, mesh.faces[chosen].copy(), labels))
+        log(f"表情: 顔の場所 {len(patches)} ({', '.join(names[:6])}{' など' if len(names) > 6 else ''}) を "
+            f"{len(centres)} 通りの差し替えにしました (三角形 {int(chosen.sum())} 個)")
+    if not patches:
+        return mesh
+    keep = ~taken
+    return replace(mesh, faces=mesh.faces[keep], owner=mesh.owner[keep], face_vertices=mesh.face_vertices[keep],
+                   patches=tuple(patches))

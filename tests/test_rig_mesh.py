@@ -296,3 +296,39 @@ def test_too_many_triangles_for_the_sheet_stops(doll, tmp_path):
     built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
     with pytest.raises(planes.SheetOverflow, match=str(len(built.faces))):
         _sheet(model, built, tmp_path, sheet=8)
+
+
+# --- 表情の差し替え (Task 6) ---
+
+MOUTH = [("あ", 0, 0.0), ("あ", 10, 1.0), ("あ", 20, 0.0), ("にやり", 25, 0.0), ("にやり", 30, 1.0)]
+
+
+def test_mouth_patch_swaps_the_mouth_triangles(tmp_path):
+    from image_mode import rig_face
+    pmx, vmd = write_doll(tmp_path, DANCE, morphs=MOUTH, extras=True)
+    model, _materials = rig.load_model(pmx)
+    frames = np.arange(0, 31)
+    tracks = rig_face.merged_morph_tracks(vmd)
+    built = rig_mesh.build_mesh_rig(model, [], voxels=48)
+    patched = rig_mesh.build_mesh_patches(built, model, tracks, frames, states=4, log=lambda _t: None)
+    [patch] = patched.patches
+    assert patch.morphs == ["あ"]
+    assert len(patch.states) == 4 and np.allclose(patch.weights[0], 0)
+    assert len(patch.labels) == len(frames)
+    assert patch.labels[0] == 0 and patch.labels[10] == int(np.argmax(patch.weights[:, 0]))
+    # 差し替える三角形は部品から抜けている (残りはそのまま)
+    assert len(patch.faces) and not np.isin(patch.faces, patched.faces).any()
+    assert len(patched.faces) + len(patch.faces) == len(built.faces)
+    assert patch.bone in patched.parents
+    # 状態 0 は初期姿勢の頂点、口を一番開けた状態は口の頂点が下がる
+    rest = np.asarray(model.positions, np.float64)
+    assert np.allclose(patch.states[0], rest)
+    opened = patch.states[int(np.argmax(patch.weights[:, 0]))]
+    moved = np.abs(opened - rest).max(axis=1) > 1e-6
+    assert moved.any() and (opened[moved, 1] < rest[moved, 1]).all()
+
+
+def test_no_morph_keys_leave_the_rig_unchanged(doll):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    assert rig_mesh.build_mesh_patches(built, model, {}, np.arange(5), log=lambda _t: None) is built
