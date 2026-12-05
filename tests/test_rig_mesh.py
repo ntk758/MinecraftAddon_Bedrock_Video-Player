@@ -353,7 +353,11 @@ def test_polymesh_bones_hold_every_triangle_once(knee_doll, tmp_path):
     meshes = [b["poly_mesh"] for b in figure["bones"] if "poly_mesh" in b]
     assert sum(len(m["polys"]) for m in meshes) == len(built.faces) == figure["quads"]
     for m in meshes:
-        assert m["normalized_uvs"] is False
+        # 実機 (2 回目の試験用アドオン): normalized_uvs が false でも、uvs は 0〜1 として読まれた (画素の値は端に寄って
+        # 1 色になった)。0〜1 で、v は上向き (1 - 行 / 高さ) で書く
+        assert m["normalized_uvs"] is True
+        uvs = np.array(m["uvs"], float)
+        assert (uvs >= 0).all() and (uvs <= 1).all()
         assert len(m["positions"]) == len(m["normals"]) == len(m["uvs"]) == 3 * len(m["polys"])
         assert np.isfinite(np.array(m["positions"], float)).all() and np.isfinite(np.array(m["uvs"], float)).all()
         assert np.allclose(np.linalg.norm(np.array(m["normals"], float), axis=1), 1, atol=1e-3)
@@ -402,3 +406,19 @@ def test_patch_states_become_switch_bones(tmp_path):
             assert entry["parent"] == rig.bone_name(patch.bone)
             count = len(entry["cubes"]) if writer == "plates" else len(entry["poly_mesh"]["polys"])
             assert count == len(patch.faces)
+
+
+def test_polymesh_uvs_point_at_the_triangle_on_the_sheet(knee_doll, tmp_path):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    _placing, sheet, figure = _figure(model, built, tmp_path, "polymesh")
+    first = next(b for b in figure["bones"] if "poly_mesh" in b)
+    index = int(np.flatnonzero(built.owner == built.bones[[rig.bone_name(b) for b in built.bones].index(first["name"])])[0])
+    frame, pixels, place = sheet.frames[index], sheet.pixels[index], sheet.places[index]
+    uv = np.array(first["poly_mesh"]["uvs"][:3], float)
+    width, height = sheet.size
+    for k in range(3):
+        expected = pixels[k] + (place.x, place.y)
+        got = uv[frame.order[k]]
+        assert got[0] * width == pytest.approx(expected[0], abs=1e-3)
+        assert (1 - got[1]) * height == pytest.approx(expected[1], abs=1e-3)

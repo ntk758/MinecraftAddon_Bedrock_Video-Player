@@ -29,10 +29,11 @@ DEFAULT_MESH_SHEET = 2048
 DENSITY_STEPS = 20
 # 書き出し方: 回した板 (cube) か、poly_mesh か
 WRITERS = ("plates", "polymesh")
-# poly_mesh の決まり (推測。試験用のアドオン (scripts/make_mesh_test_pack.py) を実機で見て直す。計画の Task 9):
-# positions を全体の座標 ("model") で書くか、ボーンの pivot からの座標 ("bone") で書くか。uvs の v が下向き (画像の行) か
+# poly_mesh の決まり (実機の試験用のアドオン (scripts/make_mesh_test_pack.py) の 2 回目、2026-12-05。
+# docs/research/mmd_mesh_runtime_2026-12.md): positions は全体の座標 ("model"。ボーンの pivot からの座標にすると、
+# pivot の分だけ下にずれて見えなくなった)。uvs は normalized_uvs が false でも 0〜1 として読まれたので 0〜1 で書き、
+# v は上向き (1 - 行 / 高さ。範囲の外の値が右上の端に寄ったことからの推測)
 POLY_SPACE = "model"
-POLY_UV_DOWN = True
 # 三角形の縁を広げる幅 (画素)。隣の三角形との間に隙間が見えないように、画素の中心が三角形の外でもこの距離までは塗る
 EDGE_GROW = 0.5
 
@@ -559,16 +560,15 @@ def _poly_mesh(indices, sheet: MeshSheet, mapping: planes.FaceMapping, pivot) ->
         uv = np.zeros((3, 2))
         for k in range(3):
             uv[frame.order[k]] = pixels[k] + (place.x, place.y)
-        if not POLY_UV_DOWN:
-            uv[:, 1] = sheet.size[1] - uv[:, 1]
+        uv = np.column_stack([uv[:, 0] / sheet.size[0], 1 - uv[:, 1] / sheet.size[1]])
         base = len(positions)
         positions += [[planes._num(v) for v in p] for p in points]
         normals += [[planes._num(v) for v in n] for n in normal]
-        uvs += [[planes._num(v) for v in p] for p in uv]
+        uvs += [[round(float(v), 7) for v in p] for p in uv]   # 0〜1 なので、4096 画素のシートでも 0.001 画素まで
         # 3 つ目の頂点を繰り返した 4 頂点 (実機で 3 頂点の poly は描かれなかった)
         polys.append([[base, base, base], [base + 1, base + 1, base + 1], [base + 2, base + 2, base + 2],
                       [base + 2, base + 2, base + 2]])
-    return {"normalized_uvs": False, "positions": positions, "normals": normals, "uvs": uvs, "polys": polys}
+    return {"normalized_uvs": True, "positions": positions, "normals": normals, "uvs": uvs, "polys": polys}
 
 
 def _shapes(indices, sheet: MeshSheet, writer: str, mapping, convention, pivot) -> dict:
