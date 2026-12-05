@@ -11,15 +11,24 @@ docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md の 1 章。今の�
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
+from PIL import Image
 
-from image_mode import mesh_geom, rig
-from mvcodec import mmd
+from image_mode import mesh_geom, planes, rig
+from mvcodec import mmd, mmd_render
 
 # 隠しの材質とみなす diffuse のアルファ (rig.surface_voxels と同じ)
 HIDDEN_ALPHA = 0.01
+# テクスチャのシートの大きさ (1 辺の画素) の選択肢と既定
+MESH_SHEETS = (1024, 2048, 4096)
+DEFAULT_MESH_SHEET = 2048
+# 細かさの二分探索の回数
+DENSITY_STEPS = 20
+# 三角形の縁を広げる幅 (画素)。隣の三角形との間に隙間が見えないように、画素の中心が三角形の外でもこの距離までは塗る
+EDGE_GROW = 0.5
 
 
 @dataclass(frozen=True)
@@ -218,3 +227,165 @@ def posed_vertices(mesh: MeshRig, skin_ext: np.ndarray) -> np.ndarray:
     m = np.asarray(skin_ext, np.float64)[mesh.owner]
     points = mesh.vertices[mesh.face_vertices]
     return np.einsum("tij,tkj->tki", m[:, :3, :3], points) + m[:, None, :3, 3]
+
+
+@dataclass
+class MeshSheet:
+    """三角形のテクスチャのシート (1 枚)。density は決まった細かさ (MMD 1 単位あたりのテクセル)。frames・texels
+    (三角形ごとの geometry 1 単位あたりのテクセル)・pixels (三角形の 3 点の画像の中の座標。frame.order の順)・places
+    (三角形の画像の左上) は、どれも rig.faces と同じ順。"""
+    image: Image.Image
+    size: tuple[int, int]
+    density: float
+    frames: list
+    texels: np.ndarray
+    pixels: list
+    places: list
+
+
+def _texture_caps(model, scene: mmd_render.Scene, faces: np.ndarray, face_vertices: np.ndarray) -> np.ndarray:
+    """三角形ごとの細かさの上限 (MMD 1 単位あたりのテクセル) = sqrt(UV の面積 (テクスチャの画素) / 面の面積)。
+    テクスチャが無い (読めない) 材質と、UV の面積が 0 の三角形は上限なし (inf)。"""
+    caps = np.full(len(faces), np.inf)
+    points = np.asarray(model.positions, np.float64)[face_vertices]
+    area = 0.5 * np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1)
+    uv = np.asarray(model.uvs, np.float64)[face_vertices]
+    a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+    uv_area = 0.5 * np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
+    material = scene.face_material[faces]
+    for m in np.unique(material):
+        texture = scene.material_texture[m]
+        if texture is None:
+            continue
+        sel = (material == m) & (uv_area > 0) & (area > 0)
+        caps[sel] = np.sqrt(uv_area[sel] * texture.shape[0] * texture.shape[1] / area[sel])
+    return caps
+
+
+def _sizes(lengths: np.ndarray, heights: np.ndarray, caps: np.ndarray, density: float, unit: float):
+    """三角形ごとの geometry 1 単位あたりのテクセルと、画像の大きさ [(幅, 高さ)] (mesh_geom.triangle_pixels と同じ丸め)。"""
+    texels = np.minimum(density, caps) / unit
+    widths = np.maximum(1, np.ceil(lengths * texels - 1e-9)).astype(np.int64)
+    tall = np.maximum(1, np.ceil(heights * texels - 1e-9)).astype(np.int64)
+    return texels, list(zip(widths.tolist(), tall.tolist()))
+
+
+def _choose_density(frames, caps, unit: float, sheet: int, gutter: int, count: int):
+    """シートに入る一番大きな細かさ (MMD 1 単位あたりのテクセル) と、そのときの (細かさ, テクセル, 大きさ, 詰め方)。"""
+    lengths = np.array([frame.length for frame in frames])
+    heights = np.array([frame.height for frame in frames])
+
+    def fits(density):
+        texels, sizes = _sizes(lengths, heights, caps, density, unit)
+        packed = planes._shelf_pack(sizes, sheet, gutter)
+        return None if packed is None else (density, texels, sizes, packed)
+
+    low = fits(1e-6 * unit / max(float(lengths.max()), 1e-9))       # どの三角形も 1×1
+    if low is None:
+        raise planes.SheetOverflow(f"三角形 {count} 個が、1 つ 1 画素でもシート ({sheet}x{sheet}) に入りません。"
+                                   "シートを大きくするか (--mesh-sheet)、モデルを軽くしてください")
+    finite = caps[np.isfinite(caps)]
+    top = float(finite.max()) if len(finite) == len(caps) else math.inf
+    best = low
+    high = low[0]
+    while True:   # 入らなくなるか、どの三角形も上限に届くまで倍にする
+        high *= 2
+        if high >= top:
+            found = fits(top)
+            if found is not None:
+                return found
+            break
+        found = fits(high)
+        if found is None:
+            break
+        best = found
+    lo, hi = best[0], high
+    for _ in range(DENSITY_STEPS):
+        mid = math.sqrt(lo * hi)
+        found = fits(mid)
+        if found is None:
+            hi = mid
+        else:
+            best, lo = found, mid
+    return best
+
+
+def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: float, *, sheet: int = DEFAULT_MESH_SHEET,
+               shade: bool = True, gutter: int = 1, log=print) -> MeshSheet:
+    """三角形ごとの画像を 1 枚のシートに詰める。細かさはシートに入る一番大きな値 (三角形ごとに、元のテクスチャより
+    細かくしない)。points_geo は geometry の座標の三角形 (T, 3, 3)、unit は MMD 1 単位あたりの geometry の単位。
+    色は mmd_render.bake_colours (初期姿勢の法線)。三角形の外の画素はアルファ 0 (縁は EDGE_GROW 画素だけ広げる)。"""
+    log = log or (lambda _message: None)
+    scene = mmd_render.Scene(model, base_dir, log=log)
+    points_geo = np.asarray(points_geo, np.float64)
+    frames = [mesh_geom.triangle_frame(points) for points in points_geo]
+    if any(frame is None for frame in frames):
+        raise ValueError("平面を作れない三角形があります (build_mesh_rig で飛ばすはずの三角形)")
+    caps = _texture_caps(model, scene, mesh.faces, mesh.face_vertices)
+    density, texels, sizes, (positions, used) = _choose_density(frames, caps, unit, sheet, gutter, len(mesh.faces))
+    pixels = [mesh_geom.triangle_pixels(frame, texel)[0] for frame, texel in zip(frames, texels)]
+    log(f"三角形のシート: {used[0]}x{used[1]} 画素、細かさ {density:.2f} テクセル / MMD 単位 "
+        f"(人物の高さ {density * rig.rest_height(model):.0f} テクセル)")
+
+    width, height = max(1, used[0]), max(1, used[1])
+    canvas = np.zeros((height, width, 4), np.uint8)
+    widths = np.array([s[0] for s in sizes], np.int64)
+    heights = np.array([s[1] for s in sizes], np.int64)
+    counts = widths * heights
+    tri = np.repeat(np.arange(len(sizes)), counts)
+    local = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
+    xs = local % widths[tri]
+    ys = local // widths[tri]
+    corners = np.stack(pixels)[tri]                                    # (N, 3, 2)
+    centre = np.stack([xs + 0.5, ys + 0.5], axis=1)
+    weights, distance = _barycentric(corners, centre)
+    keep = distance >= -EDGE_GROW
+    tri, xs, ys, weights = tri[keep], xs[keep], ys[keep], weights[keep]
+    weights = np.clip(weights, 0.0, None)
+    weights /= np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
+    orders = np.array([frame.order for frame in frames], np.int64)     # 画像の 3 点 → 元の頂点
+    bary = np.zeros_like(weights)
+    np.put_along_axis(bary, orders[tri], weights, axis=1)
+    normals_v = model.normals if getattr(model, "normals", None) is not None else None
+    vertex_ids = mesh.face_vertices[tri]
+    if normals_v is not None and np.abs(np.asarray(normals_v)).sum() > 0:
+        normals = np.einsum("nk,nkj->nj", bary, np.asarray(normals_v, np.float64)[vertex_ids])
+    else:
+        p = mesh.vertices[vertex_ids]
+        normals = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    colour, alpha = mmd_render.bake_colours(scene, mesh.faces[tri], bary, normals, shade=shade)
+    rgba = np.concatenate([colour, alpha[:, None]], axis=1)
+    rgba = np.round(np.clip(rgba, 0, 1) * 255).astype(np.uint8)
+    rgba[:, 3] = np.where(rgba[:, 3] >= 128, 255, 0)                  # 透けない材質の板 (アルファは 0 か 255)
+    starts = np.array(positions, np.int64)
+    canvas[starts[tri, 1] + ys, starts[tri, 0] + xs] = rgba
+    if gutter:
+        _fill_gutters(canvas, starts, widths, heights, gutter)
+    places = [planes.Placement(0, int(x), int(y)) for x, y in positions]
+    return MeshSheet(Image.fromarray(canvas, "RGBA"), (width, height), float(density), frames, texels, pixels, places)
+
+
+def _barycentric(corners: np.ndarray, points: np.ndarray):
+    """2D の三角形 corners (N, 3, 2) での点 points (N, 2) の重心座標 (N, 3) と、3 辺までの内側を正とする距離の最小 (N,)。"""
+    a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
+
+    def cross(u, v):
+        return u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+
+    area = cross(b - a, c - a)
+    sign = np.where(area < 0, -1.0, 1.0)
+    w0 = cross(c - b, points - b) * sign
+    w1 = cross(a - c, points - c) * sign
+    w2 = cross(b - a, points - a) * sign
+    total = np.maximum(np.abs(area), 1e-12)
+    lengths = np.stack([np.linalg.norm(c - b, axis=1), np.linalg.norm(a - c, axis=1), np.linalg.norm(b - a, axis=1)], axis=1)
+    distance = (np.stack([w0, w1, w2], axis=1) / np.maximum(lengths, 1e-12)).min(axis=1)
+    return np.stack([w0, w1, w2], axis=1) / total[:, None], distance
+
+
+def _fill_gutters(canvas: np.ndarray, starts: np.ndarray, widths: np.ndarray, heights: np.ndarray, gutter: int) -> None:
+    """三角形の画像の周りの gutter 画素を、端の画素の繰り返しで埋める (planes._blit_with_gutter と同じ)。"""
+    for (x, y), w, h in zip(starts.tolist(), widths.tolist(), heights.tolist()):
+        block = canvas[y:y + h, x:x + w]
+        canvas[y - gutter:y + h + gutter, x - gutter:x + w + gutter] = np.pad(
+            block, ((gutter, gutter), (gutter, gutter), (0, 0)), mode="edge")

@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mmd_fixture import INDEX, write_doll  # noqa: E402
-from image_mode import rig, rig_mesh  # noqa: E402
+from image_mode import planes, rig, rig_mesh  # noqa: E402
 from mvcodec import mmd  # noqa: E402
 
 S45, C45 = math.sin(math.pi / 4), math.cos(math.pi / 4)
@@ -182,3 +182,117 @@ def test_part_points_are_the_vertices_of_the_part_in_voxels(doll):
     points = built.part_points(bone)
     expected = built.grid.to_voxel(built.vertices[np.asarray(model.faces)[built.faces[built.owner == bone]]].reshape(-1, 3))
     assert np.allclose(np.sort(points, axis=0), np.sort(expected, axis=0))
+
+
+# --- テクスチャのシート (Task 5) ---
+
+UNIT = 4.0   # テストでは geometry の座標 = MMD の座標 × UNIT
+
+
+def _sheet(model, built, base_dir, **options):
+    points = built.vertices[built.face_vertices] * UNIT
+    return rig_mesh.mesh_sheet(built, model, base_dir, points, UNIT, **options)
+
+
+def _edge_distances(pixels, xs, ys):
+    """画素の中心 (xs + 0.5, ys + 0.5) から三角形 pixels (3, 2) の 3 辺までの、内側を正とする距離 (N, 3)。"""
+    centre = np.stack([xs + 0.5, ys + 0.5], axis=1)
+
+    def cross(u, v):
+        return u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+
+    area = cross(pixels[1] - pixels[0], pixels[2] - pixels[0])
+    out = []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        edge = pixels[b] - pixels[a]
+        out.append(np.sign(area) * cross(edge, centre - pixels[a]) / np.linalg.norm(edge))
+    return np.stack(out, axis=1)
+
+
+def test_cell_pixels_inside_the_triangle_are_opaque_and_outside_clear(doll, tmp_path):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    sheet = _sheet(model, built, tmp_path, sheet=256)
+    image = np.asarray(sheet.image)
+    assert image.shape[1::-1] == sheet.size
+    assert len(sheet.frames) == len(sheet.pixels) == len(sheet.places) == len(sheet.texels) == len(built.faces)
+    inside_seen = outside_seen = 0
+    for pixels, place in zip(sheet.pixels, sheet.places):
+        width, height = int(np.ceil(pixels[:, 0].max() - 1e-9)), int(np.ceil(pixels[:, 1].max() - 1e-9))
+        ys, xs = np.mgrid[0:height, 0:width]
+        xs, ys = xs.ravel(), ys.ravel()
+        alpha = image[place.y + ys, place.x + xs, 3]
+        distance = _edge_distances(pixels, xs, ys).min(axis=1)
+        assert (alpha[distance >= 0.5] == 255).all()
+        assert (alpha[distance < -1.0] == 0).all()
+        inside_seen += int((distance >= 0.5).sum())
+        outside_seen += int((distance < -1.0).sum())
+    assert inside_seen > 0 and outside_seen > 0
+
+
+def test_the_sheet_takes_the_material_colour_without_a_texture(doll, tmp_path):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    sheet = _sheet(model, built, tmp_path, sheet=256, shade=False)
+    image = np.asarray(sheet.image)
+    first = int(np.flatnonzero(built.faces == 0)[0] if 0 in built.faces else 0)
+    pixels, place = sheet.pixels[first], sheet.places[first]
+    centre = pixels.mean(axis=0).astype(int)
+    expected = np.clip(np.asarray(model.materials[0]["diffuse"][:3]) * (154 / 255)
+                       + np.asarray(model.materials[0]["ambient"]), 0, 1) * 255
+    assert np.allclose(image[place.y + centre[1], place.x + centre[0], :3], expected, atol=1.5)
+
+
+def _textured_model(tmp_path, texture_name="skin.png", uv_shift=0.0, size=16):
+    from types import SimpleNamespace
+    from PIL import Image
+    texture = np.zeros((size, size, 4), np.uint8)
+    texture[..., 3] = 255
+    texture[: size // 2, : size // 2, 0] = 255        # 左上の 4 分の 1 が赤、ほかは黒
+    Image.fromarray(texture, "RGBA").save(tmp_path / "skin.png")
+    uv = np.array([[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]], np.float32) + uv_shift
+    model = SimpleNamespace(
+        positions=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32),
+        normals=np.array([[0, 0, -1]] * 3, np.float32), uvs=uv, faces=np.array([[0, 1, 2]]),
+        textures=[texture_name], bones=[{"name": "root"}],
+        materials=[{"diffuse": (1.0, 1.0, 1.0, 1.0), "ambient": (0.0, 0.0, 0.0), "face_count": 3, "texture": 0}])
+    built = rig_mesh.MeshRig(None, [0], {0: -1}, {0: 0}, np.array([0]), np.array([0]), np.array([[0, 1, 2]]),
+                             np.zeros((1, 3)), (), model.positions.astype(np.float64), ["root"], 0,
+                             {"degenerate": 0, "hidden": 0})
+    return model, built
+
+
+def test_texture_colour_is_sampled_with_wrapping_uvs(tmp_path):
+    plain = _sheet(*_textured_model(tmp_path), tmp_path, sheet=64, shade=False)
+    wrapped = _sheet(*_textured_model(tmp_path, uv_shift=1.0), tmp_path, sheet=64, shade=False)
+    a, b = np.asarray(plain.image), np.asarray(wrapped.image)
+    assert a.shape == b.shape
+    assert np.abs(a.astype(int) - b.astype(int)).max() <= 1
+    assert a[..., 0].max() == 154     # 赤い所が出ている (赤 × 光の色 154/255)
+
+
+def test_unreadable_texture_falls_back_to_the_material_colour(tmp_path):
+    lines = []
+    model, built = _textured_model(tmp_path, texture_name="missing.png")
+    sheet = _sheet(model, built, tmp_path, sheet=64, shade=False, log=lines.append)
+    image = np.asarray(sheet.image)
+    assert any("missing.png" in line for line in lines)
+    opaque = image[image[..., 3] > 0]
+    assert len(opaque) and (opaque[:, :3] == 154).all()     # 白 × 光の色 (154/255)
+
+
+def test_density_is_capped_by_the_source_texture(tmp_path):
+    lines = []
+    model, built = _textured_model(tmp_path)
+    sheet = _sheet(model, built, tmp_path, sheet=4096, log=lines.append)
+    # UV の面積 = 0.5 × 0.5 / 2 × 16² = 32 画素、面の面積 = 0.5 MMD 単位² → 元の細かさ 8 テクセル / MMD 単位
+    assert sheet.texels[0] * UNIT == pytest.approx(8.0)
+    assert np.asarray(sheet.image).shape[0] <= 8 + 2
+    assert any("テクセル" in line for line in lines)
+
+
+def test_too_many_triangles_for_the_sheet_stops(doll, tmp_path):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    with pytest.raises(planes.SheetOverflow, match=str(len(built.faces))):
+        _sheet(model, built, tmp_path, sheet=8)
