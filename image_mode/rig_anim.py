@@ -226,16 +226,11 @@ def _part_hulls(built: rigmod.Rig) -> tuple[np.ndarray, np.ndarray]:
     部品を囲む箱の角を動かすと、細長い部品が斜めに回ったときに箱の角がはみ出して、範囲が大きく出る。26 の向き
     それぞれで一番外の角を選ぶ (立体の外形の近似。本物より少し小さく出ることがあるので、使う側で余白を足す。
     実物のモデルの 202 コマでは、メッシュの範囲より各向き 0.6〜1.2 ボクセル外側だった)。"""
-    corner = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)], np.float64)
     bones, points = [], []
     for k, bone in enumerate(built.bones):
-        cells = built.rest.cells[built.members_v[built.members_p == bone]]
-        if not len(cells):
+        candidates = built.part_points(bone)
+        if not len(candidates):
             continue
-        surface = built.rest.surface[built.members_v[built.members_p == bone]]
-        if surface.any():
-            cells = cells[surface]
-        candidates = (cells[:, None, :] + corner[None]).reshape(-1, 3)
         picks = np.argmax(candidates @ _DIRECTIONS.T, axis=0)
         bones.append(k)
         points.append(candidates[picks])
@@ -248,9 +243,9 @@ def _part_boxes(built: rigmod.Rig) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """geometry のボーンの番号 (Rig.bones の順) → その部品のボクセルを囲む箱 (ボクセルの座標)。"""
     out = {}
     for k, bone in enumerate(built.bones):
-        cells = built.rest.cells[built.members_v[built.members_p == bone]]
-        if len(cells):
-            out[k] = (cells.min(axis=0).astype(np.float64), cells.max(axis=0) + 1.0)
+        points = built.part_points(bone, surface_only=False)
+        if len(points):
+            out[k] = (points.min(axis=0), points.max(axis=0))
     return out
 
 
