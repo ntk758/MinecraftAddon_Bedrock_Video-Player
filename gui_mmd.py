@@ -10,7 +10,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-DETAILS = ("standard", "high", "max")
+DETAILS = ("standard", "high", "max", "mesh")   # mesh はなめらか (三角形)
 DEFAULT_DETAIL = "high"
 PHYSICS = ("off", "light", "standard", "full")
 DEFAULT_PHYSICS = "standard"
@@ -23,7 +23,11 @@ DEFAULT_BACKGROUND = "#202430"   # mmd_video.VideoJob.background の既定 (32, 
 # 水槽の人物のテクスチャの目安 (MiB、細かさごと)。Alicia_solid と 2分ループステップ1 の 10 秒、物理 standard を
 # scripts/bench_mmd_figure.py で測った値 (2026-11-28、この PC。standard = 256x1・high = 256x2・max = 384x2)。
 # モデルで変わるので、画面の見込みは「おおよそ」と書いて出す。
-FIGURE_TEXTURE_MIB = {"standard": 5.33, "high": 17.97, "max": 51.47}
+FIGURE_TEXTURE_MIB = {"standard": 5.33, "high": 17.97, "max": 51.47,
+                      # なめらか (三角形) は 1 枚のシート (既定 2048 × 2048、RGBA)。細かさはシートに合わせて決まるので、いつもこの大きさ
+                      "mesh": 2048 * 2048 * 4 / 2 ** 20}
+# なめらか (三角形) の書き出し方 (image_mode/rig_mesh.py の WRITERS)
+MESH_WRITERS = ("plates", "polymesh")
 KIND_KEYS = (("figure", "kind.show_figure"), ("rendered", "kind.show_video"), ("block", "kind.show_block"))
 
 
@@ -33,7 +37,7 @@ def default_settings() -> dict:
             "figure": True, "rendered": False, "block": False,
             "render_preset": DEFAULT_RENDER, "clip_start": 0.0, "clip_seconds": DEFAULT_CLIP_SECONDS,
             "edges": True, "shadows": True, "background": DEFAULT_BACKGROUND,
-            "detail": DEFAULT_DETAIL, "expressions": True, "physics": DEFAULT_PHYSICS}
+            "detail": DEFAULT_DETAIL, "mesh_writer": "plates", "expressions": True, "physics": DEFAULT_PHYSICS}
 
 
 def validate(settings: dict, song_seconds: float | None = None) -> str | None:
@@ -89,6 +93,7 @@ def glass_settings(settings: dict) -> dict:
             "face_motions": list(settings.get("face_motions") or []), "physics": settings.get("physics", DEFAULT_PHYSICS),
             "camera_motion": settings.get("camera_motion") or None,
             "expressions": bool(settings.get("expressions", True)), "detail": settings.get("detail", DEFAULT_DETAIL),
+            "mesh_writer": settings.get("mesh_writer") if settings.get("mesh_writer") in MESH_WRITERS else "plates",
             "block": bool(settings.get("block", False)), "figure": bool(settings.get("figure", True)),
             "rendered": bool(settings.get("rendered", False)),
             "render_preset": settings.get("render_preset", DEFAULT_RENDER),
@@ -137,6 +142,7 @@ class MmdDialog(tk.Toplevel):
         self.physics_labels = [tr(f"mmd.physics.{key}") for key in PHYSICS]
         self.detail = tk.StringVar(value=self.detail_labels[DETAILS.index(settings["detail"])])
         self.physics = tk.StringVar(value=self.physics_labels[PHYSICS.index(settings["physics"])])
+        self.polymesh = tk.BooleanVar(value=settings.get("mesh_writer") == "polymesh")
 
         row = 0
         files = [
@@ -208,6 +214,10 @@ class MmdDialog(tk.Toplevel):
                      width=28).grid(row=1, column=1, sticky="w", padx=6, pady=(4, 0))
         ttk.Checkbutton(options, text=tr("mmd.expressions"), variable=self.expressions).grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        # なめらか (三角形) を選んだときだけ出す: poly_mesh のチェックと注意
+        self.polymesh_check = ttk.Checkbutton(options, text=tr("mmd.polymesh"), variable=self.polymesh)
+        self.polymesh_notice = ttk.Label(options, text=tr("mmd.polymesh_notice"), wraplength=480, foreground="#555")
+        self.detail.trace_add("write", lambda *_: self._detail_changed())
         row += 1
         ttk.Label(self, text=tr("mmd.notice"), wraplength=520, foreground="#555").grid(
             row=row, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 2))
@@ -218,6 +228,7 @@ class MmdDialog(tk.Toplevel):
         ttk.Button(buttons, text=tr("mmd.cancel"), command=self.destroy).pack(side="left")
         self.bind("<Escape>", lambda _e: self.destroy())
         self._show_changed()
+        self._detail_changed()
         self.grab_set()
 
     def _file_row(self, row, key, variable, types, clearable=False):
@@ -270,6 +281,15 @@ class MmdDialog(tk.Toplevel):
     def _preset(self) -> str:
         return RENDER_CHOICES[self.render_labels.index(self.render_size.get())]
 
+    def _detail_changed(self):
+        if DETAILS[self.detail_labels.index(self.detail.get())] == "mesh":
+            self.polymesh_check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            self.polymesh_notice.grid(row=4, column=0, columnspan=2, sticky="w")
+        else:
+            self.polymesh_check.grid_remove()
+            self.polymesh_notice.grid_remove()
+        self.refresh_estimate()
+
     def _figure_detail(self) -> str | None:
         return DETAILS[self.detail_labels.index(self.detail.get())] if self.figure.get() else None
 
@@ -312,6 +332,7 @@ class MmdDialog(tk.Toplevel):
                 "clip_seconds": self._number(self.clip_seconds, 0.0), "edges": bool(self.edges.get()),
                 "shadows": bool(self.shadows.get()), "background": self.background,
                 "detail": DETAILS[self.detail_labels.index(self.detail.get())],
+                "mesh_writer": "polymesh" if self.polymesh.get() else "plates",
                 "expressions": bool(self.expressions.get()),
                 "physics": PHYSICS[self.physics_labels.index(self.physics.get())]}
 

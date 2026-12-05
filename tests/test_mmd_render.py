@@ -463,3 +463,43 @@ def test_without_ffprobe_the_check_uses_ffmpeg(tmp_path):
     probe = report["probe"]
     assert probe["frames"] == 10 and (probe["width"], probe["height"]) == (96, 64)
     assert abs(probe["video_duration"] - 1.0) < 0.15 and abs(probe["audio_duration"] - 1.0) < 0.1
+
+
+# --- 三角形の人物のテクスチャに焼き込む色 (docs/superpowers/plans/2026-12-05-mmd-mesh-figure.md の Task 5) ---
+
+def _one_triangle_scene(tmp_path, texture=None, toon=-1, shared_toon=-1):
+    from types import SimpleNamespace
+    from PIL import Image
+    names = []
+    if texture is not None:
+        Image.fromarray(texture, "RGBA").save(tmp_path / "t.png")
+        names.append("t.png")
+    model = SimpleNamespace(
+        positions=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32),
+        normals=np.array([[0, 0, -1]] * 3, np.float32),
+        uvs=np.array([[0.25, 0.25], [0.75, 0.25], [0.25, 0.75]], np.float32),
+        faces=np.array([[0, 1, 2]]), textures=names,
+        materials=[{"diffuse": (0.5, 0.5, 0.5, 1.0), "ambient": (0.2, 0.2, 0.2), "face_count": 3,
+                    "texture": 0 if names else -1, "toon": toon, "shared_toon": shared_toon}])
+    return mmd_render.Scene(model, tmp_path)
+
+
+def test_bake_colours_without_shade_is_the_base_colour(tmp_path):
+    texture = np.array([[[255, 0, 0, 255], [0, 255, 0, 255]], [[0, 0, 255, 255], [255, 255, 255, 128]]], np.uint8)
+    scene = _one_triangle_scene(tmp_path, texture)
+    bary = np.array([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]])
+    colour, alpha = mmd_render.bake_colours(scene, np.zeros(3, np.int64), bary, np.array([[0, 0, -1.0]] * 3), shade=False)
+    base = np.clip(0.5 * mmd_render.LIGHT_COLOUR + 0.2, 0, 1)
+    assert np.allclose(colour, [[base, 0, 0], [0, base, 0], [0, 0, base]], atol=1e-5)
+    assert np.allclose(alpha, 1.0)
+
+
+def test_bake_colours_with_shade_darkens_the_side_away_from_the_light(tmp_path):
+    scene = _one_triangle_scene(tmp_path, shared_toon=0)
+    to_light = -np.asarray(mmd_render.LIGHT_DIRECTION) / np.linalg.norm(mmd_render.LIGHT_DIRECTION)
+    normals = np.array([to_light, -to_light])
+    bary = np.full((2, 3), 1 / 3)
+    lit, _ = mmd_render.bake_colours(scene, np.zeros(2, np.int64), bary, normals, shade=True)
+    flat, _ = mmd_render.bake_colours(scene, np.zeros(2, np.int64), bary, normals, shade=False)
+    assert np.allclose(lit[0], flat[0])
+    assert np.allclose(lit[1], flat[1] * np.asarray(mmd_render.SHARED_TOON_SHADOW), atol=1e-5)

@@ -401,8 +401,13 @@ def ancestors(parents, bone: int) -> list[int]:
 
 def needed_bones(parents, rest: RestVoxels) -> list[int]:
     """部品のあるボーンと、その祖先。親が先に来る順 (根からの深さの順)。"""
+    return needed_bones_of(parents, rest.bone)
+
+
+def needed_bones_of(parents, owners) -> list[int]:
+    """部品のあるボーン (owners の値) と、その祖先。親が先に来る順 (根からの深さの順)。"""
     need = set()
-    for bone in np.unique(rest.bone).tolist():
+    for bone in np.unique(np.asarray(owners)).tolist():
         need.add(bone)
         need.update(ancestors(parents, bone))
     return sorted(need, key=lambda b: (len(ancestors(parents, b)), b))
@@ -412,10 +417,18 @@ def subtree_boxes(parents, rest: RestVoxels, bones: list[int]) -> dict[int, tupl
     """ボーンごとに、そのボーンと子孫の部品のボクセルを囲む箱 (MMD の座標の (最小, 最大))。"""
     corners = rest.grid.to_mmd(np.concatenate([rest.cells, rest.cells + 1]))
     owner = np.concatenate([rest.bone, rest.bone])
+    return subtree_boxes_of(parents, owner, corners, bones)
+
+
+def subtree_boxes_of(parents, owner, points, bones: list[int]) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+    """ボーンごとに、そのボーンと子孫の部品の点 (MMD の座標 (N, 3)。owner (N,) がその点の部品のボーン) を囲む箱
+    (MMD の座標の (最小, 最大))。bones は親が先の順。"""
+    owner = np.asarray(owner)
+    points = np.asarray(points, np.float64)
     boxes = {}
-    for bone in np.unique(rest.bone).tolist():
-        points = corners[owner == bone]
-        boxes[bone] = (points.min(axis=0), points.max(axis=0))
+    for bone in np.unique(owner).tolist():
+        chosen = points[owner == bone]
+        boxes[bone] = (chosen.min(axis=0), chosen.max(axis=0))
     for bone in reversed(bones):  # 深い方から親へ広げる
         if bone not in boxes:
             continue
@@ -559,6 +572,9 @@ def part_members(rest: RestVoxels, target: dict[int, int], overlap: int = DEFAUL
     return members_v, members_p
 
 
+_CORNERS = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)], np.float64)
+
+
 @dataclass
 class Rig:
     """骨で動かす人物の、部品とボーン。bones は geometry に入れるボーン (PMX の番号、親が先)、parents はその親
@@ -580,6 +596,17 @@ class Rig:
     @property
     def grid(self) -> RestGrid:
         return self.rest.grid
+
+    def part_points(self, bone: int, surface_only: bool = True) -> np.ndarray:
+        """部品 bone の外側の点 (ボクセルの座標 (M, 3)): ボクセルの 8 つの角。surface_only なら表面のボクセルだけ
+        (表面が無ければ全部)。rig_anim の踊りの範囲と回る半径の計算が使う (三角形の人物も同じ名前で持つ)。"""
+        members = self.members_v[self.members_p == bone]
+        cells = self.rest.cells[members]
+        if surface_only and len(cells):
+            surface = self.rest.surface[members]
+            if surface.any():
+                cells = cells[surface]
+        return (cells[:, None, :] + _CORNERS[None]).reshape(-1, 3).astype(np.float64)
 
 
 def motion_frames(tracks: dict, rate: float) -> np.ndarray:

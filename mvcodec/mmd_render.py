@@ -435,6 +435,46 @@ def _fragment_alpha(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray) -> np.ndarra
     return alpha
 
 
+def _toon_shade(scene: Scene, m: int, v: np.ndarray) -> np.ndarray:
+    """材質 m のトゥーンの色 (N, 3)。v は陰の側への位置 (0 が光の側、1 が陰の側)。材質にトゥーンが無ければ呼ばない。"""
+    toon = scene.toon[m]
+    if isinstance(toon, str):
+        t = np.clip((0.5 - v) / TOON_SOFTNESS + 0.5, 0.0, 1.0)[:, None]
+        shade = t + (1 - t) * np.asarray(SHARED_TOON_SHADOW, np.float32)
+    else:
+        rows = np.clip((v * (len(toon) - 1)).astype(np.int64), 0, len(toon) - 1)
+        shade = toon[rows]
+    return _tint(shade, scene.toon_mul[m, :3], scene.toon_add[m, :3])
+
+
+def bake_colours(scene: Scene, faces: np.ndarray, bary: np.ndarray, normals: np.ndarray, *, shade: bool,
+                 light_direction=LIGHT_DIRECTION, light_colour: float = LIGHT_COLOUR) -> tuple[np.ndarray, np.ndarray]:
+    """テクスチャに焼き込む色 (N, 3。0〜1) とアルファ (N,)。faces はモデルの面の番号、bary はその面の 3 頂点の重心座標、
+    normals は MMD の座標の法線 (N, 3)。_shade と同じ式の、カメラに依らない所だけ: clip(diffuse × 光 + ambient) ×
+    テクスチャ。shade が真なら、光の向きと法線でトゥーンも掛ける。スフィア・鏡面・影は無し (見る向きと姿勢で変わる)。"""
+    faces = np.asarray(faces, np.int64)
+    bary = np.asarray(bary, np.float64)
+    material = scene.face_material[faces]
+    base = np.clip(scene.diffuse[material, :3] * light_colour + scene.ambient[material], 0.0, 1.0).astype(np.float32)
+    alpha = scene.diffuse[material, 3].astype(np.float32).copy()
+    uv = np.einsum("nk,nkj->nj", bary, scene.uvs[scene.model.faces[faces]].astype(np.float64))
+    if shade:
+        normal = np.asarray(normals, np.float64)
+        normal = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        to_light = -np.asarray(light_direction, np.float64) / np.linalg.norm(light_direction)
+        lit = np.clip(normal @ to_light, -1.0, 1.0)
+    for m in np.unique(material):
+        sel = np.nonzero(material == m)[0]
+        texture = scene.material_texture[m]
+        if texture is not None:
+            texel = _tint(_sample(texture, uv[sel]), scene.texture_mul[m], scene.texture_add[m])
+            base[sel] *= texel[:, :3]
+            alpha[sel] *= texel[:, 3]
+        if shade and scene.toon[m] is not None:
+            base[sel] *= _toon_shade(scene, m, np.clip(0.5 - lit[sel] * 0.5, 0.0, 1.0))
+    return np.clip(base, 0.0, 1.0), np.clip(alpha, 0.0, 1.0)
+
+
 def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSettings,
            light_cam: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """画素の色 (N, 3) とアルファ (N,) (MMD の既定のシェーダーに近い式)。"""
@@ -485,13 +525,7 @@ def _shade(mesh: _Mesh, tri: np.ndarray, bary: np.ndarray, settings: RenderSetti
             v = np.clip(0.5 - lit[sel] * 0.5, 0.0, 1.0)
             if occ is not None:
                 v = v + (1.0 - v) * occ[sel]   # 影の中はトゥーンの陰の側へ
-            if isinstance(toon, str):
-                t = np.clip((0.5 - v) / TOON_SOFTNESS + 0.5, 0.0, 1.0)[:, None]
-                shade = t + (1 - t) * np.asarray(SHARED_TOON_SHADOW, np.float32)
-            else:
-                rows = np.clip((v * (len(toon) - 1)).astype(np.int64), 0, len(toon) - 1)
-                shade = toon[rows]
-            base[sel] *= _tint(shade, scene.toon_mul[m, :3], scene.toon_add[m, :3])
+            base[sel] *= _toon_shade(scene, m, v)
         elif occ is not None:
             base[sel] *= 1.0 - occ[sel, None] * (1.0 - np.asarray(SHARED_TOON_SHADOW, np.float32))
         if scene.shininess[m] > 0 and scene.specular[m].any():
