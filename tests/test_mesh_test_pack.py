@@ -47,8 +47,18 @@ def test_each_poly_variant_has_one_poly_mesh_and_a_reference_plate(tmp_path):
         mesh = meshes[0]
         assert mesh["normalized_uvs"] is False
         assert len(mesh["positions"]) == len(mesh["normals"]) == len(mesh["uvs"])
-        assert all(len(poly) == 3 for poly in mesh["polys"])
+        assert all(len(poly) == 4 and poly[3] == poly[2] for poly in mesh["polys"])
         assert any(cube.get("uv", {}).get("north") for bone in bones for cube in bone.get("cubes", []))
+        # 1 回目の実機の確かめでは、cube と同じボーンに入れた 3 頂点の poly_mesh が描かれなかった。ボーンを分ける
+        assert not any("cubes" in bone for bone in bones if "poly_mesh" in bone)
+
+
+def test_the_triangle_check_keeps_three_corner_polys_in_a_bone_of_their_own(tmp_path):
+    files = _files(tmp_path)
+    bones = _bones(_find(files, "screen_poly_tri_a.geo.json"))
+    meshes = [bone for bone in bones if "poly_mesh" in bone]
+    assert len(meshes) == 1 and "cubes" not in meshes[0]
+    assert all(len(poly) == 3 for poly in meshes[0]["poly_mesh"]["polys"])
 
 
 def test_poly_variants_differ_only_in_their_convention(tmp_path):
@@ -71,3 +81,11 @@ def test_light_test_uses_the_world_light(tmp_path):
     assert all("ignore_lighting" not in c for c in controllers.values())
     other = _find(files, "screen_rot_test_a.render_controllers.json")["render_controllers"]
     assert all(c.get("ignore_lighting") for c in other.values())
+
+
+def test_poly_checks_show_the_poly_bone_too(tmp_path):
+    files = _files(tmp_path)
+    for video_id in ["poly_0", "poly_3", "poly_tri"]:
+        controllers = _find(files, f"screen_{video_id}_a.render_controllers.json")["render_controllers"]
+        rules = [rule for c in controllers.values() for rule in c.get("part_visibility", [])]
+        assert rules and all(set(rule) == {"*"} and rule["*"] is not False for rule in rules)

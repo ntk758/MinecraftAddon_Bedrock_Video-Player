@@ -38,6 +38,14 @@ def test_there_are_sixteen_candidates_and_the_default_is_one_of_them():
     assert mesh_geom.DEFAULT_CONVENTION in mesh_geom.CONVENTIONS
 
 
+def test_the_default_is_the_convention_measured_in_game():
+    """実機 (2026-12-05 の録画): 八面体が閉じ、色の並びも合ったのは候補 5 (x と z の符号が逆)。
+    y の符号は八面体では区別できず、閉じない八面体の形 (奥の 2 列) を計算と比べて決めた。
+    Blockbench が cube の x・y の角度の符号を変え、x の軸を鏡に映して読むのとも合う。"""
+    assert mesh_geom.DEFAULT_CONVENTION == mesh_geom.RotationConvention("xyz", (-1, 1, -1))
+    assert mesh_geom.CONVENTIONS.index(mesh_geom.DEFAULT_CONVENTION) == 5
+
+
 def test_triangle_frame_puts_the_longest_edge_on_u_and_the_apex_inside():
     f = mesh_geom.triangle_frame(np.array([[0, 0, 0], [4, 0, 0], [1, 2, 0]], float))   # 辺は 4・√13・√5
     assert (f.length, f.apex, f.height) == pytest.approx((4.0, 1.0, 2.0))

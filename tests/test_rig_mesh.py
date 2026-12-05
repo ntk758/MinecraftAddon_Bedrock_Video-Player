@@ -357,7 +357,10 @@ def test_polymesh_bones_hold_every_triangle_once(knee_doll, tmp_path):
         assert len(m["positions"]) == len(m["normals"]) == len(m["uvs"]) == 3 * len(m["polys"])
         assert np.isfinite(np.array(m["positions"], float)).all() and np.isfinite(np.array(m["uvs"], float)).all()
         assert np.allclose(np.linalg.norm(np.array(m["normals"], float), axis=1), 1, atol=1e-3)
-        assert all(len(poly) == 3 and all(len(set(corner)) == 1 for corner in poly) for poly in m["polys"])
+        # 実機では、3 頂点の poly は描かれず (試験用のアドオンの F)、4 頂点の poly は描かれた (球)。
+        # 三角形は、3 つ目の頂点を繰り返した 4 頂点で書く
+        assert all(len(poly) == 4 and poly[3] == poly[2] and all(len(set(corner)) == 1 for corner in poly)
+                   for poly in m["polys"])
     assert not any("cubes" in b for b in figure["bones"])
 
 

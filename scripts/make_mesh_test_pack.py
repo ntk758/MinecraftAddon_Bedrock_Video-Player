@@ -8,16 +8,20 @@
   (image_mode/mesh_geom.py の CONVENTIONS) で 4×4 に並べたもの。正しい候補だけ、八面体が閉じて見える
   (ほかは板が飛び出したり、すき間が開いたりする)。八面体の右手前の 2 本の柱 (紫と水色) の高さ (段の数 1〜4) が番号:
   番号 = (紫 - 1) * 4 + (水色 - 1)。
-- poly_0〜poly_3: 文字 F を描いた正方形を poly_mesh で 1 つずつ (POLY_VARIANTS の番号)。poly_mesh のボーンの pivot は
-  1 ブロック上 (0, 16, 0)。右隣に、同じ絵を軸にそろった板 (実機で確かめ済みの north の面) で置いてある。
+- poly_0〜poly_3: 文字 F を描いた正方形を poly_mesh で 1 つずつ (POLY_VARIANTS の番号)。poly_mesh は、cube の無い
+  自分のボーン (POLY_BONE。pivot は 1 ブロック上の (0, 16, 0)) に入れ、三角形は 3 つ目の頂点を繰り返した 4 頂点で書く。
+  右隣に、同じ絵を軸にそろった板 (実機で確かめ済みの north の面) で置いてある。
   正しい候補だけ、F が右隣の板と同じ高さ・同じ向きになる。
+- poly_tri: poly_0 と同じ F を、3 頂点の poly で書いたもの (cube の無い自分のボーン)。見えるかどうか。
 - poly_light: 法線つきの球 (poly_mesh)。ゲームの光 (lighting world) で描く。上が明るく下が暗ければ、法線の向きが合っている。
 
-答え (八面体が閉じた番号・F が合った番号・球の明るい側) は、計画の Task 9 で既定値に入れる。
+1 回目 (2026-12-05) の答え: 八面体は候補 5、球は明るさが変わらない (法線の陰は出ない)。cube と同じボーンに入れた
+3 頂点の poly の F は、どの候補でも見えなかった (それで poly_0〜3 を今の形に変え、poly_tri を足した)。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
@@ -43,6 +47,7 @@ STEP = 2.0            # 番号の柱の 1 段の高さ
 SQUARE = 16.0         # F の正方形の 1 辺
 F_PIXELS = 32
 POLY_PIVOT = (0.0, 16.0, 0.0)
+POLY_BONE = "p0"
 
 
 def solid(colour, size: int = 4) -> np.ndarray:
@@ -152,8 +157,9 @@ def _square_uvs(place: planes.Placement, v_down: bool, sheet_height: int) -> lis
     return out
 
 
-def poly_figure(number: int) -> dict:
-    """POLY_VARIANTS[number] の poly_mesh の F と、右隣の板の F (ボーン f0。pivot は POLY_PIVOT)。"""
+def poly_figure(number: int, quads: bool = True) -> dict:
+    """POLY_VARIANTS[number] の poly_mesh の F (ボーン POLY_BONE。pivot は POLY_PIVOT) と、右隣の板の F (ボーン f0)。
+    quads なら三角形を 3 つ目の頂点を繰り返した 4 頂点で書く。"""
     space, v_dir = POLY_VARIANTS[number]
     images = [f_image(), solid(PURPLE), solid(CYAN)]
 
@@ -168,10 +174,13 @@ def poly_figure(number: int) -> dict:
                 "normals": [[0, 0, -1]] * 4,
                 "uvs": [[planes._num(v) for v in uv] for uv in uvs],
                 "polys": [[[0, 0, 0], [1, 1, 1], [2, 2, 2]], [[0, 0, 0], [2, 2, 2], [3, 3, 3]]]}
+        if quads:
+            mesh["polys"] = [poly + [poly[-1]] for poly in mesh["polys"]]
         reference = {"origin": [2, 0, 0], "size": [SQUARE, SQUARE, 0],
                      "uv": {"north": {"uv": [f_place.x, f_place.y], "uv_size": [F_PIXELS, F_PIXELS]}}}
         cubes = [reference] + pillars((SQUARE + 6, 0.0, -4.0), 1, number + 1, places[1], places[2])
-        return [{"name": "f0", "pivot": list(POLY_PIVOT), "cubes": cubes, "poly_mesh": mesh}]
+        return [{"name": "f0", "pivot": [0, 0, 0], "cubes": cubes},
+                {"name": POLY_BONE, "parent": "f0", "pivot": list(POLY_PIVOT), "poly_mesh": mesh}]
 
     return _figure(images, build, (3.0, 1.0, 1.5))
 
@@ -211,6 +220,18 @@ def _entry(video_id: str, title: str, figure: dict, **extra) -> dict:
             "wall_video": None, "audio": None, **extra}
 
 
+def show_every_bone(files: dict, video_id: str) -> None:
+    """video_id の人物の render controller を、全部のボーンをいつも見せる形にする (f0 だけでなく POLY_BONE も)。"""
+    name = next(n for n in files if n.endswith(f"screen_{video_id}_a.render_controllers.json"))
+    data = json.loads(files[name])
+    for controller in data["render_controllers"].values():
+        visibility = controller.get("part_visibility", [])
+        shown = [rule["f0"] for rule in visibility if "f0" in rule]
+        if shown:
+            controller["part_visibility"] = [{"*": shown[0].replace("v.fig == 0 && ", "")}]
+    files[name] = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+
+
 def main(argv=None) -> int:
     use_utf8_for_pipes()
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -221,9 +242,12 @@ def main(argv=None) -> int:
     entries = [_entry("rot_test", "cube rotation (16 candidates)", rotation_figure())]
     entries += [_entry(f"poly_{n}", f"poly_mesh {space} / v {v}", poly_figure(n))
                 for n, (space, v) in enumerate(POLY_VARIANTS)]
+    entries.append(_entry("poly_tri", "poly_mesh with 3-corner polys", poly_figure(0, quads=False)))
     entries.append(_entry("poly_light", "poly_mesh normals (world light)", sphere_figure(), lighting="world"))
     files, _report = convert_image_mode.build_glass_files(entries, namespace="bvpimg", pack_name=args.pack_name,
                                                           log=lambda *_a, **_k: None)
+    for video_id in [f"poly_{n}" for n in range(len(POLY_VARIANTS))] + ["poly_tri"]:
+        show_every_bone(files, video_id)
     output.parent.mkdir(parents=True, exist_ok=True)
     write_file_atomic(output, convert_image_mode.zip_bytes(files))
     print(f"出力: {output}")

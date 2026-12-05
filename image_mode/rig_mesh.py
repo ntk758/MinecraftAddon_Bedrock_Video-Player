@@ -565,7 +565,9 @@ def _poly_mesh(indices, sheet: MeshSheet, mapping: planes.FaceMapping, pivot) ->
         positions += [[planes._num(v) for v in p] for p in points]
         normals += [[planes._num(v) for v in n] for n in normal]
         uvs += [[planes._num(v) for v in p] for p in uv]
-        polys.append([[base, base, base], [base + 1, base + 1, base + 1], [base + 2, base + 2, base + 2]])
+        # 3 つ目の頂点を繰り返した 4 頂点 (実機で 3 頂点の poly は描かれなかった)
+        polys.append([[base, base, base], [base + 1, base + 1, base + 1], [base + 2, base + 2, base + 2],
+                      [base + 2, base + 2, base + 2]])
     return {"normalized_uvs": False, "positions": positions, "normals": normals, "uvs": uvs, "polys": polys}
 
 

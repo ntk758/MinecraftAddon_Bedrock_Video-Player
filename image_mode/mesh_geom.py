@@ -8,8 +8,8 @@ docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md の 3 章。座標�
 - plate_cube: 板の cube (origin = 長い辺の始まり、pivot も同じ点、rotation = 平面の向き)
 - plate_corners: cube の north の面の 4 隅 (テストと確かめ用)
 
-cube の rotation の値の向き (軸の順と符号) は文書に書いてなく、このリポジトリに cube を回した例も無い。
-候補 (CONVENTIONS) を並べた試験用のアドオン (scripts/make_mesh_test_pack.py) を実機で見て決める。
+cube の rotation の値の向き (軸の順と符号) は文書に書いてないので、候補 (CONVENTIONS) を並べた試験用のアドオン
+(scripts/make_mesh_test_pack.py) を実機で見て決めた (DEFAULT_CONVENTION)。
 north の面の UV は u が +x、v が −y (planes.FaceMapping の north_u。実機で確かめ済み)。
 """
 from __future__ import annotations
@@ -35,8 +35,10 @@ class RotationConvention:
 
 CONVENTIONS = [RotationConvention(order, (sx, sy, sz)) for order in ("xyz", "zyx")
                for sx in (1, -1) for sy in (1, -1) for sz in (1, -1)]
-# 推測 (文書の「x-then-y-then-z」をそのまま読んだもの)。実機の結果で直す (計画の Task 9)
-DEFAULT_CONVENTION = RotationConvention("xyz", (1, 1, 1))
+# 実機で確かめた決まり (2026-12-05。CONVENTIONS の 5 番): x を先に回し、x と z の角度の符号が逆。
+# 試験用のアドオンの八面体が閉じて色も合った候補と、閉じない八面体の形の計算の比べから決めた
+# (docs/research/mmd_mesh_runtime_2026-12.md)
+DEFAULT_CONVENTION = RotationConvention("xyz", (-1, 1, -1))
 
 
 def _rx(a: float) -> np.ndarray:
