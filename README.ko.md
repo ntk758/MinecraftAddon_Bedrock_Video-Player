@@ -76,7 +76,7 @@
 
 **C. Windows에서 변환하기 (더 빠르고 옵션이 많음)**
 1. [최신 릴리스](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)에서 받은 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`의 압축을 풀고 `BlockVideoPlayer.exe`를 실행합니다(Python 불필요).
-2. FFmpeg는 따로 필요합니다: `winget install Gyan.FFmpeg`를 실행하거나 `ffmpeg.exe`를 EXE 옆에 두세요.
+2. FFmpeg는 zip에 들어 있으므로(EXE 옆의 `ffmpeg.exe`) 따로 설치할 필요가 없습니다. v6.44.0 이하 버전은 따로 필요합니다: `winget install Gyan.FFmpeg`를 실행하세요.
 3. 처음 실행할 때 나오는 안내가 PC(FFmpeg, GPU, 메모리, 남은 공간, Minecraft)를 점검하고, 동영상에 맞는 설정을 추천하고, 재생하는 명령어를 알려 줍니다. 안내 없이 하려면: *동영상 추가* → *영상 비율에 맞추기* → *.mcaddon 만들기*. **재생 부하 예상**이 *무거움*이면 크기나 fps를 낮추세요.
 4. 문제가 생기면 [알려진 문제](docs/KNOWN_ISSUES.md)(일본어)를 보세요.
 
@@ -191,7 +191,7 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 
 - **Minecraft 베드락 1.26.10 이상**(Windows, 스마트폰, 콘솔). 안정판 Script API(`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0)만 사용하므로 실험적 기능 토글은 필요 없습니다. 1.21.80~1.26.0에서는 웹 변환기의 *Minecraft 버전*을 1.21.80~1.26.0으로 설정해서 만드세요(치트와 `/scriptevent` 필요).
 - **테스트 환경**: Windows 11 PC 한 대. 스마트폰, 콘솔, Realms, 멀티플레이는 아직 테스트하지 않았습니다([호환성](docs/COMPATIBILITY.md), 일본어).
-- **Windows 앱**: Windows 10 또는 11. FFmpeg는 따로 필요합니다.
+- **Windows 앱**: Windows 10 또는 11. FFmpeg가 포함되어 있습니다.
 - **웹 변환기**: 최신 브라우저. 설치할 것이 없습니다.
 - **소스에서 실행**: Python 3.12와 FFmpeg(PATH에 있거나 `video_player_gui.py` 옆). 명령줄은 Linux에서도 동작합니다.
 
@@ -219,5 +219,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 크레딧과 라이선스
 
 - MIT 라이선스([LICENSE](LICENSE)).
+- Windows 앱에는 FFmpeg(GPLv3, gyan.dev 빌드)가 들어 있습니다. 라이선스와 소스를 받는 곳은 EXE 옆의 `ffmpeg-license/`에 있고, FFmpeg 소스는 릴리스에 첨부되어 있습니다.
 - 미리보기 영상: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - 쇼케이스의 MMD: Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)). 애드온에는 모델 파일이 아니라 모델로 만든 결과물만 들어 있습니다. 댄스: CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu).

@@ -82,7 +82,7 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 **C. Convert on Windows (faster, more options)**
 1. Unzip `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and run `BlockVideoPlayer.exe` (no Python needed).
-2. FFmpeg is needed separately: run `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` next to the EXE.
+2. FFmpeg comes in the zip (`ffmpeg.exe` next to the EXE), so there is nothing else to install. Releases up to v6.44.0 need it separately: run `winget install Gyan.FFmpeg`.
 3. The first-run guide checks your PC (FFmpeg, GPU, memory, free space, Minecraft), suggests settings for your video and tells you the commands to play it. Without the guide: *Add video* → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 4. If something goes wrong, see [known issues](docs/KNOWN_ISSUES.md) (Japanese).
 
@@ -197,7 +197,7 @@ The old form `/scriptevent badapple:setup` still works, with cheats on.
 
 - **Minecraft Bedrock 1.26.10 or later** (Windows, phones, consoles). Only the stable Script API is used (`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0), so no experimental toggles are needed. For 1.21.80 to 1.26.0, build with the web converter's *Minecraft version* set to 1.21.80–1.26.0 (cheats and `/scriptevent` needed).
 - **Tested** on one Windows 11 PC. Phones, consoles, Realms and multiplayer are not tested yet ([compatibility](docs/COMPATIBILITY.md), Japanese).
-- **Windows app**: Windows 10 or 11. FFmpeg is needed separately.
+- **Windows app**: Windows 10 or 11. FFmpeg is included.
 - **Web converter**: a current browser; nothing to install.
 - **From source**: Python 3.12 and FFmpeg (on PATH or next to `video_player_gui.py`); the command line also runs on Linux.
 
@@ -225,5 +225,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Credits and license
 
 - MIT License ([LICENSE](LICENSE)).
+- The Windows app includes FFmpeg (GPLv3, the gyan.dev build). Its license and where to get the source are in `ffmpeg-license/` next to the EXE; the FFmpeg source is attached to the release.
 - Preview footage: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) and [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD in the showcase: Alicia Solid (ニコニ立体ちゃん, [terms](https://3d.nicovideo.jp/alicia/rule.html)); the add-on contains only what was made from the model, not the model file. Dance: the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

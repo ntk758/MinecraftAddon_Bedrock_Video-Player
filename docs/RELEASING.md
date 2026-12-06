@@ -5,8 +5,11 @@
 版を上げる変更 (下の 1) を main に入れて CI が成功したら、版のタグを push するだけで
 [.github/workflows/release.yml](../.github/workflows/release.yml) が次を行い、GitHub のリリースを作る。
 
-- **EXE**: GitHub Actions の Windows (Python 3.12) で `build_standalone.py` (DirectML 版の PyTorch と onnxruntime を同梱)。
-  EXE の変換モード (`--run-converter`) で画像 1 枚を変換できることを確かめてから zip にする。
+- **EXE**: GitHub Actions の Windows (Python 3.12) で `build_standalone.py` (DirectML 版の PyTorch と onnxruntime、FFmpeg を同梱)。
+  EXE の変換モード (`--run-converter`) で画像 1 枚を変換できることと、PATH に別の FFmpeg が無い状態で、同梱の FFmpeg だけで
+  動画 1 本を変換できること (EXE の隣に `ffmpeg.exe`・`ffmpeg-license/` があること) を確かめてから zip にする。
+- **FFmpeg のソース**: 同梱の FFmpeg の本体のソース (`ffmpeg-<版>.tar.xz`) を `python ffmpeg_bundle.py source` で取ってきて
+  SHA-256 を確かめ、リリースに添付する (GPL。外部ライブラリのソースは添付せず、`ffmpeg-license/NOTICE.txt` で案内する)。
 - **サンプル**: 前のリリースの `sample`・`sample-3d`・`showcase` を、データ (変換した映像・音声・サムネイル) はそのままで、
   アドオンの部分 (main.js・codec.js・manifest・翻訳・版) だけを今の版にして作り直す (`scripts/repack_addon.py`)。
   パック名が同じなので UUID も同じで、上書きで更新できる。**データの形式を変えた版では使えない** (そのときは手で作る)。
@@ -41,17 +44,18 @@ git tag v6.31.0 && git push origin v6.31.0
 2. **自動テスト**: `pytest -q` がすべて成功し、`main` の CI が成功していること。
 3. **サンプルを作る**: GUI (またはビルド用のスクリプト) でサンプル (平面) と 3D サンプルの `.mcaddon` を作る。
 4. **モックで再生**: `tests/js/drive_main.mjs` でサンプルを最後まで再生し、最終画面が参照デコーダと一致すること。
-5. **EXE を作る**: Python 3.12 + DirectML の環境で `python build_standalone.py`、`dist/BlockVideoPlayer` を
-   `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` に圧縮。EXE を起動して 1 本変換できること。
+5. **EXE を作る**: Python 3.12 + DirectML の環境で `python build_standalone.py` (FFmpeg を取ってきて EXE の隣に置く)、
+   `dist/BlockVideoPlayer` を `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` に圧縮。EXE を起動して 1 本変換できること。
+   FFmpeg のソースは `python ffmpeg_bundle.py source .` で取ってくる。
 6. **実機で確かめる**: [TESTING.md](TESTING.md) の「実機テスト」を少なくとも 1 端末で行い、「リリースごとの記録」に書く。
    確かめられなかったときは「未確認」と書く (確かめたことにしない)。
 7. **チェックサム**: 成果物の SHA-256 を `SHA256SUMS.txt` に書き、リリースに一緒に添付する。
    ```bash
-   sha256sum BlockVideoPlayer-*.zip BlockVideoPlayer-*.mcaddon > SHA256SUMS.txt
+   sha256sum BlockVideoPlayer-*.zip BlockVideoPlayer-*.mcaddon ffmpeg-*.tar.xz > SHA256SUMS.txt
    ```
-   (PowerShell: `Get-FileHash BlockVideoPlayer-* -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt`)
+   (PowerShell: `Get-FileHash BlockVideoPlayer-*, ffmpeg-*.tar.xz -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt`)
 8. **タグとリリース**: `git tag vX.Y.Z` → `git push origin vX.Y.Z` →
-   `gh release create vX.Y.Z <zip> <sample> <sample-3d> SHA256SUMS.txt --title ... --notes-file ...`。
+   `gh release create vX.Y.Z <zip> <sample> <sample-3d> ffmpeg-<版>.tar.xz SHA256SUMS.txt --title ... --notes-file ...`。
    リリースノートは CHANGELOG の該当部分 + ダウンロードの案内 + 確認の結果 (TESTING.md の記録) にする。
 9. **配布サイト**: CurseForge にショーケース版の `.mcaddon` を更新 (MCPEDL は CurseForge から同期)。
    説明文は [docs/store/curseforge.md](store/curseforge.md) (英語) と [docs/store/crafterscolony_ja.md](store/crafterscolony_ja.md)
@@ -60,3 +64,19 @@ git tag v6.31.0 && git push origin v6.31.0
 
 GitHub はリリースの各ファイルの SHA-256 を自動で表示する (`gh release view vX.Y.Z --json assets` の `digest`) ので、
 `SHA256SUMS.txt` が無い古い版でも、利用者はそれと比べて確かめられます。
+
+## FFmpeg の版を上げるとき
+
+Windows 版に同梱する FFmpeg は `ffmpeg_bundle.py` で固定している (gyan.dev の release essentials。GPL 版。人物の切り抜きが
+libx264 を使うので LGPL 版は使えない)。版を上げるときは:
+
+1. `ffmpeg_bundle.py` の `VERSION`・`BUILD_SHA256`・`BUILD_SIZE`・`SOURCE_SHA256`・`FFMPEG_COMMIT` を新しい版のものにする。
+   - `BUILD_SHA256`: gyan.dev の `https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-<版>-essentials_build.zip.sha256` と、
+     `gh api repos/GyanD/codexffmpeg/releases/tags/<版> --jq '.assets[] | "\(.name) \(.digest)"'` の digest が一致すること。
+   - `SOURCE_SHA256`: `https://ffmpeg.org/releases/ffmpeg-<版>.tar.xz` と `.asc` を落とし、FFmpeg の鍵
+     (`https://ffmpeg.org/ffmpeg-devel.asc`、指紋 `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8`) で
+     `gpg --verify` が "Good signature" になったファイルの SHA-256。
+   - `FFMPEG_COMMIT`: gyan.dev のページの、その版のビルドの元のコミット。
+2. 手元で `python build_standalone.py` を動かし、PATH に別の FFmpeg が無い状態で EXE で動画を 1 本変換する
+   (release.yml の「Convert one video with the bundled FFmpeg」と同じ手順)。
+3. CHANGELOG に FFmpeg の版を上げたことを書く。

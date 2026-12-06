@@ -33,7 +33,7 @@
 
 | 環境 | 状態 | メモ |
 |---|---|---|
-| Windows 11 + EXE (`BlockVideoPlayer-*-windows-x64.zip`) | ✅ | Python 不要 (FFmpeg は別に必要)。作者の PC (AMD RX 9070 XT、DirectML) と CPU 変換で確認 |
+| Windows 11 + EXE (`BlockVideoPlayer-*-windows-x64.zip`) | ✅ | Python 不要。FFmpeg 9.1 を同梱 (v6.44.0 までは別に必要)。作者の PC (AMD RX 9070 XT、DirectML) と CPU 変換で確認 |
 | Windows 11 + Python 3.12 | ✅ | 作者の PC で GUI・CLI を確認 (CPU と AMD の DirectML)。NVIDIA (CUDA)・Intel・Windows 10 は未確認 ⚠️ |
 | Windows + Python 3.13 | ✅ (CPU のみ) | DirectML は 3.12 まで |
 | Linux (Ubuntu) + Python 3.12 | 🧪 | CI で CLI と全テストを毎回実行 (CPU)。GUI は Tkinter があれば動く想定 |
