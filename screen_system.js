@@ -62,6 +62,14 @@ export function boxContains(box, p) {
   return p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1 && p.z >= box.z0 && p.z <= box.z1;
 }
 
+/** 点から箱 (両端を含む) までのいちばん近い距離。箱の中なら 0。 */
+export function distanceToBox(box, p) {
+  const dx = Math.max(box.x0 - p.x, 0, p.x - box.x1);
+  const dy = Math.max(box.y0 - p.y, 0, p.y - box.y1);
+  const dz = Math.max(box.z0 - p.z, 0, p.z - box.z1);
+  return Math.hypot(dx, dy, dz);
+}
+
 /** 2 つの角から、小さい方・大きい方をそろえた箱を作る。 */
 export function makeBox(a, b) {
   return {

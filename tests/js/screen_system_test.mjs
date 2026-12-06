@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_LIMITS, MAX_ON_END_LENGTH, MAX_PLAYLIST_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
-  boxesIntersect, locationKey, makeBox,
+  boxesIntersect, distanceToBox, locationKey, makeBox,
 } from "../../screen_system.js";
 
 function memoryStorage(initial = {}) {
@@ -968,4 +968,13 @@ test("an error while switching does not leave the screen marked as switching", a
   m.scaleFor = () => { throw new Error("broken scale"); };
   await assert.rejects(Promise.resolve(m.renderers.get(id).onFinished()));
   assert.equal(m.get(id).switching, false);
+});
+
+test("distanceToBox: 0 inside the box, nearest face or edge outside it", () => {
+  const box = makeBox({ x: 0, y: -60, z: 10 }, { x: 255, y: 85, z: 10 });
+  assert.equal(distanceToBox(box, { x: 100, y: 0, z: 10 }), 0);
+  // 画面の下の端の前に立つ人 (画面の真ん中からは 72 ブロック以上離れている)
+  assert.equal(distanceToBox(box, { x: 112, y: -60, z: 7 }), 3);
+  assert.equal(distanceToBox(box, { x: -3, y: 89, z: 10 }), 5);
+  assert.equal(distanceToBox(box, { x: 300, y: 0, z: 10 }), 45);
 });

@@ -44,7 +44,7 @@ import {
   unpackRun,
 } from "./codec.js";
 import {
-  PLAYBACK_STATES, PlaybackScheduler, ScreenManager, boxContains, boxesIntersect, sameBox,
+  PLAYBACK_STATES, PlaybackScheduler, ScreenManager, boxContains, boxesIntersect, distanceToBox, makeBox, sameBox,
 } from "./screen_system.js";
 // <legacy:screen_imports> (旧版向けの出力では消す。スクリーンブロックは Script API 2.x で動く)
 import { showScreenMenu } from "./screen_ui.js";
@@ -3514,7 +3514,8 @@ const SCREEN_BLOCK_ID = `${EVENT_NAMESPACE}:video_screen`;
 const SCREEN_COMPONENT_ID = `${EVENT_NAMESPACE}:screen_controller`;
 // スクリーンブロックの常時読み込みの区画の名前 (<接頭辞><スクリーン ID>_<番号>)。コマンドで置いた画面の区画と名前が違う
 const SCREEN_TICKING_PREFIX = "bvp_screen_";
-// この距離 (ブロック) より近くにいるプレイヤーにだけ、そのスクリーンの音を鳴らす (離れた所のスクリーンの音が重ならない)
+// 画面のいちばん近い所からこの距離 (ブロック) 以内にいるプレイヤーにだけ、そのスクリーンの音を鳴らす
+// (離れた所のスクリーンの音が重ならない)
 const SCREEN_AUDIO_RANGE = 48;
 // 拡大した画面の幅・高さの上限 (ブロック)
 const SCREEN_MAX_SIDE = 256;
@@ -3843,19 +3844,21 @@ class BlockScreenRenderer {
     if (this.operator) notifyPlayer(this.operator, key, ...args);
   }
 
-  /** 画面の真ん中 (音を鳴らす人を決める基準)。 */
-  centre() {
+  /**
+   * 音を鳴らす人を決める基準の箱 (画面。まだ無ければブロックの位置)。真ん中からの距離で決めていたときは、高さ 144 の画面の
+   * ブロックの隣に立つ人が真ん中から 72 ブロック離れていて、音が鳴らなかった (PC の実機、2026-12-06)。
+   */
+  audioBox() {
     const box = this.session.box;
-    if (!box) return this.session.position;
-    return { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, z: (box.z0 + box.z1) / 2 };
+    if (box) return box;
+    const p = this.session.position;
+    return makeBox(p, p);
   }
 
   inAudioRange(player) {
     try {
       if (player.dimension?.id !== this.session.dimensionId) return false;
-      const c = this.centre();
-      const p = player.location;
-      return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) <= SCREEN_AUDIO_RANGE;
+      return distanceToBox(this.audioBox(), player.location) <= SCREEN_AUDIO_RANGE;
     } catch (e) {
       return false;
     }
