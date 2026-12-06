@@ -306,3 +306,102 @@ def test_rigid_joint_limits_and_springs():
     for colour in colours:
         bodies = [b for k in colour for b in np.array([[0, 1], [1, 2], [2, 3], [0, 3]])[k] if b != 0]
         assert len(bodies) == len(set(bodies))
+
+
+# --- なめらか (三角形) の人物を選ぶ (docs/superpowers/plans/2026-12-05-mmd-mesh-figure.md の Task 8) ---
+
+def _fake_figures(monkeypatch):
+    calls = {}
+
+    def fake(name):
+        def run(*args, **options):
+            calls[name] = options
+            return {"sheet_width": 1, "sheet_height": 1, "sheets": [None]}
+        return run
+
+    monkeypatch.setattr(rig_anim, "mesh_figure", fake("mesh"))
+    monkeypatch.setattr(rig_anim, "mmd_figure", fake("voxels"))
+    return calls
+
+
+def _entry(tmp_path, argv, **options):
+    args = convert_image_mode.parse_args(["doll.pmx", "-o", "x.mcaddon", *argv])
+    lines = []
+    convert_image_mode.mmd_glass_entry(tmp_path / "doll.pmx", "doll", "doll", args, tmp_path, lines.append, **options)
+    return lines
+
+
+def test_mesh_shape_calls_the_mesh_figure(monkeypatch, tmp_path):
+    calls = _fake_figures(monkeypatch)
+    _entry(tmp_path, ["--figure-shape", "mesh", "--figure-mesh-sheet", "4096"])
+    assert set(calls) == {"mesh"}
+    assert calls["mesh"]["writer"] == "plates" and calls["mesh"]["sheet"] == 4096 and calls["mesh"]["shade"] is True
+    calls.clear()
+    _entry(tmp_path, ["--figure-shape", "mesh", "--lighting", "world"])
+    assert calls["mesh"]["shade"] is False and calls["mesh"]["sheet"] == 2048
+
+
+def test_voxel_shape_is_still_the_default(monkeypatch, tmp_path):
+    calls = _fake_figures(monkeypatch)
+    lines = _entry(tmp_path, [])
+    assert set(calls) == {"voxels"}
+    args = convert_image_mode.parse_args(["doll.pmx", "-o", "x.mcaddon"])
+    assert (args.figure_shape, args.figure_mesh_writer, args.figure_mesh_sheet) == ("voxels", "plates", 2048)
+    assert not any("三角形" in line for line in lines)
+    # 新しい引数は、普通の動画をガラスケースにしない
+    assert not {"figure_shape", "figure_mesh_writer", "figure_mesh_sheet"} & set(convert_image_mode.GLASS_ONLY_OPTIONS)
+
+
+def test_detail_options_with_mesh_are_reported_unused(monkeypatch, tmp_path):
+    _fake_figures(monkeypatch)
+    lines = _entry(tmp_path, ["--figure-shape", "mesh", "--figure-voxels", "64", "--figure-detail", "max"])
+    unused = [line for line in lines if "なめらか (三角形) では使いません" in line]
+    assert len(unused) == 1 and "--figure-voxels" in unused[0] and "--figure-detail" in unused[0]
+
+
+def test_polymesh_logs_the_notice(monkeypatch, tmp_path):
+    calls = _fake_figures(monkeypatch)
+    lines = _entry(tmp_path, [], detail="mesh", mesh_writer="polymesh")
+    assert calls["mesh"]["writer"] == "polymesh"
+    assert convert_image_mode.POLYMESH_NOTICE in lines
+    lines = _entry(tmp_path, ["--figure-shape", "mesh"])
+    assert convert_image_mode.POLYMESH_NOTICE not in lines
+
+
+def test_windows_rows_without_mesh_stay_voxels(monkeypatch, tmp_path):
+    calls = _fake_figures(monkeypatch)
+    _entry(tmp_path, [], detail="high", mesh_writer=None)
+    assert set(calls) == {"voxels"}
+
+
+def test_mesh_choices_match_the_mesh_module():
+    import gui_mmd
+    from image_mode import rig_mesh
+    assert convert_image_mode.MESH_WRITERS == rig_mesh.WRITERS == gui_mmd.MESH_WRITERS
+    assert convert_image_mode.MESH_SHEETS == rig_mesh.MESH_SHEETS
+    assert convert_image_mode.DEFAULT_MESH_SHEET == rig_mesh.DEFAULT_MESH_SHEET
+    assert convert_image_mode.MESH_DETAIL in gui_mmd.DETAILS
+
+
+@pytest.mark.parametrize("writer", ["plates", "polymesh"])
+def test_the_addon_carries_the_mesh_figure(doll, tmp_path, writer):
+    keys = lean(30) + [("上半身", 30, (0, 0, 0), (0, 0, 0, 1))]
+    _model, _poser, _tracks, pmx, vmd = doll(keys, morphs=MOUTH)
+    out = tmp_path / "doll.mcaddon"
+    assert convert_image_mode.main([str(pmx), "--motion", str(vmd), "-o", str(out), "--case", "--figure-shape", "mesh",
+                                    "--figure-mesh-writer", writer, "--figure-mesh-sheet", "1024",
+                                    "--figure-blocks", "3", "--physics", "light", "--expression-states", "3"]) == 0
+    with zipfile.ZipFile(out) as z:
+        files = {name: z.read(name) for name in z.namelist()}
+    short = "screen_doll_a"
+    geometry = json.loads(files[f"RP/models/entity/{short}.geo.json"])["minecraft:geometry"][0]
+    names = {b["name"] for b in geometry["bones"]}
+    assert {"e0s0", "e0s1", "e0s2"} <= names
+    shapes = [b for b in geometry["bones"] if b["name"].startswith("b")]
+    if writer == "plates":
+        assert any("rotation" in cube and list(cube["uv"]) == ["north"] for b in shapes for cube in b.get("cubes", []))
+    else:
+        assert any("poly_mesh" in b for b in shapes) and not any(b.get("cubes") for b in shapes)
+    body = json.loads(files[f"RP/animations/{short}.animation.json"])["animations"]
+    [animation] = body.values()
+    assert any(isinstance(channel.get("rotation"), dict) for channel in animation["bones"].values())

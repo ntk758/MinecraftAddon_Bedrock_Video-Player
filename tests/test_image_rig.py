@@ -265,3 +265,30 @@ def test_rig_figure_has_one_bone_per_part_with_its_pivot(doll):
             x, y = uv["uv"]
             w, h = uv["uv_size"]
             assert 0 <= x and x + w <= figure["sheet_width"] and 0 <= y and y + h <= figure["sheet_height"]
+
+
+# --- 点の集まりを受け取る形 (三角形の人物と共通。docs/superpowers/plans/2026-12-05-mmd-mesh-figure.md の Task 3) ---
+
+def test_point_helpers_match_the_voxel_helpers(doll):
+    from image_mode import rig_anim
+
+    model, materials, tracks = doll
+    built = rig.build_rig(model, materials, [tracks], voxels=32)
+    rest = built.rest
+    poser = mmd.Poser(model)
+    assert rig.needed_bones_of(poser.parent, rest.bone) == rig.needed_bones(poser.parent, rest)
+    bones = rig.needed_bones(poser.parent, rest)
+    corners = rest.grid.to_mmd(np.concatenate([rest.cells, rest.cells + 1]))
+    owner = np.concatenate([rest.bone, rest.bone])
+    old = rig.subtree_boxes(poser.parent, rest, bones)
+    new = rig.subtree_boxes_of(poser.parent, owner, corners, bones)
+    assert old.keys() == new.keys()
+    for bone in old:
+        assert np.allclose(old[bone][0], new[bone][0]) and np.allclose(old[bone][1], new[bone][1])
+    boxes = rig_anim._part_boxes(built)
+    for k, bone in enumerate(built.bones):
+        points = built.part_points(bone, surface_only=False)
+        if k in boxes:
+            assert np.allclose(points.min(axis=0), boxes[k][0]) and np.allclose(points.max(axis=0), boxes[k][1])
+        surface = built.part_points(bone)
+        assert len(surface) == 0 or len(surface) <= len(points)

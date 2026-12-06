@@ -300,3 +300,41 @@ def test_inputs_can_be_left_out_only_by_callers_that_pass_figures(tmp_path):
     args = convert_image_mode.parse_args(["-o", str(tmp_path / "a.mcaddon")], allow_no_inputs=True)
     with pytest.raises(convert_image_mode.ConvertError):
         convert_image_mode.build(args)
+
+
+# --- 三角形の人物 (docs/superpowers/plans/2026-12-05-mmd-mesh-figure.md の Task 7) ---
+
+def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
+    from image_mode import rig_mesh
+    pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
+    model, _materials = rig.load_model(pmx)
+    tracks = mmd.read_vmd(vmd)
+    poser = mmd.Poser(model)
+    frames = rig_anim.song_frames(tracks)
+    skins = rig_anim.pose_song(poser, tracks, frames)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, posed=[skins])
+    assert built.joints
+    motion = rig_anim.Motion(built, rig_mesh.extend_skins(skins, built), poser, in_place=False)
+    placing = rig_mesh.mesh_placing(built, 3, motion.extent)
+    animation, _stats = rig_anim.build_animation(motion, placing, ID)
+    index = {b: k for k, b in enumerate(built.bones)}
+    rest = built.grid.to_voxel(built.vertices[built.face_vertices])           # (T, 3, 3)
+    for f in (10, 30):
+        game = rig_anim.evaluate(animation, ID, motion, placing, f / rig_anim.ANIMATION_RATE)
+        m = game[[index[b] for b in built.owner]]
+        moved = np.einsum("tij,tkj->tki", m[:, :3, :3], rest) + m[:, None, :3, 3]
+        truth = built.grid.to_voxel(rig_mesh.posed_vertices(built, rig_mesh.extend_skins(skins[f][None], built)[0]))
+        assert np.abs(moved - truth).max() < 0.5
+
+
+def test_mesh_figure_animates_joint_bones(tmp_path):
+    pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
+    figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024,
+                                  log=lambda _t: None)
+    model, _materials = rig.load_model(pmx)
+    joint = f"b{len(model.bones)}"
+    bones = json.loads(figure["rig"]["animation"])["animations"][ID]["bones"]
+    assert "rotation" in bones[joint]
+    assert any(b["name"] == joint and b.get("cubes") for b in figure["bones"])
+    assert figure["resolution"]["shape"] == "mesh" and figure["resolution"]["writer"] == "plates"
+    assert figure["resolution"]["sheet"] == 1024 and figure["resolution"]["density"] > 0
