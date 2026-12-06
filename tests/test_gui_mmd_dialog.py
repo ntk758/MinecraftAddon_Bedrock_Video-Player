@@ -61,3 +61,25 @@ def test_the_estimate_line_says_when_the_clip_shrinks(root):
     d.refresh_estimate()
     assert "1280" in d.estimate_text.get() and "10" in d.estimate_text.get()   # 15 秒は Tier 2 で 720p・10 fps になる
     d.destroy()
+
+
+def test_dialog_offers_mesh_and_the_polymesh_check(root):
+    d = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd"})
+    assert d.settings()["detail"] == "high" and d.settings()["mesh_writer"] == "plates"
+    assert not d.polymesh_check.grid_info()                       # 三角形を選ぶまで出ない
+    d.detail.set(d.detail_labels[gui_mmd.DETAILS.index("mesh")])
+    d.update_idletasks()
+    assert d.polymesh_check.grid_info()
+    d.polymesh.set(True)
+    s = d.settings()
+    assert s["detail"] == "mesh" and s["mesh_writer"] == "polymesh"
+    assert gui_mmd.glass_settings(s)["mesh_writer"] == "polymesh"
+    d.destroy()
+
+
+def test_old_rows_without_mesh_writer_read_as_plates(root):
+    assert gui_mmd.glass_settings({"detail": "high"})["mesh_writer"] == "plates"
+    d = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd", "detail": "mesh"})
+    assert d.settings()["mesh_writer"] == "plates" and d.polymesh_check.grid_info()
+    d.destroy()
+    assert gui_mmd.FIGURE_TEXTURE_MIB["mesh"] == 16.0 and gui_mmd.DEFAULT_DETAIL == "high"

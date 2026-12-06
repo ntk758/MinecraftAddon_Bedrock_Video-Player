@@ -51,6 +51,13 @@ MAX_FRAME_SIDE = 4096
 MAX_SHEET_SIDE = 4096
 # MMD の人物の細かさ: 名前 → (初期姿勢の高さのボクセル数, 板の画素の細かさ)。docs/research/mmd_image_mode_design_2026-11.md の 3 章
 FIGURE_DETAILS = {"standard": (256, 1), "high": (256, 2), "max": (384, 2)}
+# なめらか (三角形) の人物 (Windows 版の細かさ "mesh"、コマンドは --figure-shape mesh)。値は image_mode/rig_mesh.py と同じ
+MESH_DETAIL = "mesh"
+MESH_WRITERS = ("plates", "polymesh")
+MESH_SHEETS = (1024, 2048, 4096)
+DEFAULT_MESH_SHEET = 2048
+POLYMESH_NOTICE = ("注意: poly_mesh は Microsoft が廃止予定としている機能です。PC (Windows) だけで確かめています。"
+                   "ほかの機種では映らないことがあり、コンテンツのログにエラーが出ます")
 DEFAULT_FIGURE_DETAIL = "high"
 # MMD の人物の段 (--figure-preset): 名前 → (ボクセル, 板の画素)。端末の重さに合わせる。--figure-detail とは別の名前の並び
 # (standard の意味が違う)。計測は docs/research/mmd_dual_path_benchmark_2026-11.md
@@ -1079,11 +1086,13 @@ def figure_resolution(args: argparse.Namespace, detail: str | None = None) -> tu
 
 def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namespace, temp: Path, log=print, *,
                     motion=None, audio=None, case=None, face_motions=None, physics=None, expressions=None,
-                    detail=None, camera_motion=None) -> dict:
+                    detail=None, camera_motion=None, mesh_writer=None) -> dict:
     """MMD のモデル (.pmx) から、骨で動かす人物の build_glass_files の entry を作る。motion は踊り (.vmd)、audio は曲
     (再生の長さになる)、case は glass.CaseOptions か None。細かさなどは args (--figure-detail など) のもの。
     face_motions (表情・口の VMD のリスト)・physics (off・light・standard・full)・expressions (表情を使うか)・
-    detail (細かさ) は、渡せば args の代わりに使う (Windows 版の画面で、人物ごとに選ぶ)。"""
+    detail (細かさ。"mesh" はなめらか (三角形))・mesh_writer (plates・polymesh) は、渡せば args の代わりに使う
+    (Windows 版の画面で、人物ごとに選ぶ)。detail が "mesh" か --figure-shape mesh なら三角形の人物
+    (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。"""
     from image_mode import glass_rp, planes, rig_anim
 
     log(MMD_NOTICE)
@@ -1103,7 +1112,9 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
             motion = bvh.ensure_vmd(motion, path, temp, log=log)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] モーションキャプチャ (BVH) を使えませんでした: {error}") from None
-    voxels, texels = figure_resolution(args, detail)
+    mesh = detail == MESH_DETAIL or (not detail and getattr(args, "figure_shape", "voxels") == "mesh")
+    if not mesh:
+        voxels, texels = figure_resolution(args, detail)
     physics = physics or getattr(args, "physics", None) or DEFAULT_PHYSICS
     expressions = (not getattr(args, "no_expressions", False)) if expressions is None else expressions
     face_motions = list(face_motions if face_motions is not None else (getattr(args, "face_motion", None) or []))
@@ -1113,6 +1124,31 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
     camera_motion = camera_motion if camera_motion is not None else getattr(args, "camera_motion", None)
     if camera_motion and not Path(camera_motion).is_file():
         raise ConvertError(f"[{video_id}] カメラの VMD がありません: {camera_motion}")
+    if mesh:
+        writer = mesh_writer or getattr(args, "figure_mesh_writer", None) or "plates"
+        unused = [name for name, value, default in (
+            ("--figure-detail", getattr(args, "figure_detail", None), DEFAULT_FIGURE_DETAIL),
+            ("--figure-preset", getattr(args, "figure_preset", None), None),
+            ("--figure-voxels", getattr(args, "figure_voxels", None), None),
+            ("--figure-texels", getattr(args, "figure_texels", None), None)) if value not in (None, default)]
+        if unused:
+            log(f"[{video_id}] {'・'.join(unused)} はなめらか (三角形) では使いません")
+        if writer == "polymesh":
+            log(POLYMESH_NOTICE)
+        sheet = getattr(args, "figure_mesh_sheet", None) or DEFAULT_MESH_SHEET
+        log(f"[{video_id}] MMD の人物をなめらかな三角形にします ({'poly_mesh' if writer == 'polymesh' else '回した板'}、"
+            f"シート {sheet}、物理 {physics}、表情 {'あり' if expressions else 'なし'})")
+        try:
+            figure = rig_anim.mesh_figure(
+                path, motion, identifier=glass_rp.animation_identifier(video_id, args.namespace),
+                figure_blocks=args.figure_blocks, writer=writer, sheet=sheet, shade=args.lighting == "bright",
+                seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
+                face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
+                expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None)
+        except (OSError, ValueError) as error:
+            raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
+        return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
+                "figure_loop": bool(args.figure_loop), "case": case, "wall_video": None, "audio": chunks}
     log(f"[{video_id}] MMD の人物を骨で動かす板にします (高さ {voxels} ボクセル、板の画素 {texels}×{texels}、"
         f"重ね代 {args.joint_overlap}、物理 {physics}、表情 {'あり' if expressions else 'なし'})")
     max_sheet = max(args.max_sheet, FIGURE_MAX_SHEET) if texels > 1 or voxels > 128 else args.max_sheet
@@ -1209,7 +1245,7 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
                                     motion=figure.get("motion"), audio=figure.get("audio"), case=case,
                                     face_motions=figure.get("face_motions"), physics=figure.get("physics"),
                                     expressions=figure.get("expressions"), detail=figure.get("detail"),
-                                    camera_motion=figure.get("camera_motion"))
+                                    camera_motion=figure.get("camera_motion"), mesh_writer=figure.get("mesh_writer"))
             entries.append(entry)
             sheet = entry["figure"]
             reserved += sheet["sheet_width"] * sheet["sheet_height"] * len(sheet["sheets"]) * 4
@@ -1540,6 +1576,14 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
                                   "--figure-detail より優先。大きさは --figure-blocks")
     glass_group.add_argument("--figure-texels", type=_bounded_int(1, 4), default=None,
                              help="MMD の人物の板の画素の細かさ (ボクセルの面 1 つを N×N 画素、1〜4)。--figure-detail より優先")
+    glass_group.add_argument("--figure-shape", choices=("voxels", "mesh"), default="voxels",
+                             help="MMD の人物の形: voxels (ボクセルの板。既定)・mesh (なめらかな三角形。PMX の三角形と"
+                                  "テクスチャをそのまま使う。--figure-detail などは使わない)")
+    glass_group.add_argument("--figure-mesh-writer", choices=MESH_WRITERS, default="plates",
+                             help="なめらか (三角形) の書き出し方: plates (回した板。既定)・polymesh (poly_mesh。"
+                                  "Microsoft が廃止予定の機能で、PC だけで確かめています)")
+    glass_group.add_argument("--figure-mesh-sheet", type=int, choices=MESH_SHEETS, default=DEFAULT_MESH_SHEET,
+                             help="なめらか (三角形) のテクスチャの 1 辺の画素 (既定 2048。細かさはこれに入る一番細かい値)")
     glass_group.add_argument("--face-motion", action="append", default=None, metavar="VMD",
                              help="MMD の人物の表情・口の動き (.vmd)。何個でも。--motion の VMD の表情のキーも使う")
     glass_group.add_argument("--camera-motion", default=None, metavar="VMD",

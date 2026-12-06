@@ -70,6 +70,9 @@ HAIR_BOXES = [
     ((0, 10.5, 1.4), (0.5, 1, 0.2), "髪3", (0.3, 0.2, 0.1)),
 ]
 FACE_BOX = 3            # BOXES の顔の目印
+# knee_ring のときだけ足す、左ひざの周りの輪 (中心, 半分の大きさ)。人形はほかの頂点が全部 1 つのボーンなので、
+# 関節をまたぐ三角形 (三角形の人物の中間のボーンのテスト用) はこの輪の 8 つだけ
+KNEE_RING = ((1, 5, 0), (0.46, 0.25, 0.46))
 MOUTH_OPEN = 0.4        # 「あ」で顔の目印の下の辺を下げる量
 # 剛体: (名前, ボーン, グループ, 形 (0 球・1 箱・2 カプセル), 大きさ, 位置, 種類 (0 ボーン・1 物理))
 RIGID_BODIES = [
@@ -92,7 +95,7 @@ def _text(s):
     return struct.pack("<i", len(data)) + data
 
 
-def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0):
+def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0, knee_ring=False):
     bones = BONES + ([(name, position, INDEX_ALL[parent], layer) for name, position, parent, layer in HAIR_BONES]
                      if extras else [])
     index = {name: i for i, (name, *_rest) in enumerate(bones)}
@@ -111,10 +114,26 @@ def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0):
             tris += [base + a, base + b, base + c, base + a, base + c, base + d]
         faces += tris
         materials.append((colour, len(tris)))
+    blends = {}
+    if knee_ring:  # 左ひざの周りの細い輪 (側面だけ)。下の 4 頂点は 左ひざD 0.75・左足 0.25、上の 4 頂点はその逆 (BDEF2)
+        centre, half = np.array(KNEE_RING[0]), np.array(KNEE_RING[1])
+        base = len(vertices)
+        for c in corners:
+            low = c[1] < 0
+            vertices.append((centre + c * half, index["左ひざD"] if low else index["左足"]))
+            blends[len(vertices) - 1] = index["左足"] if low else index["左ひざD"]
+        tris = []
+        for a, b, c, d in quads[2:]:
+            tris += [base + a, base + b, base + c, base + a, base + c, base + d]
+        faces += tris
+        materials.append(((0.1, 0.1, 0.1), len(tris)))
     out += struct.pack("<i", len(vertices))
-    for position, bone in vertices:
+    for number, (position, bone) in enumerate(vertices):
         out += struct.pack("<8f", *position, 0, 1, 0, 0.5, 0.5) + bytes(16 * extra_uv)
-        out += bytes([0]) + struct.pack("<i", bone) + struct.pack("<f", 1.0)
+        if number in blends:
+            out += bytes([1]) + struct.pack("<ii", bone, blends[number]) + struct.pack("<ff", 0.75, 1.0)  # 重み・輪郭線
+        else:
+            out += bytes([0]) + struct.pack("<i", bone) + struct.pack("<f", 1.0)  # 輪郭線の太さ
     out += struct.pack("<i", len(faces)) + struct.pack(f"<{len(faces)}i", *faces)
     out += struct.pack("<i", 0)  # テクスチャ
     out += struct.pack("<i", len(materials))
@@ -254,9 +273,9 @@ def vmd_bytes(keys, morphs=(), cameras=()):
     return bytes(out)
 
 
-def write_doll(folder, keys, morphs=(), extras=False, cameras=(), extra_morphs=(), extra_uv=0):
+def write_doll(folder, keys, morphs=(), extras=False, cameras=(), extra_morphs=(), extra_uv=0, knee_ring=False):
     pmx = folder / "doll.pmx"
     vmd = folder / "dance.vmd"
-    pmx.write_bytes(pmx_bytes(extras or bool(morphs), extra_morphs, extra_uv))
+    pmx.write_bytes(pmx_bytes(extras or bool(morphs), extra_morphs, extra_uv, knee_ring))
     vmd.write_bytes(vmd_bytes(keys, morphs, cameras))
     return pmx, vmd
