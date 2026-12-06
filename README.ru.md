@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- Переключатель языка (одинаковый на всех страницах README; tests/test_readme_languages.py) -->
 <p align="center">
