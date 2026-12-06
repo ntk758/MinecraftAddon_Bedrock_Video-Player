@@ -101,7 +101,9 @@ jobs:
       - name: Build the web converter and run it in Pyodide
         run: |
           python scripts/build_web.py --out web_dist
-          mkdir -p pyodide_smoke && cp tests/js/pyodide_smoke.mjs pyodide_smoke/
+          mkdir -p pyodide_smoke && cp tests/js/pyodide_smoke.mjs tests/js/worker_image_mode.mjs pyodide_smoke/
           cd pyodide_smoke
           npm install --no-save pyodide@0.26.4
           node pyodide_smoke.mjs ../web_dist
+          # the web worker itself: block mode + image mode from the same frames
+          node worker_image_mode.mjs ../web_dist ../web/worker.js
