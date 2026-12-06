@@ -15,6 +15,9 @@ try {
   importScripts(`${PYODIDE_URL}pyodide.js`);
 }
 
+// 音声だけの項目の決まり (web/audio_only.js。画面と同じもの)
+importScripts("audio_only.js");
+
 const post = (type, extra, transfer = []) => self.postMessage({ type, ...extra }, transfer);
 const log = (text) => post("log", { text });
 // 画面の言語で出す文は、キー (locales/*.json の web.*) を送って画面 (app.js) で翻訳する
@@ -149,7 +152,9 @@ function buildImageAddon(pyodide, s, jobs) {
   const chunkSeconds = fine ? IMAGE_AUDIO_CHUNK_SECONDS : 10;
   for (let i = 0; i < usable.length; i++) {
     const job = usable[i];
-    usable[i] = { id: job.id, title: job.title, frames: job.frames, sounds: fine ? (job.imageSounds ?? []) : job.sounds };
+    // 音声だけの項目は 1 fps の止まった絵 (AudioOnly.jobSettings)。ほかは画面の fps
+    usable[i] = { id: job.id, title: job.title, frames: job.frames, fps: AudioOnly.jobSettings(s, job).fps,
+                  sounds: fine ? (job.imageSounds ?? []) : job.sounds };
   }
   if (!usable.length) return null;
   try {
@@ -174,7 +179,7 @@ _first = np.asarray(Image.open(io.BytesIO(img_jobs[0].frames[0].to_bytes())))
 _sources = []
 for _job in img_jobs:
     _sounds = [(int(i), str(ext), data.to_bytes()) for i, ext, data in _job.sounds]
-    _sources.append({"id": str(_job.id), "title": str(_job.title), "fps": float(_s["fps"]), "frames": _frames(_job),
+    _sources.append({"id": str(_job.id), "title": str(_job.title), "fps": float(_job.fps), "frames": _frames(_job),
                      "audio": (lambda seconds, _sounds=_sounds: _sounds)})
 _files, _report = cim.build_files(_sources, width=int(_first.shape[1]), height=int(_first.shape[0]), methods=["a"],
                                   namespace=str(_s["namespace"]), pack_name=str(_s["packName"]) + " (Image)",
@@ -209,13 +214,18 @@ function errorText(e) {
 }
 
 self.onmessage = async (event) => {
-  const { settings: s, jobs, background, lang } = event.data;
+  const { settings, jobs, background, lang } = event.data;
+  // パック全体の設定。ジョブごとの変換は、ループの中の s (音声だけのジョブは AudioOnly.jobSettings) を使う
+  const s = settings;
   // 画面の側で読めずに飛ばした動画 (コマを取り出せなかった) と、ここで作れなかった動画 (#204)
   const skipped = [...(event.data.skipped ?? [])];
   try {
     const pyodide = await ready;
     const videos = [];
     for (const [n, job] of jobs.entries()) {
+      // 音声だけのジョブは 1 枚の絵をコマ数だけ並べ、1 fps のスクリーンとして変換する (web/audio_only.js)
+      AudioOnly.expandStill(job);
+      const s = AudioOnly.jobSettings(settings, job);
       const dir = `/work/${job.id}`;
       try { pyodide.FS.mkdirTree(dir); } catch (e) { /* 既にある */ }
       clearWorkDir(pyodide, dir);

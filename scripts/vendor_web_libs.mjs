@@ -19,7 +19,7 @@ const VENDOR = join(ROOT, "web", "vendor");
 
 export const ICONS = [
   "arrow-down", "box", "camera", "check", "chevron-down", "circle-check", "circle-dot", "circle-x", "cloud-download", "cpu",
-  "download", "file-plus", "film", "gamepad-2", "globe", "hard-drive", "image", "info", "laptop", "layout-grid", "menu",
+  "download", "file-plus", "film", "gamepad-2", "globe", "hard-drive", "headphones", "image", "info", "laptop", "layout-grid", "menu",
   "package", "palette", "pause", "person-standing", "play", "send", "settings", "sliders-horizontal", "square", "timer",
   "upload", "x", "zap",
 ];

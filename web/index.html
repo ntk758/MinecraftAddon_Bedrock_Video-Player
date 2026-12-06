@@ -222,11 +222,11 @@
           <section class="panel" aria-labelledby="stepFiles">
             <header class="panel-head"><span class="panel-index" aria-hidden="true">1</span><h3 id="stepFiles" class="step-title" data-i18n="web.section_videos">1. Videos and .vox</h3></header>
             <label class="dropzone" id="dropzone">
-              <input type="file" id="files" accept="video/*,image/*,.vox,.srt,.vtt" multiple>
+              <input type="file" id="files" accept="video/*,image/*,audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.weba,.vox,.srt,.vtt" multiple>
               <span class="drop-icon" aria-hidden="true"><i data-lucide="upload" class="icon" aria-hidden="true"></i></span>
-              <span class="drop-title" data-i18n="web.drop_title">Drop videos, pictures or .vox files here</span>
+              <span class="drop-title" data-i18n="web.drop_title">Drop videos, pictures, sounds or .vox files here</span>
               <span class="drop-sub" data-i18n="web.drop_browse">or click to choose files</span>
-              <span class="drop-formats">MP4, WebM, MOV, PNG, JPEG, WebP, GIF, .vox</span>
+              <span class="drop-formats">MP4, WebM, MOV, PNG, JPEG, WebP, GIF, MP3, WAV, OGG, M4A, .vox</span>
             </label>
             <ul id="videoList" class="file-list" aria-live="polite"></ul>
             <div class="source-tools">
@@ -260,6 +260,7 @@
             </details>
             <p class="hint" data-i18n="web.image_hint">Pictures (PNG, JPEG, WebP…) work too: they become still block art.</p>
             <p class="hint" data-i18n="web.vox_hint">MagicaVoxel animations (.vox) can be added too: their size and frames are kept, and only FPS and palette apply.</p>
+            <p class="hint" data-i18n="web.audio_hint">Sound files (MP3, WAV, OGG, M4A…) work too: they become a still title card that plays the sound, started with the usual commands.</p>
             <p class="hint" data-i18n="web.subtitle_hint">Subtitles (.srt, .vtt): choose them together with the video that has the same name, and they show in the game.</p>
           </section>
 
@@ -361,6 +362,13 @@
                     </label>
                     <label class="switch"><input type="checkbox" id="imagePngOptimize"> <span data-i18n="image.png_optimize">Optimize PNG (smaller pack, slower)</span></label>
                   </div>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="gAudio">
+                <h4 class="setting-name" id="gAudio"><i data-lucide="headphones" class="icon" aria-hidden="true"></i><span data-i18n="web.group_audio">Sound</span></h4>
+                <div class="setting-body">
+                  <label class="switch"><input type="checkbox" id="audioOnly"> <span data-i18n="web.audio_only">Use only the sound of videos (no picture)</span><button type="button" class="tip" data-i18n-title="web.tip_audio_only" title="Sound files are always added as sound only."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></label>
                 </div>
               </div>
 
@@ -511,6 +519,7 @@
 <script src="mp4audio.js"></script>
 <script src="subtitle_match.js"></script>
 <script src="list_rules.js"></script>
+<script src="audio_only.js"></script>
 <script src="block_preview.js"></script>
 <script src="preview.js"></script>
 <script src="camera.js"></script>
