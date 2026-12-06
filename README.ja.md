@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- 言語の切り替え (README の各言語で同じ。tests/test_readme_languages.py) -->
 <p align="center">
@@ -13,6 +13,12 @@
   <a href="README.pt-BR.md">Português</a> ·
   <a href="README.ru.md">Русский</a>
 </p>
+
+- **MMD (`.pmx` + `.vmd`) に対応**: MMD のモデルと踊りを、踊る人形にできます ([MMD のダンス](#-mmd-のダンス--mmd-dance))。
+- **実験的機能は不要**: 「試験的な機能」をすべて切ったまま動きます。チートも不要です (Minecraft 1.26.10 以降)。
+- **ブラウザで変換**: [ブラウザ版の変換ツール](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) は Windows・Mac・Linux・Chromebook・スマートフォンで動き、インストールはいりません。
+- **オープンソース**: MIT ライセンス。コードはすべてこのリポジトリにあります。
+- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.65。スマートフォン・ゲーム機はまだ確かめていません。
 
 **動画を、本物のブロックでも、なめらかな 30 fps の映像でも。** 1 つのツールで、ブロックで描く「ブロックモード」と、テクスチャで映す「画像モード」の両方のアドオンを作れます (1 つのファイルにまとめることもできます)。
 **Videos in Minecraft Bedrock — as real blocks, or as smooth 30 fps textures.** One tool builds both kinds of add-on (optionally in one file).
@@ -94,12 +100,12 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
 3. 平らな場所でチャットに `/badapple:setup` → `/badapple:start`。コンパスを使うとリモコンが開きます (v6.31.0 以前の版は `/scriptevent badapple:setup` → `/scriptevent badapple:start`)。
    Run `/badapple:setup` then `/badapple:start`. Use a compass to open the remote control (up to v6.31.0: `/scriptevent badapple:setup`).
-4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
-   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*) and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
+4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (次の版からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
+   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.44.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は別に必要** です: `winget install Gyan.FFmpeg` を実行するか、`ffmpeg.exe` を EXE と同じフォルダに置きます。
-   Unzip `BlockVideoPlayer-v6.44.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is required separately**: run `winget install Gyan.FFmpeg` or put `ffmpeg.exe` next to the EXE.
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.44.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
+   Unzip `BlockVideoPlayer-v6.44.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
 2. 初めて起動すると **はじめてガイド** が開きます (左上のボタンでいつでも開けます): 環境 (FFmpeg・GPU・メモリ・AI の切り抜き・保存先の空き・Minecraft) を自動で調べ、動画を選ぶと勧める設定とアドオンの大きさの見込みを出し、作り終わると「保存先を開く」「Minecraft に読み込む」と再生のコマンドを案内します。ガイドを使わないときは「動画を追加」→「動画の縦横比に合わせる」→「.mcaddon を作成」。画面の **再生負荷の目安** が「重い」なら幅・高さ・fps を下げます。
    Add a video → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 3. できた `.mcaddon` を A の 2〜3 と同じように使います。うまくいかないときは [既知の問題](docs/KNOWN_ISSUES.md) を見てください。
@@ -217,7 +223,7 @@ Minecraft Bedrock Edition（統合版）で、MP4 などの動画ファイルを
 | OS | Windows 10 / 11 (変換ツール)。Linux でもコマンドラインで変換可能 |
 | Minecraft | Bedrock Edition 最新版 (安定版 Script API `@minecraft/server` 2.6.0 / `@minecraft/server-ui` 2.0.0 を使用。**1.26.10 以降**。**ベータ API は不要**) |
 | Python | **3.12** (3.13 でも CPU 変換は動きますが、AMD GPU 用の DirectML は 3.12 までの対応です) |
-| FFmpeg | PATH に通すか、`video_player_gui.py` と同じフォルダに `ffmpeg.exe` を置く |
+| FFmpeg | Python で動かすとき: PATH に通すか、`video_player_gui.py` と同じフォルダに `ffmpeg.exe` を置く (Windows 版の EXE には同梱) |
 | GPU (任意) | NVIDIA / AMD / Intel。PyTorch の追加が必要 ([GPU の設定](#4-gpu-の設定-任意)) |
 
 ### 🔌 使っている Script API (Script API)
@@ -237,6 +243,7 @@ Minecraft Bedrock Edition（統合版）で、MP4 などの動画ファイルを
 - **公式サイト**: [Python.org](https://www.python.org/downloads/windows/) から 3.12 のインストーラーをダウンロード (「Add Python to PATH」に必ずチェック)
 
 #### 2. FFmpeg のインストール
+Python で動かすときだけ必要です (Windows 版の EXE には FFmpeg 9.1 が入っています)。
 - **winget を使う場合**: コマンドプロンプトまたは PowerShell で次を実行し、ターミナルを開き直します。
   ```bash
   winget install Gyan.FFmpeg
@@ -423,7 +430,7 @@ python convert.py --input-vox anim.vox --output out.js --fps 10 --view anamorphi
 pip install pyinstaller
 python build_standalone.py
 ```
-`dist/BlockVideoPlayer/BlockVideoPlayer.exe` ができます。同じフォルダに `ffmpeg.exe` を置くと PATH の設定が不要になります。
+`dist/BlockVideoPlayer/BlockVideoPlayer.exe` ができます。ビルドは FFmpeg 9.1 (gyan.dev の essentials、版と SHA-256 は `ffmpeg_bundle.py`) を取ってきて確かめ、EXE の隣に `ffmpeg.exe` とライセンスの案内 (`ffmpeg-license/`) を置きます。取ってきた zip は `build/ffmpeg-cache/` に残り、次のビルドで使い回します。手元の zip を使うときは `--ffmpeg-zip <パス>`、FFmpeg を入れないときは `--no-ffmpeg` を付けます。
 
 ---
 
@@ -589,7 +596,7 @@ A. 安定版の API だけを使っているので動く想定ですが、**ま�
 A. 処理ログの `[MVCodec]` の行を確認してください。PyTorch (または torch-directml) が入っていない場合や、GPU のテスト変換に失敗した場合は CPU になります。DirectML は Python 3.13 に対応していないため、Python 3.12 の環境に `requirements-directml.txt` を入れてください。Floyd-Steinberg などの CPU 専用ディザを選んでいる場合も CPU で処理されます。
 
 **Q. 「ffmpeg が見つかりません」と表示されます。**
-A. `ffmpeg -version` がターミナルで動くか確認してください。動かない場合は `ffmpeg.exe` をツール (または EXE) と同じフォルダに置いてください。
+A. Windows 版の EXE なら、`BlockVideoPlayer.exe` と同じフォルダに `ffmpeg.exe` があるか確かめてください。無ければ (ウイルス対策ソフトが隔離した場合も) zip を解凍し直してください。Python で動かしているなら、`ffmpeg -version` がターミナルで動くか確認し、動かない場合は `ffmpeg.exe` をツールと同じフォルダに置いてください。
 
 **Q. 再生が重い・カクつきます。**
 A. 解像度を下げる (軽量・標準プリセット) か、fps を下げてください。1 tick あたりのブロック設置数には上限があり、超えた分は次の tick に持ち越されます。GUI の「再生負荷の目安」で作る前に目安が分かり、再生後に `/scriptevent badapple:stats` で実際の fps・遅れたフレーム・映像の遅れを確かめられます ([性能の測り方と目安](docs/PERFORMANCE.md))。
@@ -666,7 +673,7 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 
 ## 📝 謝辞 (Acknowledgments)
 - Original Java Datapack idea inspired by [umbreonben/mc-cushion-bad-apple](https://github.com/umbreonben/mc-cushion-bad-apple).
-- Video processing powered by **FFmpeg**.
+- Video processing powered by **FFmpeg**. Windows 版の EXE には FFmpeg (GPLv3、gyan.dev のビルド) が入っています。ライセンスとソースの場所は EXE の隣の `ffmpeg-license/` に、FFmpeg のソースは各リリースに添付しています。
 
 ## 🤝 コントリビュート (Contributing)
 Issue や Pull Request はいつでも歓迎します！ 不具合・要望は [Issue のテンプレート](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/issues/new/choose) から送ると、必要な情報 (アドオンの版・Minecraft の版・端末) を書き漏らしません。

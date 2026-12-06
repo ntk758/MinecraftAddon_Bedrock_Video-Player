@@ -1,5 +1,13 @@
 概要
 
+Block & Image Video Player【MMD対応】 (英語名: Block & Image Video Player + MMD Dance)
+
+✅ MMD (.pmx + .vmd) に対応: MMD のモデルと踊りを、踊る人形にできます
+✅ 実験的機能は不要: 「試験的な機能」をすべて切ったまま動きます (チートも不要)
+✅ ブラウザで変換: Windows・Mac・Linux・Chromebook・スマホのブラウザで動き、インストール不要
+✅ オープンソース: MIT ライセンス。コードはすべて GitHub に公開 https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player
+✅ 動作を確認した版: Windows 11 の PC・Minecraft 統合版 1.26.65 (スマホ・ゲーム機は未確認)
+
 🎬 あなたの好きな動画が、マイクラのワールドに「ブロックで」そびえ立つ。
 
 MP4 を入れるだけで、本物のブロックでできた巨大スクリーンに映像が流れ、音まで鳴ります。しかも平面だけじゃない。まわりをぐるっと歩ける 3D ホログラム、飛び回っても「そこに立っている」ように見えるだまし絵の踊り子まで、全部ブロックで動きます。
@@ -135,7 +143,7 @@ Windows 版 (速く、アドオンも小さい):
 
 https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest
 
-BlockVideoPlayer-…-windows-x64.zip を解凍して BlockVideoPlayer.exe を起動します (Python は不要。FFmpeg は別に必要です。入れ方はリンク先に書いてあります)。v6.41.1 以降を使ってください (v6.41.0 の Windows 版はアドオンを作れません。v6.41.1 で直しました。v6.41.0 のままならブラウザ版で作れます)。GPU で速く変換できます。ダンス動画の人物を AI で切り抜いて 3D やだまし絵にすることもできます。
+BlockVideoPlayer-…-windows-x64.zip を解凍して BlockVideoPlayer.exe を起動します (Python も FFmpeg も入れる必要はありません。FFmpeg は zip に入っています。ただし v6.44.0 までの zip では FFmpeg を別に入れてください。入れ方はリンク先にあります)。v6.41.1 以降を使ってください (v6.41.0 の Windows 版はアドオンを作れません。v6.41.1 で直しました。v6.41.0 のままならブラウザ版で作れます)。GPU で速く変換できます。ダンス動画の人物を AI で切り抜いて 3D やだまし絵にすることもできます。
 
 画面の「再生負荷の目安」が「重い」と出たら、幅・高さ・FPS を下げると、ゲームの中でなめらかに再生できます。
 

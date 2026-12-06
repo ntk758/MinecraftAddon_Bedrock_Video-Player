@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- Переключатель языка (одинаковый на всех страницах README; tests/test_readme_languages.py) -->
 <p align="center">
@@ -76,7 +76,7 @@
 
 **C. Конвертация в Windows (быстрее, больше настроек)**
 1. Распакуйте `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` из [последнего релиза](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) и запустите `BlockVideoPlayer.exe` (Python не нужен).
-2. FFmpeg нужен отдельно: выполните `winget install Gyan.FFmpeg` или положите `ffmpeg.exe` рядом с EXE.
+2. FFmpeg уже есть в zip (`ffmpeg.exe` рядом с EXE), ничего больше устанавливать не нужно. Версиям до v6.44.0 включительно FFmpeg нужен отдельно: выполните `winget install Gyan.FFmpeg`.
 3. Мастер первого запуска проверит ваш ПК (FFmpeg, GPU, память, свободное место, Minecraft), предложит настройки для вашего видео и подскажет команды для воспроизведения. Без мастера: *Добавить видео* → *Подогнать под пропорции видео* → *Создать .mcaddon*. Если **оценка нагрузки** показывает *высокая*, уменьшите размер или fps.
 4. Если что-то пошло не так, см. [известные проблемы](docs/KNOWN_ISSUES.md) (на японском).
 
@@ -191,7 +191,7 @@ sha256sum BlockVideoPlayer-vX.Y.Z-windows-x64.zip
 
 - **Minecraft Bedrock 1.26.10 или новее** (Windows, телефоны, консоли). Используется только стабильный Script API (`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0), поэтому экспериментальные функции включать не нужно. Для версий от 1.21.80 до 1.26.0 соберите аддон в веб-конвертере, выбрав *Версия Minecraft* 1.21.80–1.26.0 (нужны читы и `/scriptevent`).
 - **Проверено** на одном ПК с Windows 11. Телефоны, консоли, Realms и мультиплеер пока не проверялись ([совместимость](docs/COMPATIBILITY.md), на японском).
-- **Приложение для Windows**: Windows 10 или 11. FFmpeg нужен отдельно.
+- **Приложение для Windows**: Windows 10 или 11. FFmpeg входит в комплект.
 - **Веб-конвертер**: современный браузер; ничего устанавливать не нужно.
 - **Из исходников**: Python 3.12 и FFmpeg (в PATH или рядом с `video_player_gui.py`); командная строка работает и в Linux.
 
@@ -219,5 +219,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Авторы и лицензия
 
 - Лицензия MIT ([LICENSE](LICENSE)).
+- Приложение для Windows содержит FFmpeg (GPLv3, сборка gyan.dev). Лицензия и где взять исходный код — в `ffmpeg-license/` рядом с EXE; исходный код FFmpeg приложен к релизу.
 - Видео для превью: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) и [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD в демо-наборе: Alicia Solid (ニコニ立体ちゃん, [условия](https://3d.nicovideo.jp/alicia/rule.html)); в аддоне есть только то, что сделано из модели, а не сам файл модели. Танец: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

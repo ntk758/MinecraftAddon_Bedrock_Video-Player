@@ -1,4 +1,10 @@
-# Block & Image Video Player
+# Block & Image Video Player + MMD Dance
+
+*   **MMD dance (`.pmx` + `.vmd`)** — turn an MMD model and a dance into a dancing figure. The showcase download has one ready to play.
+*   **No experimental toggles** — works with every experimental option off. Cheats can stay off too.
+*   **Convert in your browser, on any OS** — the free [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones. Nothing to install.
+*   **Open source** — MIT license. All the code is on [GitHub](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player).
+*   **Tested in game on Minecraft Bedrock 1.26.65** (Windows 11 PC). Phones and consoles are not tested yet.
 
 **Watch videos in Minecraft Bedrock — made of real blocks, or as smooth 30 fps textures (image mode), with synced sound.** Flat screens, walk-around 3D holograms, and a trompe-l'oeil dancer that is repainted for your eye as you move. **New in v6.44: the showcase includes an MMD dance, as a figure of real blocks, a glass-case figure and a rendered video.** **Since v6.41: the Video Screen block** — place it, use it and pick a video; no commands needed, and up to 16 screens can play their own videos. **No cheats and no experimental toggles needed.** Converting your own video is free and runs in your browser — **even on your phone**.
 
@@ -125,7 +131,7 @@ The Windows app can also make an **image mode** add-on: instead of placing block
 
 *   Download `BlockVideoPlayer-…-windows-x64.zip` from the [GitHub releases](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest), unzip and run `BlockVideoPlayer.exe` (no Python needed).
 *   **Use v6.41.1 or later.** The v6.41.0 Windows app cannot build any add-on (fixed in v6.41.1). If you are stuck on v6.41.0, use the web converter.
-*   Install FFmpeg with `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` next to the EXE.
+*   FFmpeg comes in the zip, so you don't need to install it. Zips up to v6.44.0 still need it installed separately (`winget install Gyan.FFmpeg`).
 *   A first-run guide checks your PC, suggests settings for your video and tells you how to play the result.
 *   Uses NVIDIA, AMD or Intel GPUs when available, and the CPU otherwise.
 *   **AI person cutout** for dance videos: the dancer becomes a rounded 3D figure (or a trompe-l'oeil dancer, with the rest of the video on the back wall). A separate AI model handles anime and illustrated characters.

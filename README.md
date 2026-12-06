@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- Language switcher (the same on every README page; tests/test_readme_languages.py) -->
 <p align="center">
@@ -13,6 +13,12 @@
   <a href="README.pt-BR.md">Português</a> ·
   <a href="README.ru.md">Русский</a>
 </p>
+
+- **MMD dance (`.pmx` + `.vmd`)**: turn an MMD model and a dance into a dancing figure ([MMD dance](#-mmd-dance)).
+- **No experimental toggles**: the add-on works with every experimental option off, and cheats can stay off (Minecraft 1.26.10 or newer).
+- **Converts in your browser**: the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones, with nothing to install.
+- **Open source**: MIT license, all the code is in this repository.
+- **Tested in game**: Minecraft Bedrock 1.26.65 on a Windows 11 PC. Phones and consoles are not tested yet.
 
 **Videos in Minecraft Bedrock, as real blocks or as smooth 30 fps textures, with synced sound.** One tool builds both kinds of add-on: *block mode* draws the video with real blocks (flat screens, walk-around 3D holograms, a trompe-l'oeil dancer), and *image mode* plays it as textures on a screen. It can also turn an MMD model and dance into a dancing figure.
 
@@ -67,7 +73,7 @@
 
 The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (flat) and `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (3D holograms). They have one behavior pack and one resource pack; turn both on.
 
-You can also place a **Video Screen** block from the creative inventory (*Items*) and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
+You can also place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
 
 **B. Convert your own video in the browser (no install, beta)**
 - Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. It works on Windows, Mac, Linux, Chromebook and phones, and your videos never leave the browser.
@@ -76,7 +82,7 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 **C. Convert on Windows (faster, more options)**
 1. Unzip `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and run `BlockVideoPlayer.exe` (no Python needed).
-2. FFmpeg is needed separately: run `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` next to the EXE.
+2. FFmpeg comes in the zip (`ffmpeg.exe` next to the EXE), so there is nothing else to install. Releases up to v6.44.0 need it separately: run `winget install Gyan.FFmpeg`.
 3. The first-run guide checks your PC (FFmpeg, GPU, memory, free space, Minecraft), suggests settings for your video and tells you the commands to play it. Without the guide: *Add video* → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 4. If something goes wrong, see [known issues](docs/KNOWN_ISSUES.md) (Japanese).
 
@@ -191,7 +197,7 @@ The old form `/scriptevent badapple:setup` still works, with cheats on.
 
 - **Minecraft Bedrock 1.26.10 or later** (Windows, phones, consoles). Only the stable Script API is used (`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0), so no experimental toggles are needed. For 1.21.80 to 1.26.0, build with the web converter's *Minecraft version* set to 1.21.80–1.26.0 (cheats and `/scriptevent` needed).
 - **Tested** on one Windows 11 PC. Phones, consoles, Realms and multiplayer are not tested yet ([compatibility](docs/COMPATIBILITY.md), Japanese).
-- **Windows app**: Windows 10 or 11. FFmpeg is needed separately.
+- **Windows app**: Windows 10 or 11. FFmpeg is included.
 - **Web converter**: a current browser; nothing to install.
 - **From source**: Python 3.12 and FFmpeg (on PATH or next to `video_player_gui.py`); the command line also runs on Linux.
 
@@ -219,5 +225,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Credits and license
 
 - MIT License ([LICENSE](LICENSE)).
+- The Windows app includes FFmpeg (GPLv3, the gyan.dev build). Its license and where to get the source are in `ffmpeg-license/` next to the EXE; the FFmpeg source is attached to the release.
 - Preview footage: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) and [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD in the showcase: Alicia Solid (ニコニ立体ちゃん, [terms](https://3d.nicovideo.jp/alicia/rule.html)); the add-on contains only what was made from the model, not the model file. Dance: the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

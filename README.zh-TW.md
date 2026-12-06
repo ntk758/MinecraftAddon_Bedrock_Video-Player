@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- 語言切換（每個 README 頁面都相同；tests/test_readme_languages.py） -->
 <p align="center">
@@ -76,7 +76,7 @@
 
 **C. 在 Windows 上轉換（更快，選項更多）**
 1. 從[最新版本](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)下載並解壓縮 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`，執行 `BlockVideoPlayer.exe`（不需要 Python）。
-2. FFmpeg 需要另外準備：執行 `winget install Gyan.FFmpeg`，或是把 `ffmpeg.exe` 放在 EXE 旁邊。
+2. FFmpeg 已包含在 zip 中（EXE 旁邊的 `ffmpeg.exe`），不需要另外安裝。v6.44.0 及更早的版本需要另外準備：執行 `winget install Gyan.FFmpeg`。
 3. 第一次執行時的新手導覽會檢查你的電腦（FFmpeg、GPU、記憶體、可用空間、Minecraft），為你的影片建議設定，並告訴你播放用的指令。不使用導覽時：*新增影片* → *配合影片長寬比* → *建立 .mcaddon*。如果**播放負載估計**顯示為 *重*，請降低尺寸或 fps。
 4. 遇到問題時，請參考[已知問題](docs/KNOWN_ISSUES.md)（日文）。
 
@@ -191,7 +191,7 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 
 - **Minecraft 基岩版 1.26.10 或更新版本**（Windows、手機、主機）。只使用穩定版的 Script API（`@minecraft/server` 2.6.0、`@minecraft/server-ui` 2.0.0），所以不需要開啟任何實驗性玩法。若要用於 1.21.80 到 1.26.0，請在網頁版轉換工具中把 *Minecraft 版本* 設為 1.21.80–1.26.0 再產生（需要開啟作弊並使用 `/scriptevent`）。
 - **測試情況**：只在一台 Windows 11 電腦上測試過。手機、主機、Realms 和多人遊戲尚未測試（[相容性](docs/COMPATIBILITY.md)，日文）。
-- **Windows 應用程式**：Windows 10 或 11。FFmpeg 需要另外準備。
+- **Windows 應用程式**：Windows 10 或 11。已包含 FFmpeg。
 - **網頁版轉換工具**：較新的瀏覽器即可，不需安裝任何東西。
 - **從原始碼執行**：Python 3.12 和 FFmpeg（在 PATH 中，或放在 `video_player_gui.py` 旁邊）；命令列在 Linux 上也能執行。
 
@@ -219,5 +219,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 致謝與授權
 
 - MIT 授權（[LICENSE](LICENSE)）。
+- Windows 應用程式包含 FFmpeg（GPLv3，gyan.dev 的建置）。授權條款與原始碼的取得方式在 EXE 旁邊的 `ffmpeg-license/` 中；FFmpeg 的原始碼附在發行頁中。
 - 預覽素材：[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
 - 展示包中的 MMD：Alicia Solid（ニコニ立体ちゃん，[使用條款](https://3d.nicovideo.jp/alicia/rule.html)）；附加元件中只包含由模型製作出的內容，不包含模型檔案本身。舞蹈：CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）。

@@ -1,4 +1,4 @@
-# Block & Image Video Player (Minecraft Bedrock)
+# Block & Image Video Player + MMD Dance (Minecraft Bedrock)
 
 <!-- Sprachauswahl (auf jeder README-Seite gleich; tests/test_readme_languages.py) -->
 <p align="center">
@@ -76,7 +76,7 @@ Du kannst auch einen **Videobildschirm**-Block aus dem Kreativinventar (*Gegenst
 
 **C. Unter Windows konvertieren (schneller, mehr Optionen)**
 1. Entpacke `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` aus dem [neuesten Release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) und starte `BlockVideoPlayer.exe` (kein Python nötig).
-2. FFmpeg wird separat benötigt: Führe `winget install Gyan.FFmpeg` aus oder lege `ffmpeg.exe` neben die EXE.
+2. FFmpeg ist im Zip enthalten (`ffmpeg.exe` neben der EXE), du musst also nichts weiter installieren. Versionen bis v6.44.0 brauchen FFmpeg separat: Führe `winget install Gyan.FFmpeg` aus.
 3. Die Anleitung beim ersten Start prüft deinen PC (FFmpeg, GPU, Arbeitsspeicher, freier Speicherplatz, Minecraft), schlägt Einstellungen für dein Video vor und nennt dir die Befehle zum Abspielen. Ohne die Anleitung: *Videos hinzufügen* → *An Seitenverhältnis anpassen* → *.mcaddon erstellen*. Wenn die **geschätzte Wiedergabelast** *hoch* anzeigt, verringere die Größe oder die fps.
 4. Wenn etwas schiefgeht, sieh dir die [bekannten Probleme](docs/KNOWN_ISSUES.md) an (auf Japanisch).
 
@@ -191,7 +191,7 @@ Die alte Form `/scriptevent badapple:setup` funktioniert weiterhin, mit aktivier
 
 - **Minecraft Bedrock 1.26.10 oder neuer** (Windows, Handys, Konsolen). Es wird nur die stabile Script API verwendet (`@minecraft/server` 2.6.0, `@minecraft/server-ui` 2.0.0), daher sind keine experimentellen Schalter nötig. Für 1.21.80 bis 1.26.0 erstelle das Add-on im Web-Konverter mit der *Minecraft-Version* 1.21.80–1.26.0 (Cheats und `/scriptevent` nötig).
 - **Getestet** auf einem Windows-11-PC. Handys, Konsolen, Realms und Mehrspieler sind noch nicht getestet ([Kompatibilität](docs/COMPATIBILITY.md), auf Japanisch).
-- **Windows-App**: Windows 10 oder 11. FFmpeg wird separat benötigt.
+- **Windows-App**: Windows 10 oder 11. FFmpeg ist enthalten.
 - **Web-Konverter**: ein aktueller Browser; nichts zu installieren.
 - **Aus dem Quellcode**: Python 3.12 und FFmpeg (im PATH oder neben `video_player_gui.py`); die Befehlszeile läuft auch unter Linux.
 
@@ -219,5 +219,6 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Danksagungen und Lizenz
 
 - MIT-Lizenz ([LICENSE](LICENSE)).
+- Die Windows-App enthält FFmpeg (GPLv3, der Build von gyan.dev). Die Lizenz und wo es den Quellcode gibt, stehen in `ffmpeg-license/` neben der EXE; der FFmpeg-Quellcode hängt am Release.
 - Vorschauaufnahmen: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) und [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD im Showcase: Alicia Solid (ニコニ立体ちゃん, [Bedingungen](https://3d.nicovideo.jp/alicia/rule.html)); das Add-on enthält nur das, was aus dem Modell erstellt wurde, nicht die Modelldatei selbst. Tanz: die CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).
