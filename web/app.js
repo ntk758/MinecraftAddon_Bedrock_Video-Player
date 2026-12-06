@@ -124,7 +124,7 @@ function loadVideoElement(url, name = "") {
 async function addFiles(fileList) {
   // 作っている間は一覧を変えない (足した動画は今のアドオンに入らず、外しても作るのは止まらなかった。#188)
   if (building) { UI.toast(t("web.busy_locked"), "file"); return; }
-  const hadVideo = videos.some((v) => !v.vox);
+  const hadVideo = videos.some(hasPicture);
   const before = videos.length;
   const used = new Set(videos.map((v) => v.id));
   const subtitleFiles = Array.from(fileList).filter(isSubtitle);
@@ -155,8 +155,11 @@ async function addFiles(fileList) {
     const url = URL.createObjectURL(file);
     try {
       const el = await loadVideoElement(url, file.name);
-      videos.push({ file, url, id: safeId(file.name, used), title: file.name.replace(/\.[^.]+$/, ""),
-                    width: el.videoWidth, height: el.videoHeight, duration: el.duration });
+      const item = { file, url, id: safeId(file.name, used), title: file.name.replace(/\.[^.]+$/, ""),
+                     width: el.videoWidth, height: el.videoHeight, duration: el.duration };
+      // 音声 (mp3・wav・ogg など。映像の無いファイルも) は、音声だけの項目にする (web/audio_only.js)
+      if (AudioOnly.isAudio(file) || !(el.videoWidth > 0)) Object.assign(item, { audio: true, width: 0, height: 0 });
+      videos.push(item);
     } catch (e) {
       log(e.message);
       unreadable.push(file.name);
@@ -169,7 +172,12 @@ async function addFiles(fileList) {
   if (duplicates.length) UI.toast(t("web.toast_duplicate", { names: duplicates.map((f) => f.name).join(", ") }), "file");
   if (unreadable.length) UI.toast(t("web.toast_unreadable", { names: unreadable.join(", ") }), "error");
   // 最初の動画を足したら、その縦横比に合わせる (Windows 版のはじめてガイドと同じく黒帯を出さない)
-  if (!hadVideo && videos.some((v) => !v.vox)) fitAspect();
+  if (!hadVideo && videos.some(hasPicture)) fitAspect();
+}
+
+/** 縦横比に使える絵がある項目か (.vox・MMD と音声は絵の縦横比を持たない)。 */
+function hasPicture(v) {
+  return !v.vox && !v.audio && v.width > 0 && v.height > 0;
 }
 
 // 変換する長さ: 動画を追加したら、一番長い動画の終わりの秒数を入れる (利用者が書き換えた値はそのまま)。
@@ -225,7 +233,7 @@ function removeVideo(v) {
 
 // GUI の「動画の縦横比に合わせる」と同じ: 長い辺をそのままに、短い辺を縦横比に合わせる (偶数にそろえる)
 function fitAspect(longSide = Math.max(Number($("width").value), Number($("height").value))) {
-  const v = videos.find((o) => !o.vox);
+  const v = videos.find(hasPicture);
   if (!v) return;
   let w, h;
   if (v.width >= v.height) { w = longSide; h = Math.max(2, Math.round((longSide * v.height) / v.width / 2) * 2); }
@@ -248,6 +256,8 @@ function settings() {
     namespace: ($("namespace").value.trim().toLowerCase().replace(/[^a-z0-9_]/g, "") || "badapple"),
     // 出力先の Minecraft (legacy_target.py の TARGETS)。legacy は Script API 1.x で、チートを有効にして /scriptevent で操作する
     target: $("target").value === "legacy" ? "legacy" : "latest",
+    // 動画も音声だけ入れる (web/audio_only.js)。覚えない (オンのまま忘れると、映像の無いアドオンができる)
+    audioOnly: $("audioOnly").checked,
   };
 }
 
@@ -272,9 +282,7 @@ function updateLoadHint() {
   const level = t(blocks > 160000 ? "load.heavy" : blocks > 60000 ? "load.medium" : "load.light");
   let hint = t("web.load_estimate", { blocks: blocks.toLocaleString(I18n.language), level });
   // ブラウザ版は取り出したコマ (1 コマ 幅×高さ×3 バイト) をすべてメモリに持つので、長い動画では注意を出す
-  const seconds = videos.filter((v) => !v.vox && Number.isFinite(v.duration))
-    .reduce((sum, v) => sum + Math.min(v.duration, durationLimit(s)), 0);
-  const mb = Math.round((seconds * s.fps * s.width * s.height * 3) / 1e6);
+  const mb = frameMemoryMb(s);
   if (mb >= MEMORY_WARNING_MB) hint += "\n" + t("web.memory_warning", { mb: mb.toLocaleString(I18n.language) });
   $("loadHint").textContent = hint;
   // 設定の要約 (web/ui.js) も直す。プリセット・縦横比を合わせるボタンは入力の event を出さないので、要約の高さが
@@ -284,9 +292,8 @@ function updateLoadHint() {
 
 /** 作る前に見積もるコマのデータの大きさ (MB)。 */
 function frameMemoryMb(s) {
-  const seconds = videos.filter((v) => !v.vox && Number.isFinite(v.duration))
-    .reduce((sum, v) => sum + Math.min(v.duration, durationLimit(s)), 0);
-  return Math.round((seconds * s.fps * s.width * s.height * 3) / 1e6);
+  // 音声だけの項目は 1 fps の止まった絵として数える (web/audio_only.js)
+  return Math.round((AudioOnly.frameCount(videos, s) * s.width * s.height * 3) / 1e6);
 }
 
 function drawLetterboxed(ctx, source, srcW, srcH, w, h) {
@@ -354,6 +361,36 @@ function imageToPpm(bitmap, width, height) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   drawLetterboxed(ctx, bitmap, bitmap.width, bitmap.height, width, height);
   return canvasToPpm(ctx, width, height);
+}
+
+// 音声だけの項目の絵 (タイトルカード): 暗い地に ♪ と曲名。ゲームでは止まった絵として音声の長さだけ出る
+function titleCard(title, width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  // 地は 1 色 (グラデーションはブロックの色に減らすとディザリングのざらつきになる)
+  ctx.fillStyle = "#1f2347";
+  ctx.fillRect(0, 0, width, height);
+  const unit = Math.min(width, height);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#a9c1ff";
+  ctx.font = `${Math.max(6, Math.round(unit * 0.42))}px sans-serif`;
+  ctx.fillText("\u266A", width / 2, height * 0.4);
+  // 曲名は幅に収まるまで小さくし、それでも長ければ後ろを「…」にする
+  ctx.fillStyle = "#ffffff";
+  let size = Math.max(6, Math.round(unit * 0.16));
+  const fits = (text) => ctx.measureText(text).width <= width * 0.92;
+  for (; size > 6; size--) {
+    ctx.font = `bold ${size}px sans-serif`;
+    if (fits(title)) break;
+  }
+  ctx.font = `bold ${size}px sans-serif`;
+  let text = title;
+  while (text.length > 1 && !fits(text)) text = text.slice(0, -2) + "\u2026";
+  ctx.fillText(text, width / 2, height * 0.8);
+  return canvas;
 }
 
 async function thumbnailPng(source, srcW, srcH) {
@@ -762,6 +799,31 @@ async function build() {
                   thumbnail: await thumbnailPng(v.image, v.width, v.height), sounds: [] });
       continue;
     }
+    if (AudioOnly.isAudioOnlyItem(v, s)) {
+      // 音声だけ: タイトルカードの絵 1 枚と、その絵を出しておくコマ数 (1 fps)。worker が並べて変換する
+      checkCancel();
+      log(t("web.audio_extracting", { index: n + 1, total: videos.length, title: v.title }));
+      try {
+        const length = Math.min(v.duration, durationLimit(s));
+        v.imageSounds = null;
+        const sounds = await extractAudio(v, length, s.imageMode);
+        // 音声を取り出せなければ、絵だけの空の項目は作らない
+        if (!sounds.length) throw new Error(t("web.audio_none"));
+        const count = AudioOnly.stillFrameCount(length);
+        log("  " + t("web.audio_card", { count, seconds: length.toFixed(1) }));
+        const card = titleCard(v.title, s.width, s.height);
+        jobs.push({ id: v.id, title: v.title, frames: [], fps: AudioOnly.STILL_FPS,
+                    still: { ppm: canvasToPpm(card.getContext("2d"), s.width, s.height), count },
+                    thumbnail: await thumbnailPng(titleCard(v.title, THUMB_SIZE, THUMB_SIZE), THUMB_SIZE, THUMB_SIZE),
+                    sounds, imageSounds: v.imageSounds });
+      } catch (e) {
+        if (e instanceof BuildCancelled) throw e;
+        skipped.push({ id: v.id, title: v.title, error: e.message || String(e) });
+        log("  " + t("web.skipped_file", { title: v.title, error: e.message || String(e) }));
+      }
+      $("progress").value = (n + 0.4) / videos.length;
+      continue;
+    }
     log(t("web.extracting", { index: n + 1, total: videos.length, title: v.title }));
     try {
       const { frames, thumbnail, length } = await extractFrames(v, s, (f) => { $("progress").value = (n + f * 0.4) / videos.length; });
@@ -790,6 +852,7 @@ async function build() {
   for (const job of jobs) {
     for (const f of job.frames) transfer.push(f.buffer);
     if (job.thumbnail) transfer.push(job.thumbnail.buffer);
+    if (job.still) transfer.push(job.still.ppm.buffer);
     if (job.vox) transfer.push(job.vox.buffer);
     if (job.subtitle) transfer.push(job.subtitle.buffer);
     if (job.mmd) transfer.push(job.mmd.motion.buffer, ...job.mmd.files.map(([, bytes]) => bytes.buffer));
@@ -852,6 +915,8 @@ document.querySelector(".studio")?.addEventListener("input", (e) => {
 $("duration").addEventListener("change", () => { durationEdited = $("duration").value.trim() !== ""; if (!durationEdited) fillDuration(); });
 $("namespace").addEventListener("input", renderHowto);
 $("target").addEventListener("change", renderHowto);
+// 「動画は音声だけ入れる」: 一覧のカードの表示と、メモリの目安を直す
+$("audioOnly").addEventListener("change", () => { renderList(); updateLoadHint(); });
 $("mode").addEventListener("change", () => { if ($("mode").value !== "screen" && $("dither").value === "blue_noise") $("dither").value = "none"; });
 
 // 使い方の setup・start のコマンド (コマンドの接頭辞に合わせる)。翻訳の {setup}・{start} の所に <code> を入れる

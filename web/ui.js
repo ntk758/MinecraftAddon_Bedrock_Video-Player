@@ -218,7 +218,11 @@ const UI = (() => {
     }
     const thumb = document.createElement("span");
     thumb.className = "file-thumb";
-    if (v.url) {
+    if (v.audio) {
+      // 音声ファイル: 絵が無いので、ヘッドホンのアイコン
+      thumb.classList.add("kind-3d", "kind-audio");
+      thumb.append(icon("headphones"));
+    } else if (v.url) {
       const video = document.createElement("video");
       video.muted = true;
       video.playsInline = true;
@@ -248,7 +252,10 @@ const UI = (() => {
     if (v.mmd) meta.append(pill("MMD 3D"));
     else if (v.vox) meta.append(pill("MagicaVoxel 3D"));
     else if (v.image) meta.append(pill(t("web.image_item")), span(`${v.width}×${v.height}`));
+    else if (v.audio) meta.append(pill(t("web.audio_item")), span(`${v.duration.toFixed(1)} s`));
     else meta.append(pill(`${v.width}×${v.height}`), span(`${v.duration.toFixed(1)} s`));
+    // 「動画は音声だけ入れる」がオンなら、映像は入らないことを動画のカードにも出す
+    if (!v.audio && !v.vox && !v.image && $("audioOnly")?.checked) meta.append(pill(t("web.audio_only_item")));
     if (v.file && Number.isFinite(v.file.size)) meta.append(span(formatBytes(v.file.size)));
     // 字幕を付けた動画 (同じ名前の .srt・.vtt を一緒に選んだとき)
     if (v.subtitle) {
@@ -404,6 +411,7 @@ const UI = (() => {
         [optionName("palette"), t("settings.palette")],
         [$("dither").selectedOptions[0] ? $("dither").selectedOptions[0].textContent : "", t("settings.dither")],
       ];
+      if ($("audioOnly")?.checked) items.push([t("web.audio_only_item"), t("web.audio_only")]);
       box.textContent = "";
       for (const [value, label] of items) {
         const pill = document.createElement("span");
