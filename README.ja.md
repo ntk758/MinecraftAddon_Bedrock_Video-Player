@@ -26,7 +26,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![Minecraft Bedrock](https://img.shields.io/badge/Minecraft-Bedrock-brightgreen.svg)](https://www.minecraft.net/)
-[![Release v6.44.0](https://img.shields.io/badge/Release-v6.44.0-blue.svg)](#-releases)
+[![Release v6.45.0](https://img.shields.io/badge/Release-v6.45.0-blue.svg)](#-releases)
 [![CI](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml/badge.svg)](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml)
 [![AI Generated](https://img.shields.io/badge/Made%20by-AI-blueviolet.svg)](#)
 
@@ -83,7 +83,7 @@
   <b>How different kinds of footage look</b> (real in-game recordings, Windows 11, v6.37.0): source, block mode (128×72, 20 fps, <code>--flat-areas smooth</code>; <code>off</code> for space) and image mode (256×144, 30 fps). In v6.37.0 the image-mode screen faced sideways for about the first 1.5 s of a play (fixed in v6.37.1), so every clip starts after that point. All footage is CC0, public domain or CC BY from Wikimedia Commons (<a href="docs/images/genres/CREDITS.md">credits and licenses</a>)</sub>
 </p>
 
-**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.44.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.44.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.44.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.44.0-windows-x64.zip` (Python 不要) を使ってください。
+**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.45.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.45.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.45.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.45.0-windows-x64.zip` (Python 不要) を使ってください。
 Download the sample add-on or the Windows app (no Python needed) from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest).
 
 > **画像モード (30 fps のテクスチャ再生、新しい方式)** — Windows 版・ブラウザ版の「画像モードのアドオンも作る」か `convert_image_mode.py` で作れます。ブロックモードと同じ操作 (コマンド・時計のリモコン・音量・シーク・10 言語) に対応し、長い動画では画質・なめらかさ・長さのどれを優先するかを選べます。
@@ -94,7 +94,7 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 ## 🚀 クイックスタート / Quick start
 
 **A. サンプルを試す (変換は不要・約 3 分) / Try the sample (no conversion)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.44.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.44.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.45.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.45.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
    Download a sample `.mcaddon` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and double-click it to import it into Minecraft Bedrock.
 2. 新しいワールドを作り、**ビヘイビアーパックとリソースパックの両方** を有効にします (スーパーフラットがおすすめ)。**チートは不要** です (v6.31.0 以前の版はチートが必要)。
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
@@ -104,8 +104,8 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.44.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
-   Unzip `BlockVideoPlayer-v6.44.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.45.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.45.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
+   Unzip `BlockVideoPlayer-v6.45.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.45.0 need it separately: `winget install Gyan.FFmpeg`).
 2. 初めて起動すると **はじめてガイド** が開きます (左上のボタンでいつでも開けます): 環境 (FFmpeg・GPU・メモリ・AI の切り抜き・保存先の空き・Minecraft) を自動で調べ、動画を選ぶと勧める設定とアドオンの大きさの見込みを出し、作り終わると「保存先を開く」「Minecraft に読み込む」と再生のコマンドを案内します。ガイドを使わないときは「動画を追加」→「動画の縦横比に合わせる」→「.mcaddon を作成」。画面の **再生負荷の目安** が「重い」なら幅・高さ・fps を下げます。
    Add a video → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 3. できた `.mcaddon` を A の 2〜3 と同じように使います。うまくいかないときは [既知の問題](docs/KNOWN_ISSUES.md) を見てください。
@@ -141,10 +141,10 @@ Python で動かす方法・GPU の設定は [インストールと使い方](#-
 リリースページでは各ファイルの横に SHA-256 が表示されます (`SHA256SUMS.txt` が付いている版はそのファイルにも)。手元のファイルの値と一致すれば、壊れても書き換えられてもいません。
 Each file on the release page shows its SHA-256; it must match the value you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.44.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.45.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.44.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.45.0-windows-x64.zip
 ```
 
 ### 🖼 画像モード / Image mode
@@ -692,6 +692,7 @@ This project is licensed under the [MIT License](LICENSE).
 すべての版の変更点は [CHANGELOG.md](CHANGELOG.md) にあります / Full history: [CHANGELOG.md](CHANGELOG.md).
 
 
+- **v6.45.0**: MMD の人物をなめらかな三角形で出せるように (選んだときだけ、--figure-shape mesh)。ブラウザ版で音声だけのパックを作れるように。ビデオスクリーンのサバイバルのレシピ。Windows 版に FFmpeg 9.1 を同梱。README を 10 言語に。画像モードを正式な機能に。
 - **v6.44.0**: showcase を MMD の見せ方がすべて入ったオールインワンに (ブロックの人形・ガラスケースの人物・描いた見せ場)。動画を切り替えたときに前の立体が残ったのを直した (ワールドを開き直した後も)。Windows 版でブロックの MMD の人形に選んだ曲を入れる
 - **v6.43.1**: v6.43.0 の総合テストで見つかった問題を直した。画像モードのコマンドラインで画像 1 枚なら ffmpeg が無くても作る、MMD を描いた見せ場を描いた fps のまま入れる、MMD だけのときに重い設定と聞かない、動画の書き出しで元の音声を入れるかを選ぶ、ブラウザ版の知らせ (開けないファイル・同じファイル・範囲の外の値・失敗・最後のファイルを外したとき)
 - **v6.43.0**: 撮影用のカメラ (/<ns>:film)・Windows 版の動画の書き出し、スクリーンのコマンド (screen・screennear・screenall・screenset) とスコアボード・終わったときのコマンド、スクリーンのプレイリスト、字幕 (.srt・.vtt)、MMD の見せ方を選ぶ。実機の確認で見つけた、撮影の後に視点が戻らない・数を渡すと構文エラーになる不具合と、ブラウザ版の画像モードが作れなかったのを直した
