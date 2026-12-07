@@ -165,6 +165,7 @@ Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous).
 | `/badapple:stats` | Affiche les fps réels, les TPS du serveur et le retard de la dernière lecture |
 | `/badapple:film [speed] [seconds]` | Filme l'écran avec des mouvements de caméra prédéfinis ; relancez pour arrêter |
 | `/badapple:subtitles [on\|off]` | Affiche ou masque les sous-titres pour vous (tout le monde peut utiliser celle-ci) |
+| `/badapple:myvolume [0-100]` | Règle le volume de la vidéo pour vous seul, de 0 à 100 ; sans valeur, affiche le réglage actuel (tout le monde peut utiliser celle-ci) |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Contrôlent les blocs Écran vidéo par numéro, le plus proche ou tous, aussi depuis des blocs de commande ([commandes des écrans](docs/SCREEN_COMMANDS.md), en japonais) |
 
 **Mode image** (`/badapple_img:`)

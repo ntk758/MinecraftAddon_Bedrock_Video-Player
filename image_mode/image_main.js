@@ -16,6 +16,10 @@ import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IMAGE_VIDEOS, NAMESPACE } from "./image_videos.js";
 // 撮影用のカメラのショットの計算 (Minecraft の API を使わない。ブロックモードのパックと同じファイル)
 import { filmDuration, filmPose } from "./film_shots.js";
+// 時計と音声のチャンクの計算 (スクリーンブロックの画面 image_screens.js と同じ決まり)
+import { advancePlayMs, alignToChunk, chunkToPlay, clampFrame, frameAt } from "./image_clock.js";
+// スクリーンブロック (<名前空間>:video_screen) の画面。そちらのエンティティ (タグ付き) は、ここの片付けで消さない
+import { isBlockScreenEntity } from "./image_screens.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -61,6 +65,18 @@ let ticksSinceSync = 0;
 let ticksSinceSave = 0;
 // 前の tick の Date.now() (メモリだけ。読み込み直した後の最初の tick は 1 tick 分だけ進める)
 let lastTickAt = null;
+// 直近の tick の Date.now() (最大 TPS_WINDOW 個)。stats の TPS と、30 秒ごとの記録に使う (TODO.md の P0-6)
+const TPS_WINDOW = 100;
+const tickTimes = [];
+const STATS_TRACE_MS = 30000;
+let lastStatsTraceAt = null;
+
+/** 直近の tick の数と時刻から数えた TPS (tick が 2 つ未満なら null)。 */
+function currentTps() {
+  if (tickTimes.length < 2) return null;
+  const span = tickTimes[tickTimes.length - 1] - tickTimes[0];
+  return span > 0 ? ((tickTimes.length - 1) / span) * 1000 : null;
+}
 // 再生 (start・再開・シーク) してから、上限のために再生位置に数えなかった実時間 (ms。stats で出す)
 let uncountedMs = 0;
 // 画面に書けなかった (読み込まれていなかった) 変更がある。読み込まれ次第、どの状態でも書き直す
@@ -138,26 +154,7 @@ function entityType(video, method) {
 function currentFrame(video = currentVideo()) {
   if (!video) return 0;
   if (state.mode !== PLAYING) return clampFrame(video, state.pausedFrame);
-  return clampFrame(video, Math.floor((state.playMs / 1000) * video.fps));
-}
-
-/**
- * 音声のある動画で、コマを音声のチャンクの頭にそろえる。音声は途中から鳴らせないので、チャンクの頭から再生すれば
- * すぐに音が出る (そろえないと、次の境目まで最大 audio_chunk_seconds 秒無音)。DECISIONS.md の A17。
- * how は "nearest" (シーク: 近いほうの頭) か "floor" (再開: 今のチャンクの頭まで戻る)。
- * シークで近いほうの頭が動画の終わりより後 (最後のチャンクの後ろ半分) なら、そろえずに頼まれた所へ行く。
- * 前の頭へ戻すと頼んだ所から大きくずれる (7 秒の動画の 6 秒 → 4 秒)。終わりまでは無音だが、チャンクの半分より短い。
- */
-function alignToChunk(video, frame, how) {
-  if (!video.audio_chunks || !video.audio_chunk_seconds) return frame;
-  const chunkFrames = video.audio_chunk_seconds * video.fps;
-  const chunk = how === "nearest" ? Math.round(frame / chunkFrames) : Math.floor(frame / chunkFrames);
-  if (how === "nearest" && chunk > video.audio_chunks - 1) return frame;
-  return clampFrame(video, Math.min(chunk, video.audio_chunks - 1) * chunkFrames);
-}
-
-function clampFrame(video, frame) {
-  return Math.max(0, Math.min(video.frame_count - 1, Math.floor(frame)));
+  return frameAt(video, state.playMs);
 }
 
 function screenEntity() {
@@ -226,7 +223,7 @@ function removeScreen() {
 function removeStrayScreens(dimension) {
   try {
     for (const entity of dimension.getEntities({ families: [SCREEN_FAMILY] })) {
-      if (entity.id !== state.entityId) entity.remove();
+      if (entity.id !== state.entityId && !isBlockScreenEntity(entity)) entity.remove();
     }
   } catch (e) { /* 読めない */ }
 }
@@ -468,11 +465,8 @@ function stopAudio(video = currentVideo()) {
  * 途中で入ってきた人には、次の境目まで音が出ない (チャンクを短くしているのはこのため。既定 4 秒)。
  */
 function updateAudio(video) {
-  if (!video.audio_chunks) return;
-  const seconds = state.playMs / 1000;
-  const chunk = Math.floor(seconds / video.audio_chunk_seconds);
-  if (chunk === playedChunk || chunk < 0 || chunk >= video.audio_chunks) return;
-  if (seconds - chunk * video.audio_chunk_seconds > AUDIO_START_WINDOW) return;
+  const chunk = chunkToPlay(video, state.playMs, playedChunk, AUDIO_START_WINDOW);
+  if (chunk < 0) return;
   stopAudio(video);
   for (const player of world.getAllPlayers()) playChunkFor(player, video, chunk);
   playedChunk = chunk;
@@ -738,6 +732,9 @@ function showStats() {
   if (state.mode === PLAYING) {
     world.sendMessage({ rawtext: [{ translate: "bvpimg.stats_clock", with: [(uncountedMs / 1000).toFixed(1)] }] });
   }
+  // 直近の tick から数えた TPS (再生していなくても出す。20 を下回ると時計の確かめ (P0-2) に効く)
+  const tps = currentTps();
+  world.sendMessage({ rawtext: [{ translate: "bvpimg.stats_tps", with: [tps === null ? "-" : tps.toFixed(1), String(tickTimes.length)] }] });
 }
 
 function list() {
@@ -914,16 +911,17 @@ system.runInterval(() => {
   if (!loaded) return;
   // この tick までに進んだ実時間 (止まっていた分は MAX_TICK_MS まで)
   const now = Date.now();
-  const passed = lastTickAt === null ? MS_PER_TICK : Math.max(now - lastTickAt, 0);
-  const elapsed = Math.min(passed, MAX_TICK_MS);
+  const advanced = advancePlayMs(0, lastTickAt, now, MAX_TICK_MS, MS_PER_TICK);
   lastTickAt = now;
+  tickTimes.push(now);
+  if (tickTimes.length > TPS_WINDOW) tickTimes.shift();
   const video = currentVideo();
   if (dirty && state.mode !== PLAYING) syncScreen();
   updateCameras();
   updateFilm();
   if (!video || state.mode !== PLAYING) return;
-  state.playMs += elapsed;
-  uncountedMs += passed - elapsed;
+  state.playMs += advanced.playMs;
+  uncountedMs += advanced.uncountedMs;
   if (++ticksSinceSave >= SAVE_INTERVAL) {
     ticksSinceSave = 0;
     saveState();
@@ -945,6 +943,13 @@ system.runInterval(() => {
     return;
   }
   updateAudio(video);
+  // 30 秒ごとに、TPS と再生位置を記録する (Content Log。scripts/analyze_content_log.py で表にする)
+  if (lastStatsTraceAt === null) lastStatsTraceAt = now;
+  else if (now - lastStatsTraceAt >= STATS_TRACE_MS) {
+    lastStatsTraceAt = now;
+    const tps = currentTps();
+    trace("stats", ` tps=${tps === null ? "-" : tps.toFixed(1)} uncountedMs=${Math.round(uncountedMs)}`);
+  }
   ticksSinceSync++;
   // エンティティが読み込まれていない間は書けないので、次の tick でもう一度試す (書けたら ticksSinceSync が 0 に戻る)
   if (ticksSinceSync >= SYNC_INTERVAL || dirty) syncScreen();
@@ -967,6 +972,8 @@ world.afterEvents.worldLoad.subscribe(() => {
 world.afterEvents.entityLoad.subscribe((event) => {
   const entity = event.entity;
   if (!loaded || !entity?.isValid || !entity.typeId.startsWith(`${NAMESPACE}:screen_`)) return;
+  // スクリーンブロックの画面は image_screens.js が受け持つ
+  if (isBlockScreenEntity(entity)) return;
   if (entity.id !== state.entityId) {
     try {
       entity.remove();

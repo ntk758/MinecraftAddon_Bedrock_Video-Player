@@ -20,7 +20,7 @@ from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフ�
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
 ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats", "film", "screen", "screennear", "screenall", "screenset",
-           "subtitles"}
+           "subtitles", "myvolume"}
 
 
 def test_manifest_uses_script_api_2():
@@ -36,9 +36,10 @@ def test_commands_are_registered_without_cheats(scene, tmp_path):
                 listing_extra={"other": {"hidden": True}})
     commands = {c["name"]: c for c in out["customCommands"]}
     assert set(commands) == {f"badapple:{a}" for a in ACTIONS}
-    # 字幕の切り替えは打った本人のことだけなので、だれでも使える。ほかはオペレーター (GameDirectors)
+    # 字幕の切り替えと自分の音量 (myvolume) は打った本人のことだけなので、だれでも使える。ほかはオペレーター (GameDirectors)
     assert all(c["cheatsRequired"] is False for c in commands.values())
     assert commands.pop("badapple:subtitles")["permissionLevel"] == 0
+    assert commands.pop("badapple:myvolume")["permissionLevel"] == 0
     assert all(c["permissionLevel"] == 1 for c in commands.values())
     # 動画 ID は候補に出る (一覧に出さない動画は除く)
     assert out["customEnums"]["badapple:video"] == ["demo"]

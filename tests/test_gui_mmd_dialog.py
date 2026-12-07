@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 import gui_mmd
-from gui_i18n import Translator
+from gui_i18n import LOCALES, Translator
 
 
 @pytest.fixture(scope="module")
@@ -83,3 +83,27 @@ def test_old_rows_without_mesh_writer_read_as_plates(root):
     assert d.settings()["mesh_writer"] == "plates" and d.polymesh_check.grid_info()
     d.destroy()
     assert gui_mmd.FIGURE_TEXTURE_MIB["mesh"] == 16.0 and gui_mmd.DEFAULT_DETAIL == "high"
+
+
+@pytest.mark.parametrize("language", sorted(LOCALES))
+def test_every_choice_fits_in_its_box(root, language):
+    """どの言語でも、選択肢の文字が切れない (以前は「1080p (scharf, schwer)」などが 6 言語で切れていた)。"""
+    import tkinter.font as tkfont
+    from tkinter import ttk
+
+    d = gui_mmd.MmdDialog(root, Translator(language), None, tier=2, priority="quality")
+    try:
+        boxes = []
+        stack = [d]
+        while stack:
+            widget = stack.pop()
+            boxes += [w for w in widget.winfo_children() if isinstance(w, ttk.Combobox)]
+            stack += widget.winfo_children()
+        assert len(boxes) == 3
+        for box in boxes:
+            font = tkfont.nametofont(str(box.cget("font")) or "TkTextFont")
+            room = int(box.cget("width")) * font.measure("0")
+            for value in box.cget("values"):
+                assert font.measure(str(value)) <= room, (language, value)
+    finally:
+        d.destroy()

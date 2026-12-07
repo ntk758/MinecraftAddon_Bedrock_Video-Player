@@ -28,13 +28,23 @@ globalThis.__now ??= 1000000;
 let nextId = globalThis.__nextId ?? 1;
 const intervals = [];
 const timeouts = [];
-let worldLoad = null;
-let entityLoad = null;
+// 購読は複数 (image_main.js とスクリーンブロックの image_screens.js の両方が聞く)
+let worldLoad = [];
+let entityLoad = [];
 let playerSpawn = null;
+// ブロック ("x,y,z" → { typeId, facing })。スクリーンブロックのテストが置く
+const blocks = globalThis.__blocks ?? (globalThis.__blocks = new Map());
+const FACING_NAMES = ["north", "east", "south", "west"];
+// その他の afterEvents (playerPlaceBlock など) と、登録されたブロックの独自コンポーネント
+const after = globalThis.__after ?? (globalThis.__after = {});
+const subscriber = (name) => ({ subscribe: (h) => { (after[name] ??= []).push(h); } });
 class Entity {
   constructor(typeId, location) { this.typeId = typeId; this.location = location; this.id = String(nextId++); globalThis.__nextId = nextId;
     this.properties = {}; this.pending = {}; this.isValid = true; this.rotation = null; this.dimension = dimension;
-    this.loaded = true; }
+    this.loaded = true; this.tags = new Set(); }
+  addTag(tag) { this.tags.add(tag); return true; }
+  hasTag(tag) { return this.tags.has(tag); }
+  getTags() { return [...this.tags]; }
   setProperty(name, value) {
     if (!Number.isInteger(value)) throw new Error("not int");
     const [lo, hi] = name.endsWith(":state") ? [0, 2] : name.endsWith(":seq") ? [0, 1023] : [0, globalThis.__maxFrame ?? 299];
@@ -51,10 +61,17 @@ const dimension = {
   spawnEntity(typeId, location, options) { const e = new Entity(typeId, location); entities.set(e.id, e); log.spawned.push(typeId);
     log.spawnRotations.push(options?.initialRotation ?? null); return e; },
   runCommand(command) { log.commands.push(command); return { successCount: 1 }; },
-  getEntities({ families }) { return [...entities.values()].filter((e) => e.loaded && families.includes("bvp_screen")); },
+  // このパックのエンティティはどれも family bvp_screen (コマンドの画面もスクリーンブロックの画面も同じ型)
+  getEntities({ families, tags } = {}) { return [...entities.values()].filter((e) => e.loaded
+    && (!families || families.includes("bvp_screen")) && (!tags || tags.every((t) => e.tags.has(t)))); },
+  getBlock(location) {
+    const b = blocks.get(`${location.x},${location.y},${location.z}`);
+    return { typeId: b?.typeId ?? "minecraft:air", location, dimension,
+             permutation: { getState: (name) => (name === "minecraft:cardinal_direction" ? FACING_NAMES[b?.facing ?? 0] : undefined) } };
+  },
 };
 const player = {
-  typeId: "minecraft:player", id: "p1", location: { x: 0, y: 64, z: 0 }, dimension,
+  typeId: "minecraft:player", id: "p1", name: "Steve", location: { x: 0, y: 64, z: 0 }, dimension,
   // カメラ (MMD のカメラの視点)。setCamera と clear を log.cameras に残す
   camera: { setCamera(preset, options) { log.cameras.push([preset, options]); }, clear() { log.cameras.push(["clear"]); } },
   sendMessage(m) { log.playerMessages.push(m.rawtext[0].translate); },
@@ -65,33 +82,37 @@ const player = {
 };
 export const world = {
   getAbsoluteTime: () => globalThis.__time,
-  getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => dynamic.set(k, v),
+  getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => (v === undefined ? dynamic.delete(k) : dynamic.set(k, v)),
   getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension,
   // globalThis.__gone: プレイヤーがワールドを出た (撮影用のカメラの後片付けの確かめ)
   getAllPlayers: () => (globalThis.__gone ? [] : [player]),
   sendMessage: (m) => log.messages.push(m.rawtext[0].translate + " " + JSON.stringify(m.rawtext[0].with ?? {})),
-  afterEvents: { worldLoad: { subscribe: (h) => { worldLoad = h; } }, entityLoad: { subscribe: (h) => { entityLoad = h; } },
+  afterEvents: { worldLoad: { subscribe: (h) => { worldLoad.push(h); } }, entityLoad: { subscribe: (h) => { entityLoad.push(h); } },
                  playerSpawn: { subscribe: (h) => { playerSpawn = h; } },
+                 playerPlaceBlock: subscriber("playerPlaceBlock"), playerBreakBlock: subscriber("playerBreakBlock"),
                  itemUse: { subscribe: (h) => { globalThis.__itemUse = h; } } },
 };
 export const system = {
   runInterval: (f) => intervals.push(f), run: (f) => timeouts.push([0, f]), runTimeout: (f, t) => timeouts.push([t, f]),
+  clearRun: (id) => { if (typeof id === "number" && intervals[id - 1]) intervals[id - 1] = () => {}; },
   afterEvents: { scriptEventReceive: { subscribe: (h) => { globalThis.__script = h; } } },
   // 独自のコマンドの登録を覚えておき、テストから引数つきで呼ぶ
   beforeEvents: { startup: { subscribe: (h) => h({ customCommandRegistry: {
     registerEnum() {}, registerCommand(definition, callback) { (globalThis.__commands ??= {})[definition.name] = { definition, callback }; },
+  }, blockComponentRegistry: {
+    registerCustomComponent(name, component) { (globalThis.__components ??= {})[name] = component; },
   } }) } },
 };
 export const CommandPermissionLevel = { GameDirectors: 1 };
 export const CustomCommandParamType = { String: "String", Float: "Float", Integer: "Integer", Enum: "Enum" };
 export const CustomCommandStatus = { Success: 0 };
-export function loadWorld() { worldLoad?.(); }
+export function loadWorld() { for (const h of worldLoad) h(); }
 export function join() { playerSpawn?.({ player, initialSpawn: true }); }
 // 死んで生き返った (initialSpawn: false)
 export function respawn() { playerSpawn?.({ player, initialSpawn: false }); }
 export const playerEntity = player;
 // ワールドを開き直したときのように、スクリプトの登録を消す (dynamic property・時計・エンティティは残す)
-export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad = null; }
+export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad.length = 0; entityLoad.length = 0; }
 export function tick() {
   globalThis.__time++;
   globalThis.__now += globalThis.__tickMs ?? 50;
@@ -108,7 +129,25 @@ export function screen() { return [...entities.values()].find((e) => e.isValid);
 export function screens() { return [...entities.values()].filter((e) => e.isValid); }
 // プレイヤーが離れて、スクリーンのチャンクが読み込まれていない / 戻って読み込まれた
 export function unloadAll() { for (const e of entities.values()) e.loaded = false; }
-export function loadAll() { for (const e of entities.values()) { e.loaded = true; entityLoad?.({ entity: e }); } }
+export function loadAll() { for (const e of entities.values()) { e.loaded = true; for (const h of entityLoad) h({ entity: e }); } }
+// スクリーンブロックを置く・使う・壊す (登録された独自コンポーネントと afterEvents を、ゲームと同じ順に呼ぶ)
+function component() { return Object.values(globalThis.__components ?? {})[0]; }
+export function placeBlock(x, y, z, facing = 0, typeId = "bvpimg:video_screen") {
+  blocks.set(`${x},${y},${z}`, { typeId, facing });
+  const block = dimension.getBlock({ x, y, z });
+  component()?.onPlace?.({ block, dimension });
+  for (const h of after.playerPlaceBlock ?? []) h({ block, player, dimension });
+}
+export function useBlock(x, y, z) {
+  component()?.onPlayerInteract?.({ block: dimension.getBlock({ x, y, z }), player, dimension });
+}
+export function breakBlock(x, y, z) {
+  const block = dimension.getBlock({ x, y, z });
+  blocks.delete(`${x},${y},${z}`);
+  component()?.onPlayerBreak?.({ block, player, dimension, brokenBlockPermutation: block.permutation });
+}
+// ブロックだけを消す (イベントを取りこぼした: 爆発など)
+export function eraseBlock(x, y, z) { blocks.delete(`${x},${y},${z}`); }
 """
 
 # フォーム: 開いた中身を globalThis.__forms に残し、答えは globalThis.__answers の先頭から使う (無ければ閉じた扱い)
@@ -120,7 +159,7 @@ class Form {
   button(label) { this.buttons.push(label.rawtext?.[0]?.translate ?? label.rawtext?.[0]?.text); return this; }
   slider(label, min, max, options) { this.sliders.push({ min, max, ...options }); return this; }
   show() {
-    globalThis.__forms.push({ kind: this.kind, title: this.titleText?.rawtext?.[0]?.translate, buttons: this.buttons, sliders: this.sliders });
+    globalThis.__forms.push({ kind: this.kind, title: this.titleText?.translate ?? this.titleText?.rawtext?.[0]?.translate, buttons: this.buttons, sliders: this.sliders });
     const answer = (globalThis.__answers ?? []).shift();
     if (answer === undefined) return Promise.resolve({ canceled: true });
     return Promise.resolve(this.kind === "action" ? { canceled: false, selection: answer } : { canceled: false, formValues: [answer] });
@@ -176,6 +215,16 @@ for (const step of steps) {
     .map(([k, v]) => [k, v.definition.optionalParameters.map((x) => x.type)])) });
   if ("lookAt" in step) globalThis.__lookAt = step.lookAt;
   if (step.count) out.push({ label: step.count, screens: mock.screens().map((e) => e.typeId) });
+  if (step.placeBlock) mock.placeBlock(...step.placeBlock);
+  if (step.useBlock) mock.useBlock(...step.useBlock);
+  if (step.breakBlock) mock.breakBlock(...step.breakBlock);
+  if (step.eraseBlock) mock.eraseBlock(...step.eraseBlock);
+  // tick を進めながら、フォームの Promise と system.run を流す
+  if (step.settle) for (let i = 0; i < step.settle; i++) { mock.tick(); await new Promise((r) => setTimeout(r, 0)); }
+  if (step.entities) out.push({ label: step.entities, entities: mock.screens().map((e) => ({
+    type: e.typeId, tags: e.getTags(), props: { ...e.properties }, location: e.location, loaded: e.loaded,
+    yaw: e.rotation?.y ?? null })) });
+  if (step.dynamic) out.push({ label: step.dynamic, keys: [...globalThis.__dynamic.keys()].filter((k) => k.includes(":screen")) });
   if ("reload" in step) { generation++; globalThis.__time += step.reload; globalThis.__now += step.reload * 50; await load(generation); }
   if (step.state) out.push({ label: step.state, state: globalThis.__dynamic.get("bvpimg:image_state") });
   if (step.setState) globalThis.__dynamic.set("bvpimg:image_state", step.setState);
@@ -186,6 +235,11 @@ for (const step of steps) {
 }
 process.stdout.write(JSON.stringify({ snaps: out, log: { ...mock.log, console: consoleLines } }));
 """
+
+
+# image_main.js と一緒に BP/scripts に入れるスクリプト (convert_image_mode.IMAGE_EXTRA_SCRIPTS と同じ)
+EXTRA_SCRIPTS = [ROOT / "image_mode" / "image_clock.js", ROOT / "image_mode" / "image_screens.js",
+                 ROOT / "screen_system.js", ROOT / "screen_ui.js"]
 
 
 def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.js"):
@@ -203,6 +257,10 @@ def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.j
     main = main.replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"')
     (work / "image_main.js").write_text(main.replace('from "@minecraft/server"', 'from "./mock_proxy.js"'), encoding="utf-8")
     (work / "mock_ui.js").write_text(MOCK_UI, encoding="utf-8")
+    # image_main.js が import するほかのスクリプト (パックでも BP/scripts に並べて入れる)。同じくモックへ向ける
+    for source in EXTRA_SCRIPTS:
+        text = source.read_text(encoding="utf-8").replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"')
+        (work / source.name).write_text(text.replace('from "@minecraft/server"', 'from "./mock_proxy.js"'), encoding="utf-8")
     (work / "mock_proxy.js").write_text(
         "const m = globalThis.__mock;\nexport const { world, system, CommandPermissionLevel, CustomCommandParamType, "
         "CustomCommandStatus } = m;\n", encoding="utf-8")
@@ -559,3 +617,28 @@ def test_trace_records_when_the_screen_cannot_be_written_and_when_it_works_again
 def test_trace_records_the_world_reload(tmp_path):
     out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 60}, {"reload": 0}, {"tick": 25}])
     assert "world_load" in traces(out)
+
+
+LONG = [{**VIDEOS[0], "frame_count": 3000}]
+
+
+def test_stats_shows_the_tps_of_the_last_ticks(tmp_path):
+    # TODO.md の P0-6: 画像モードの stats に、直近の tick の時刻から数えた TPS を出す (再生していなくても出す)
+    out = run(tmp_path, [{"cmd": "setup"}, {"tickMs": 100}, {"tick": 120}, {"cmd": "stats"}])
+    [line] = messages(out, "stats_tps")
+    assert "10.0" in line
+
+
+def test_stats_tps_at_the_normal_speed(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 150}, {"cmd": "stats"}], videos=LONG)
+    [line] = messages(out, "stats_tps")
+    assert "20.0" in line
+
+
+def test_trace_records_the_stats_every_30_seconds_while_playing(tmp_path):
+    out = run(tmp_path, [{"cmd": "setup"}, {"tick": 2}, {"cmd": "start"}, {"tick": 1300}, {"cmd": "pause"}, {"tick": 1300}],
+              videos=LONG)
+    lines = [line for line in out["log"]["console"] if line.startswith("[bvpimg] stats ")]
+    assert len(lines) == 2                                   # 65 秒の再生で 30 秒・60 秒。止めている間は出さない
+    for line in lines:
+        assert "tps=20.0" in line and "frame=" in line and "now=" in line

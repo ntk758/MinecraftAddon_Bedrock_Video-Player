@@ -47,7 +47,9 @@ git tag v6.31.0 && git push origin v6.31.0
 5. **EXE を作る**: Python 3.12 + DirectML の環境で `python build_standalone.py` (FFmpeg を取ってきて EXE の隣に置く)、
    `dist/BlockVideoPlayer` を `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` に圧縮。EXE を起動して 1 本変換できること。
    FFmpeg のソースは `python ffmpeg_bundle.py source .` で取ってくる。
-6. **実機で確かめる**: [TESTING.md](TESTING.md) の「実機テスト」を少なくとも 1 端末で行い、「リリースごとの記録」に書く。
+6. **実機で確かめる**: `python scripts/release_check_kit.py --version vX.Y.Z --out out/check` で、ブロックモードと画像モードの
+   `.mcaddon` と記録の下書きを作る。[TESTING.md](TESTING.md) の 2 章の 10 分のチェックを少なくとも 1 端末で行い、下書きの表を 2.0 に、
+   気づいたことを「リリースごとの記録」に書く。
    確かめられなかったときは「未確認」と書く (確かめたことにしない)。
 7. **チェックサム**: 成果物の SHA-256 を `SHA256SUMS.txt` に書き、リリースに一緒に添付する。
    ```bash

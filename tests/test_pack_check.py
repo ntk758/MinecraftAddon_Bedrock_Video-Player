@@ -93,6 +93,18 @@ def test_missing_sound_file_is_reported():
     assert pack_check.check_files(files) == []
 
 
+def test_missing_block_texture_named_by_terrain_texture_is_reported():
+    """画像モードのパックにはスクリーンブロックがある (terrain_texture.json がブロックのテクスチャを名指す)。"""
+    files = good_files()
+    files["RP/textures/terrain_texture.json"] = dump({"texture_name": "atlas.terrain", "texture_data": {
+        "t_side": {"textures": "textures/blocks/t_side"}, "t_top": {"textures": ["textures/blocks/t_top"]}}})
+    problems = "\n".join(pack_check.check_files(files))
+    assert "textures/blocks/t_side" in problems and "textures/blocks/t_top" in problems
+    files["RP/textures/blocks/t_side.png"] = png(4, 4)
+    files["RP/textures/blocks/t_top.png"] = png(4, 4)
+    assert pack_check.check_files(files) == []
+
+
 def test_oversized_sheet_is_reported_but_the_limit_can_change():
     files = good_files()
     files["RP/textures/t/a.png"] = png(300, 10)

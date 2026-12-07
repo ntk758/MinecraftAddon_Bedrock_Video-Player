@@ -249,6 +249,7 @@ function settings() {
     duration: $("duration").value.trim() === "" ? 0 : Number($("duration").value), mode: $("mode").value, depth: Number($("depth").value),
     anamorphic: $("anamorphic").checked, pairFlat: $("pairFlat").checked, imageMode: $("imageMode").checked,
     imageLighting: $("imageLighting").value, imagePngOptimize: $("imagePngOptimize").checked,
+    imageFullSize: $("imageFullSize").checked,
     palette: $("palette").value, dither: $("dither").value,
     keyframe: Math.max(0, Math.round(Number($("keyframe").value) || 0)), perceptual: $("perceptual").checked,
     flatAreas: $("flatAreas").checked,
@@ -583,6 +584,61 @@ async function extractAudio(v, length, imageChunks = false) {
   }
 }
 
+// 高画質の画像モードの予算 (worker の imagePlan の返事) を待つ関数
+let imagePlanWaiter = null;
+
+function askImagePlan(w, request) {
+  return new Promise((resolve) => {
+    imagePlanWaiter = resolve;
+    w.postMessage({ type: "planImage", request });
+  });
+}
+
+/**
+ * 高画質の画像モード (web/image_frames.js、P1-5): Windows 版と同じ予算の大きさでコマを取り直し、PNG で worker に送る。
+ * 取り直すのは動画だけ (画像・音声だけ・.vox・MMD は今まで通り)。予算を決められなければ、今まで通りのコマで作る。
+ * 返すのは予算 (s.imagePlan にする) か null。取り直した動画の job に imageFrames ({count, scale}) を付ける。
+ */
+async function extractImageFrames(w, s, jobs) {
+  const targets = [];
+  for (const job of jobs) {
+    const v = videos.find((o) => o.id === job.id);
+    if (v && !v.vox && !v.mmd && !v.image && !job.still && job.frames.length > 1) targets.push({ job, v });
+  }
+  if (!targets.length) return null;
+  const sourceSize = [targets[0].v.width, targets[0].v.height];
+  const durations = targets.map(({ job }) => job.frames.length / s.fps);
+  const reply = await askImagePlan(w, ImageFrames.planRequest(durations, s, sourceSize));
+  if (!reply.plan || !reply.plan.fits) {
+    log("  " + t("web.image_failed", { error: reply.error || "budget" }));
+    return null;
+  }
+  const plan = reply.plan;
+  log(t("web.image_plan", { width: plan.width, height: plan.height, fps: plan.fps }));
+  for (const [n, { job, v }] of targets.entries()) {
+    checkCancel();
+    log("  " + t("web.image_extracting", { index: n + 1, total: targets.length, title: v.title }));
+    const video = await loadVideoElement(v.url);
+    video.className = "frame-source";
+    document.body.append(video);
+    try {
+      const io = {
+        length: durations[n], seek, checkCancel,
+        draw: (canvas, source) => drawLetterboxed(canvas.getContext("2d"), source, source.videoWidth, source.videoHeight,
+                                                  canvas.width, canvas.height),
+        makeCanvas: (width, height) => Object.assign(document.createElement("canvas"), { width, height }),
+        toPng: async (canvas) => new Uint8Array(await (await new Promise((r) => canvas.toBlob(r, "image/png"))).arrayBuffer()),
+        send: (index, png) => w.postMessage({ type: "imageFrame", id: job.id, index, png: png.buffer }, [png.buffer]),
+        onProgress: (f) => { $("progress").value = (n + f) / targets.length; },
+      };
+      job.imageFrames = await ImageFrames.extract(video, plan, n, io);
+    } finally {
+      video.remove();
+    }
+  }
+  return plan;
+}
+
 function startWorker() {
   if (worker) return worker;
   worker = new Worker("worker.js");
@@ -603,6 +659,7 @@ function startWorker() {
     else if (msg.type === "progress") $("progress").value = msg.value;
     else if (msg.type === "done") finish(msg);
     else if (msg.type === "error") failed(msg.text);
+    else if (msg.type === "imagePlan" && imagePlanWaiter) { imagePlanWaiter(msg); imagePlanWaiter = null; }
   };
   return worker;
 }
@@ -840,6 +897,8 @@ async function build() {
   }
   checkCancel();
   if (jobs.length === 0) throw new Error(skipped.length ? skipped[0].error : t("web.cannot_open", { name: "" }));
+  // 高画質の画像モード (既定はオフ): 予算の大きさでコマを取り直す。古い版向けは画像モードを作らないので取り直さない
+  s.imagePlan = s.imageMode && s.imageFullSize && s.target !== "legacy" ? await extractImageFrames(w, s, jobs) : null;
   // 字幕は中身をそのまま渡し、読むのは Python (subtitles.py。Windows 版と同じ)
   for (const job of jobs) {
     const v = videos.find((o) => o.id === job.id);
@@ -883,6 +942,7 @@ $("files").addEventListener("change", async (e) => {
   try { await addFiles(e.target.files); } finally { e.target.value = ""; }
 });
 Camera.onRecorded((file) => addFiles([file]));
+UrlFetch.onFetched((file) => addFiles([file]));
 // MMD: .vox と同じ扱い (大きさは人物の高さで決まり、音声は無い) にして一覧に加える
 Mmd.onAdd(({ title, files, pmx, motion }) => {
   const used = new Set(videos.map((v) => v.id));
@@ -951,7 +1011,7 @@ function setupUsage() {
 // 設定を覚える (読み込み直すと、すべての設定が既定に戻っていた。#205)。動画は覚えない (ファイルはページに残せない)
 const SETTINGS_KEY = "bvp.settings";
 const SAVED_FIELDS = ["preset", "width", "height", "fps", "mode", "depth", "anamorphic", "pairFlat", "imageMode", "imageLighting",
-  "imagePngOptimize", "palette", "dither", "keyframe", "perceptual", "flatAreas", "packName", "namespace", "target"];
+  "imagePngOptimize", "imageFullSize", "palette", "dither", "keyframe", "perceptual", "flatAreas", "packName", "namespace", "target"];
 
 function saveSettings() {
   const values = {};

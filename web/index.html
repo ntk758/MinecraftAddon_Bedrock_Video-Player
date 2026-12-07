@@ -242,6 +242,19 @@
               </div>
               <p id="cameraStatus" class="hint"></p>
             </div>
+            <!-- 動画のファイルを直接指す URL から取り込む (web/url_fetch.js)。読めるのはサーバーが許可したとき (CORS) だけ -->
+            <details id="urlBox" class="disclosure">
+              <summary><i data-lucide="globe" class="icon" aria-hidden="true"></i><span data-i18n="web.url_title">Add from a video file URL</span><i data-lucide="chevron-down" class="icon chevron" aria-hidden="true"></i></summary>
+              <div class="disclosure-body">
+                <div class="fields">
+                  <label class="field field-wide"><span class="field-label" data-i18n="web.url_label">Video file URL</span> <input type="url" id="urlInput" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://example.com/movie.mp4"></label>
+                </div>
+                <p class="hint" data-i18n="web.url_hint">Only URLs that point straight at a video file. Most video sites do not let other pages read their files; then save the video and choose it above.</p>
+                <label class="switch"><input type="checkbox" id="urlRights"> <span data-i18n="web.url_rights">I have checked that I may download this video and use it in a world (copyright and the site's terms)</span></label>
+                <p id="urlStatus" class="hint" role="status" aria-live="polite"></p>
+                <button type="button" id="urlFetch" class="button button-ghost" disabled><i data-lucide="download" class="icon" aria-hidden="true"></i><span data-i18n="web.url_fetch">Fetch and add</span></button>
+              </div>
+            </details>
             <!-- MMD のモデルと踊りを立体に (web/mmd.js) -->
             <details id="mmdBox" class="disclosure">
               <summary><i data-lucide="person-standing" class="icon" aria-hidden="true"></i><span data-i18n="web.mmd_title">MMD model and dance (.pmx + .vmd) to 3D</span><i data-lucide="chevron-down" class="icon chevron" aria-hidden="true"></i></summary>
@@ -361,6 +374,7 @@
                       </select>
                     </label>
                     <label class="switch"><input type="checkbox" id="imagePngOptimize"> <span data-i18n="image.png_optimize">Optimize PNG (smaller pack, slower)</span></label>
+                    <label class="switch field-wide"><input type="checkbox" id="imageFullSize"> <span data-i18n="web.image_full_size">Make the image mode in high quality (takes longer)</span><button type="button" class="tip" data-i18n-title="web.image_full_size_hint" title="Picks the frame size the same way as the Windows version and reads the frames again. Needs more time and memory."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></label>
                   </div>
                 </div>
               </div>
@@ -524,6 +538,8 @@
 <script src="preview.js"></script>
 <script src="camera.js"></script>
 <script src="mmd.js"></script>
+<script src="url_fetch.js"></script>
+<script src="image_frames.js"></script>
 <script src="vendor/lucide/icons.js"></script>
 <script src="ui.js"></script>
 <script src="app.js"></script>

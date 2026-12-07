@@ -70,6 +70,21 @@ export function distanceToBox(box, p) {
   return Math.hypot(dx, dy, dz);
 }
 
+/** スクリーンの音を減らさない距離 (ブロック)。ここから音の届く範囲 (main.js の SCREEN_AUDIO_RANGE、48) まで直線で 0 へ下げる。 */
+export const AUDIO_FULL_DISTANCE = 8;
+
+/**
+ * 画面からの距離 (distanceToBox) に応じた音量の倍率 (0〜1)。inner 以内で 1、outer 以上で 0、その間は直線。
+ * 音量はチャンク (10 秒) を鳴らすときに決まる (途中で歩いても変わらない。設計: docs/superpowers/specs/
+ * 2026-12-05-screen-phase3-multiplayer-sync-design.md)。
+ */
+export function audioFalloff(distance, inner = AUDIO_FULL_DISTANCE, outer = 48) {
+  if (!Number.isFinite(distance)) return 0;
+  if (distance <= inner) return 1;
+  if (distance >= outer) return 0;
+  return (outer - distance) / (outer - inner);
+}
+
 /** 2 つの角から、小さい方・大きい方をそろえた箱を作る。 */
 export function makeBox(a, b) {
   return {
@@ -110,6 +125,18 @@ export const MAX_ON_END_LENGTH = 256;
 // 1 つのスクリーンのプレイリスト (動画の並び) の本数の上限
 export const MAX_PLAYLIST_LENGTH = 32;
 
+/** プロジェクターの投影先 { cell: 画面を立てるマス, hit: 当たった壁のブロック } を保存の配列にする。 */
+function projectionToArray(projection) {
+  const { cell, hit } = projection;
+  return [cell.x, cell.y, cell.z, hit.x, hit.y, hit.z];
+}
+
+/** 保存の配列から投影先を作る。形がおかしければ undefined (呼ぶ側は記録ごと捨てる)。 */
+function projectionFromArray(value) {
+  if (!Array.isArray(value) || value.length !== 6 || !value.every(isCoordinate)) return undefined;
+  return { cell: { x: value[0], y: value[1], z: value[2] }, hit: { x: value[3], y: value[4], z: value[5] } };
+}
+
 /** 保存した並びを確かめる。おかしければ null (呼ぶ側は空の並びにして、スクリーンは残す)。 */
 function validPlaylist(list) {
   if (!Array.isArray(list) || list.length > MAX_PLAYLIST_LENGTH) return null;
@@ -149,6 +176,8 @@ export class ScreenSession {
     // 今の画面の範囲 (無ければ null) と、前の画面のうち片付け終わっていない範囲
     this.box = fields.box ?? null;
     this.pendingClear = fields.pendingClear ?? [];
+    // プロジェクター (mountType が PROJECTOR) の投影先 { cell, hit }。動画を選ぶたびに main.js が調べ直す。まだなら null
+    this.projection = fields.projection ?? null;
     // 操作の途中 (準備・削除) の印。保存しない (開き直したら操作は終わっている)
     this.busy = null;
   }
@@ -186,6 +215,7 @@ export class ScreenSession {
       onend: this.onEnd,
       list: [...this.playlist],
       item: this.playlistIndex,
+      proj: this.projection ? projectionToArray(this.projection) : null,
     };
   }
 
@@ -228,6 +258,9 @@ export class ScreenSession {
     const playlist = value.list === undefined ? [] : validPlaylist(value.list) ?? [];
     const item = value.item;
     const playlistIndex = Number.isInteger(item) && item >= 0 && item < playlist.length ? item : -1;
+    // 投影先は v6.45 までの保存には無い (undefined)。形の壊れたものは、ほかの壊れた値と同じく記録ごと捨てる
+    const projection = value.proj === undefined || value.proj === null ? null : projectionFromArray(value.proj);
+    if (projection === undefined) return null;
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
@@ -236,7 +269,7 @@ export class ScreenSession {
       position: { x: value.pos[0], y: value.pos[1], z: value.pos[2] }, facing: value.facing, playbackState: state,
       playbackPosition: value.at, volume: value.volume, loop: value.loop, scale: value.scale, screenWidth: value.w,
       screenHeight: value.h, creationTime: value.created, box, pendingClear,
-      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd, playlist, playlistIndex,
+      ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd, playlist, playlistIndex, projection,
     });
   }
 }

@@ -572,3 +572,155 @@ def test_stopping_one_screen_keeps_the_same_video_on_another(scene, tmp_path):
     assert out["errors"] == []
     assert "badapple.a.chunk_0" in out["sounds"]
     assert not [cmd for cmd in out["commands"] if "stopsound" in cmd and "badapple.a.chunk_0" in cmd]
+
+
+# --- Phase 3: 距離での音量の減衰と、人ごとの音量 (/<接頭辞>:myvolume) ---
+# BLOCK に北向きに置いた "a" の画面の箱は [-12, 65, 90, 11, 80, 90] (test_place_and_play_a_screen)
+
+def volumes_of(out, to, track="badapple.a.chunk_0"):
+    return [entry["volume"] for entry in out["soundVolumes"] if entry["to"] == to and entry["id"] == track]
+
+
+@pytest.mark.parametrize("z, expected", [(118, 0.5), (137, 0.025), (139, None)])
+def test_screen_sound_falls_off_with_distance(scene, tmp_path, z, expected):
+    path, _ = scene
+    steps = [{"x": 0, "y": 70, "z": 92}, {"placeScreen": BLOCK}, {"secondPlayer": "join"}, {"p2At": {"x": 0, "y": 70, "z": z}},
+             {"run": 2}, {"useScreen": BLOCK, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200},
+             {"run": 60}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    # 画面から 2 ブロックの 1 人目は今まで通り (8 ブロック以内は減らさない)
+    assert volumes_of(out, "player") == [1]
+    near = volumes_of(out, "player2")
+    if expected is None:
+        assert near == []
+    else:
+        assert len(near) == 1 and near[0] == pytest.approx(expected)
+
+
+def test_my_volume_is_for_me_only(scene, tmp_path):
+    path, _ = scene
+    steps = [{"x": 0, "y": 70, "z": 92}, {"placeScreen": BLOCK}, {"secondPlayer": "join"}, {"p2At": {"x": 0, "y": 70, "z": 94}},
+             {"run": 2}, {"command": "badapple:myvolume", "args": [50]}, {"run": 2},
+             {"useScreen": BLOCK, "ui": choose_video()}, {"runUntil": "bvp.screen.playing", "max": 200}, {"run": 60}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert volumes_of(out, "player") == [0.5]
+    assert volumes_of(out, "player2") == [1]
+    done = messages_with(out, "bvp.screen.my_volume_set")
+    assert len(done) == 1 and '"text":"50%"' in done[0] and '"to":"player"' in done[0]
+
+
+def test_my_volume_without_a_value_and_with_a_wrong_one(scene, tmp_path):
+    path, _ = scene
+    steps = [{"command": "badapple:myvolume"}, {"run": 2},
+             {"command": "badapple:myvolume", "args": [150]}, {"run": 2},
+             {"event": "badapple:myvolume", "message": "loud"}, {"run": 2},
+             # 壊れた保存の値は 100% として扱う
+             {"command": "badapple:myvolume", "args": [0]}, {"run": 2}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    current = messages_with(out, "bvp.screen.my_volume_current")
+    assert len(current) == 1 and '"text":"100%"' in current[0]
+    assert len(messages_with(out, "bvp.screen.my_volume_usage")) == 2
+    assert len(messages_with(out, "bvp.screen.my_volume_set")) == 1
+    assert "badapple:myvolume" in out["customCommands"] or any("myvolume" in str(c) for c in out["customCommands"])
+
+
+def test_someone_elses_screen_opens_only_my_volume(scene, tmp_path):
+    path, _ = scene
+    steps = [{"placeScreen": BLOCK}, {"useScreen": BLOCK, "ui": choose_video()},
+             {"runUntil": "bvp.screen.playing", "max": 200},
+             {"secondPlayer": "join"}, {"run": 2},
+             {"useScreen": BLOCK, "by": 2, "ui": [{"formValues": [30]}]}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.screen.not_yours")) == 1
+    alex_forms = [form for form in out["forms"] if form.get("to") == "player2"]
+    assert len(alex_forms) == 1 and "bvp.screen.my_volume.title" in json.dumps(alex_forms[0]["title"])
+    done = messages_with(out, "bvp.screen.my_volume_set")
+    assert len(done) == 1 and '"to":"player2"' in done[0] and '"text":"30%"' in done[0]
+    assert_texts_are_translated(out)
+
+
+# --- Phase 4: プロジェクター (置いた向きの先の壁に映す) ---
+PROJECTOR = {"x": 0, "y": 64, "z": 100}
+CONFIRM, CANCEL = 0, 1
+
+
+def project_steps(wall, facing="north", answer=CONFIRM, extra=()):
+    return [{"setBlock": {**wall, "id": "minecraft:stone"}}, {"placeProjector": PROJECTOR, "facing": facing},
+            {"useScreen": PROJECTOR, "ui": [*choose_video(), {"selection": answer}]}, {"run": 3},
+            {"runUntil": "bvp.screen.ready", "max": 300}, *extra, {"run": 3}, {"dp": "end"}]
+
+
+@pytest.mark.parametrize("facing, wall, plane", [
+    ("north", {"x": 0, "y": 64, "z": 90}, ("z", 91)), ("south", {"x": 0, "y": 64, "z": 110}, ("z", 109)),
+    ("east", {"x": 10, "y": 64, "z": 100}, ("x", 9)), ("west", {"x": -10, "y": 64, "z": 100}, ("x", -9))])
+def test_projector_puts_the_screen_in_front_of_the_wall_it_faces(scene, tmp_path, facing, wall, plane):
+    path, data = scene
+    out = drive(tmp_path / "addon", {"a": path}, project_steps(wall, facing))
+    assert out["errors"] == []
+    record = screen_record(out, "end")
+    assert record["mount"] == "projector"
+    x0, y0, z0, x1, y1, z1 = record["box"]
+    axis, value = plane
+    # 画面は壁の 1 つ手前のマスの面に立つ (壁のブロックは変えない)
+    assert (x0, x1) == (value, value) if axis == "x" else (z0, z1) == (value, value)
+    # 当たった所 (高さ 64、壁の真ん中) を画面の左右と上下の真ん中にする
+    assert y0 <= 64 <= y1 and y1 - y0 + 1 == data["height"]
+    across = (z0, z1) if axis == "x" else (x0, x1)
+    centre = wall["z"] if axis == "x" else wall["x"]
+    assert across[0] <= centre <= across[1] and across[1] - across[0] + 1 == data["width"]
+    assert record["proj"][3:] == [wall["x"], wall["y"], wall["z"]]
+    assert world_of(out)[(wall["x"], wall["y"], wall["z"])] == "minecraft:stone"
+    # 置く前に下見の粒を出した
+    assert out["particles"] > 0
+    assert_texts_are_translated(out)
+
+
+def test_projector_without_a_wall_places_nothing(scene, tmp_path):
+    path, data = scene
+    steps = [{"placeProjector": PROJECTOR}, {"useScreen": PROJECTOR, "ui": choose_video()}, {"run": 40}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.screen.error.projector_no_wall")) == 1
+    assert screen_record(out, "end")["box"] is None
+    palette = {spec["block"] for spec in data["level_blocks"]}
+    assert [b for b in out["allBlocks"] if b[3] in palette] == []
+
+
+def test_projector_preview_cancel_changes_nothing(scene, tmp_path):
+    path, data = scene
+    steps = [{"setBlock": {"x": 0, "y": 64, "z": 90, "id": "minecraft:stone"}}, {"placeProjector": PROJECTOR},
+             {"useScreen": PROJECTOR, "ui": [*choose_video(), {"selection": CANCEL}]}, {"run": 40}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert not messages_with(out, "bvp.screen.ready")
+    assert screen_record(out, "end")["media"] is None
+    palette = {spec["block"] for spec in data["level_blocks"]}
+    assert [b for b in out["allBlocks"] if b[3] in palette] == []
+
+
+def test_projector_aims_again_past_its_own_screen(scene, tmp_path):
+    """壁を動かしてから動画を選び直すと、新しい壁に映す (自分の画面のブロックには当たらない)。"""
+    path, _ = scene
+    again = [{"setBlock": {"x": 0, "y": 64, "z": 90, "id": "minecraft:air"}},
+             {"setBlock": {"x": 0, "y": 64, "z": 80, "id": "minecraft:stone"}},
+             # 映している間の操作画面: 動画を選ぶ → 一覧の 0 番目 → ここに映す
+             {"useScreen": PROJECTOR, "ui": [{"selection": LIBRARY}, {"selection": 0}, {"selection": CONFIRM}]},
+             {"runUntil": "bvp.screen.ready", "count": 2, "max": 300}]
+    out = drive(tmp_path / "addon", {"a": path}, project_steps({"x": 0, "y": 64, "z": 90}, extra=again))
+    assert out["errors"] == []
+    x0, y0, z0, x1, y1, z1 = screen_record(out, "end")["box"]
+    assert (z0, z1) == (81, 81)
+
+
+def test_breaking_the_projector_clears_its_screen(scene, tmp_path):
+    path, data = scene
+    extra = [{"breakScreen": PROJECTOR}, {"run": 40}]
+    out = drive(tmp_path / "addon", {"a": path}, project_steps({"x": 0, "y": 64, "z": 90}, extra=extra))
+    assert out["errors"] == []
+    assert json.loads(out["dps"]["end"]["badapple:screens"])["ids"] == []
+    palette = {spec["block"] for spec in data["level_blocks"]}
+    assert [b for b in out["allBlocks"] if b[3] in palette] == []

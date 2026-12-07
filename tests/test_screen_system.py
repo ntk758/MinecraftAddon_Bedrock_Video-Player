@@ -103,11 +103,17 @@ def test_identifiers_do_not_collide_between_two_addons():
     first, second = build("alpha", "A"), build("beta", "B")
     ids = []
     for z in (first, second):
-        block = json.loads(z.read("BP/blocks/video_screen.json"))["minecraft:block"]
         terrain = json.loads(z.read("RP/textures/terrain_texture.json"))
-        ids += [block["description"]["identifier"], *[k for k in block["components"] if not k.startswith("minecraft:")],
-                *terrain["texture_data"]]
-    assert len(ids) == len(set(ids)) == 8
+        ids += [*terrain["texture_data"]]
+        for name in ("video_screen", "projector"):
+            block = json.loads(z.read(f"BP/blocks/{name}.json"))["minecraft:block"]
+            ids.append(block["description"]["identifier"])
+        # カスタムコンポーネントは 2 つのブロックで共有する (アドオンごとに 1 つ)
+        ids += sorted({k for name in ("video_screen", "projector")
+                       for k in json.loads(z.read(f"BP/blocks/{name}.json"))["minecraft:block"]["components"]
+                       if not k.startswith("minecraft:")})
+    # 1 つのアドオンに: テクスチャ 4・ブロック 2・コンポーネント 1
+    assert len(ids) == len(set(ids)) == 14
 
 
 def test_screen_block_has_a_survival_crafting_recipe():
@@ -183,3 +189,42 @@ def test_every_screen_text_key_exists():
     assert not missing, missing
     states = set(re.findall(r'(\w+): "(idle|playing|paused|stopped)"', sources))
     assert {f"screen.state.{s}" for _, s in states} <= known
+
+
+# --- Phase 4: プロジェクター (<接頭辞>:projector) ---
+
+def test_the_addon_has_a_projector_block():
+    z = build()
+    names = set(z.namelist())
+    block = json.loads(z.read("BP/blocks/projector.json"))["minecraft:block"]
+    description, components = block["description"], block["components"]
+    assert description["identifier"] == "ns:projector"
+    assert description["traits"]["minecraft:placement_direction"]["enabled_states"] == ["minecraft:cardinal_direction"]
+    # スクリーンブロックと同じカスタムコンポーネント (main.js が置く・使う・壊すを受ける)
+    assert "ns:screen_controller" in components
+    assert components["minecraft:geometry"] == "minecraft:geometry.full_block"
+    main = z.read("BP/scripts/main.js").decode("utf-8")
+    assert "const PROJECTOR_BLOCK_ID = `${EVENT_NAMESPACE}:projector`;" in main
+    terrain = json.loads(z.read("RP/textures/terrain_texture.json"))
+    for instance in components["minecraft:material_instances"].values():
+        path = terrain["texture_data"][instance["texture"]]["textures"]
+        assert f"RP/{path}.png" in names
+        assert read_png(z.read(f"RP/{path}.png")) == (16, 16, 8, 6)
+    # スクリーンブロックのテクスチャも残っている (terrain_texture.json を上書きしていない)
+    screen = json.loads(z.read("BP/blocks/video_screen.json"))["minecraft:block"]["components"]
+    for instance in screen["minecraft:material_instances"].values():
+        assert instance["texture"] in terrain["texture_data"]
+    assert "BP/recipes/projector.json" in names
+    for name in names:
+        if name.startswith("RP/texts/") and name.endswith(".lang"):
+            lines = [line for line in z.read(name).decode("utf-8").splitlines() if line.startswith("tile.ns:projector.name=")]
+            assert len(lines) == 1, name
+    assert "tile.ns:projector.name=プロジェクター" in z.read("RP/texts/ja_JP.lang").decode("utf-8")
+
+
+def test_the_legacy_target_has_no_projector():
+    z = build(main_text=legacy_target.main_text(pack_builder.MAIN_SCRIPT.read_text(encoding="utf-8")),
+              manifest_text=legacy_target.manifest_text(pack_builder.MANIFEST.read_text(encoding="utf-8")),
+              lang_transform=legacy_target.lang_text)
+    assert "BP/blocks/projector.json" not in z.namelist()
+    assert "PROJECTOR_BLOCK_ID" not in z.read("BP/scripts/main.js").decode("utf-8")

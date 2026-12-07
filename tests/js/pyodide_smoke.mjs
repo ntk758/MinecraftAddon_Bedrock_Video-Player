@@ -90,6 +90,22 @@ _files, _report = convert_image_mode.build_files(
 _image = zipfile.ZipFile(io.BytesIO(convert_image_mode.zip_bytes(_files)))
 assert "BP/scripts/image_main.js" in _image.namelist() and "RP/sounds/bvp_image/clip/chunk_0.ogg" in _image.namelist()
 counts["image"] = _report["videos"][0]["frame_count"]
+# 高画質の画像モード (web/image_frames.js・worker.js の planImage と buildImageAddon): Windows 版と同じ予算の計算で
+# 大きさを決め、2 倍で描いた PNG を reduce(2) で縮めてから build_files に渡す (32bit の Pyodide でも動く)
+from image_mode import budget
+_plan = budget.plan([1.0], 512, 288, 30.0, "quality", 2, snap=True, source_size=(1920, 1080))
+assert _plan["fits"], _plan
+_w, _h = int(_plan["width"]), int(_plan["height"])
+os.makedirs("/work/img/clip", exist_ok=True)
+for _n in range(4):
+    Image.fromarray(np.full((_h * 2, _w * 2, 3), _n * 40, np.uint8)).save(f"/work/img/clip/{_n:06d}.png")
+_hq = [np.asarray(Image.open(f"/work/img/clip/{_n:06d}.png").convert("RGB").reduce(2)) for _n in range(4)]
+_files, _report = convert_image_mode.build_files(
+    [{"id": "clip", "title": "clip", "fps": float(_plan["fps"]), "frames": iter(_hq), "audio": None}],
+    width=_w, height=_h, methods=["a"], namespace="smoke_img", pack_name="Smoke (Image)", audio_chunk_seconds=4,
+    log=lambda _text: None)
+counts["image_hq"] = [_report["videos"][0]["frame_count"], _report["videos"][0]["width"] == _w,
+                      _report["videos"][0]["height"] == _h]
 # 色が一定の面の塗り方 (--flat-areas smooth): 平らな面の判定と減色が 32bit の Pyodide でも最後まで動く
 assert convert.main(["--frames-dir", "/work/frames", "--output", "/work/flat.js", "--width", "64", "--height", "36",
                      "--fps", "10", "--palette", "auto", "--dither-method", "blue_noise", "--device", "cpu", "--threads", "1",
@@ -105,6 +121,8 @@ if (counts.screen !== 20 || counts.relief !== 20 || counts.vox !== 5 || counts.f
 if (counts.shell !== 343) process.exit(1);
 // 画像モードのアドオンに 12 コマ全部が入る
 if (counts.image !== 12) process.exit(1);
+// 高画質の画像モード: 4 コマ全部が、予算の大きさで入る
+if (JSON.stringify(counts.image_hq) !== JSON.stringify([4, true, true])) process.exit(1);
 // 最後の進み具合は「全部済んだ」(各変換の最後に必ず呼ばれる)
 console.log("progress calls", progress.length);
 if (progress.length === 0 || progress.some(([done, total]) => done > total)) process.exit(1);

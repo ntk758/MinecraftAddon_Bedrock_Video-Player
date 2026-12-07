@@ -3,6 +3,8 @@
 export const board = new Map();
 export const messages = [];
 export const sounds = [];
+// 鳴らした音の音量 ({ to: "player" | "player2", id, volume })。sounds の並びは変えない (前からのテストが使う)
+export const soundVolumes = [];
 export const forms = [];
 // API 呼び出しの回数 (setBlockPermutation / fillBlocks) と、置いたブロックの数
 export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandFills: 0, structurePlaces: 0 };
@@ -125,6 +127,24 @@ export const dimension = {
     droppedItems.push({ typeId: item.typeId, ...location });
   },
   heightRange: { min: -64, max: 320 },
+  // Dimension.getBlockFromRay: location から direction へ 0.25 ブロックずつ進み、最初の空気でないマスを返す
+  // (液体・通り抜けられるブロックの区別はしない)。face は当たった面 (Direction の名前)、faceLocation はブロックの中の位置
+  getBlockFromRay(location, direction, rayOptions = {}) {
+    const max = rayOptions.maxDistance ?? 64;
+    const length = Math.hypot(direction.x, direction.y, direction.z) || 1;
+    const d = { x: direction.x / length, y: direction.y / length, z: direction.z / length };
+    let last = null;
+    for (let t = 0; t <= max; t += 0.25) {
+      const cell = { x: Math.floor(location.x + d.x * t), y: Math.floor(location.y + d.y * t), z: Math.floor(location.z + d.z * t) };
+      const key = `${cell.x},${cell.y},${cell.z}`;
+      if (key === last) continue;
+      last = key;
+      if ((board.get(key) ?? "minecraft:air") === "minecraft:air") continue;
+      const axis = Math.abs(d.x) >= Math.abs(d.z) ? (d.x > 0 ? "West" : "East") : (d.z > 0 ? "North" : "South");
+      return { block: blockAt(cell), face: axis, faceLocation: { x: 0.5, y: 0.5, z: 0.5 } };
+    }
+    return undefined;
+  },
   getBlock(location) {
     if (options.unloadedZ !== undefined && location.z >= options.unloadedZ) return undefined;
     if (location.y < this.heightRange.min || location.y >= this.heightRange.max) throw new Error("LocationOutOfWorldBoundariesError");
@@ -227,8 +247,9 @@ export const player = {
     return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
   },
   stopMusic() {},
-  playSound(id) {
+  playSound(id, soundOptions) {
     sounds.push(id);
+    soundVolumes.push({ to: "player", id, volume: soundOptions?.volume ?? 1 });
   },
   dynamicProperties: new Map(),
   getDynamicProperty(key) { return this.dynamicProperties.get(key); },
@@ -248,8 +269,9 @@ export const secondPlayer = {
   playerPermissionLevel: 1,
   location: { x: 200, y: 64, z: 300 },
   viewDirection: { x: 0, y: 0, z: -1 },
-  playSound(id) {
+  playSound(id, soundOptions) {
     sounds.push(`p2:${id}`);
+    soundVolumes.push({ to: "player2", id, volume: soundOptions?.volume ?? 1 });
   },
   dynamicProperties: new Map(),
   sendMessage(message) { messages.push({ to: "player2", ...message }); },
@@ -585,8 +607,9 @@ export function tick() {
 // --- スクリーンブロックのテスト用の操作 ---
 
 function componentOf(typeId) {
-  // ブロックの定義 (BP/blocks/video_screen.json) と同じく、<接頭辞>:video_screen は <接頭辞>:screen_controller を持つ
-  const match = /^([a-z0-9_]+):video_screen$/.exec(typeId);
+  // ブロックの定義 (BP/blocks/video_screen.json・projector.json) と同じく、<接頭辞>:video_screen と <接頭辞>:projector は
+  // <接頭辞>:screen_controller を持つ
+  const match = /^([a-z0-9_]+):(?:video_screen|projector)$/.exec(typeId);
   return match ? blockComponents.get(`${match[1]}:screen_controller`) : undefined;
 }
 

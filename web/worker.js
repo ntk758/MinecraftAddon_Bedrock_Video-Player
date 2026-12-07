@@ -150,16 +150,22 @@ function buildImageAddon(pyodide, s, jobs) {
   // 1 本でも作れなければ、全部ブロックモードと同じ 10 秒ごと)
   const fine = usable.every((job) => !job.sounds.length || job.imageSounds?.length);
   const chunkSeconds = fine ? IMAGE_AUDIO_CHUNK_SECONDS : 10;
+  // 高画質 (web/image_frames.js): 予算の大きさで取り直したコマ (/work/img/<id>/<番号>.png) を使う動画は、予算の fps
+  const plan = s.imagePlan || null;
   for (let i = 0; i < usable.length; i++) {
     const job = usable[i];
+    const full = plan && job.imageFrames ? { count: job.imageFrames.count, scale: job.imageFrames.scale,
+                                              dir: imageFrameDir(job.id) } : null;
     // 音声だけの項目は 1 fps の止まった絵 (AudioOnly.jobSettings)。ほかは画面の fps
-    usable[i] = { id: job.id, title: job.title, frames: job.frames, fps: AudioOnly.jobSettings(s, job).fps,
+    usable[i] = { id: job.id, title: job.title, frames: full ? [] : job.frames,
+                  fps: full ? plan.fps : AudioOnly.jobSettings(s, job).fps, full,
                   sounds: fine ? (job.imageSounds ?? []) : job.sounds };
   }
   if (!usable.length) return null;
   try {
     pyodide.globals.set("img_jobs", usable);
     pyodide.globals.set("img_chunk_seconds", chunkSeconds);
+    pyodide.globals.set("img_size", plan ? pyodide.toPy([plan.width, plan.height]) : null);
     pyodide.globals.set("img_settings", pyodide.toPy({ fps: s.fps, packName: s.packName,
                                                       namespace: s.namespace + IMAGE_NAMESPACE_SUFFIX,
                                                       lighting: s.imageLighting || "bright",
@@ -170,16 +176,28 @@ import numpy as np
 from PIL import Image
 import convert_image_mode as cim
 
-def _frames(job):
+def _fit(image, size):
+    # 高画質のとき、取り直さなかった動画 (画像・音声だけの項目) のコマを、予算の大きさにそろえる
+    return image if size is None or image.size == size else image.resize(size, Image.Resampling.BICUBIC)
+
+def _frames(job, size):
+    if job.full:
+        # 予算の大きさの k 倍で描いた PNG。k = 2 なら reduce(2) (箱の平均。Windows 版の面積平均と同じ考え方)
+        scale = int(job.full.scale)
+        for n in range(int(job.full.count)):
+            image = Image.open(f"{job.full.dir}/{n:06d}.png").convert("RGB")
+            yield np.asarray(_fit(image.reduce(scale) if scale > 1 else image, size))
+        return
     for ppm in job.frames:
-        yield np.asarray(Image.open(io.BytesIO(ppm.to_bytes())).convert("RGB"))
+        yield np.asarray(_fit(Image.open(io.BytesIO(ppm.to_bytes())).convert("RGB"), size))
 
 _s = img_settings.to_py() if hasattr(img_settings, "to_py") else dict(img_settings)
-_first = np.asarray(Image.open(io.BytesIO(img_jobs[0].frames[0].to_bytes())))
+_size = tuple(int(v) for v in img_size) if img_size is not None else None
+_first = np.zeros((_size[1], _size[0], 3)) if _size else np.asarray(Image.open(io.BytesIO(img_jobs[0].frames[0].to_bytes())))
 _sources = []
 for _job in img_jobs:
     _sounds = [(int(i), str(ext), data.to_bytes()) for i, ext, data in _job.sounds]
-    _sources.append({"id": str(_job.id), "title": str(_job.title), "fps": float(_job.fps), "frames": _frames(_job),
+    _sources.append({"id": str(_job.id), "title": str(_job.title), "fps": float(_job.fps), "frames": _frames(_job, _size),
                      "audio": (lambda seconds, _sounds=_sounds: _sounds)})
 _files, _report = cim.build_files(_sources, width=int(_first.shape[1]), height=int(_first.shape[0]), methods=["a"],
                                   namespace=str(_s["namespace"]), pack_name=str(_s["packName"]) + " (Image)",
@@ -194,7 +212,40 @@ cim.zip_bytes(_files)
   } catch (e) {
     say("web.image_failed", { error: String(e && e.message ? e.message : e) });
     return null;
+  } finally {
+    clearImageFrames(pyodide);
   }
+}
+
+// 高画質の画像モードのコマ (web/image_frames.js が 1 コマずつ送る PNG) の置き場所
+const IMAGE_FRAME_ROOT = "/work/img";
+function imageFrameDir(id) {
+  return `${IMAGE_FRAME_ROOT}/${id}`;
+}
+
+/** 高画質の画像モードのコマを全部消す (作り終えたとき・次の作成の予算を計算するとき)。 */
+function clearImageFrames(pyodide) {
+  let ids = [];
+  try { ids = pyodide.FS.readdir(IMAGE_FRAME_ROOT).filter((name) => name !== "." && name !== ".."); } catch (e) { return; }
+  for (const id of ids) {
+    const dir = imageFrameDir(id);
+    for (const name of pyodide.FS.readdir(dir)) if (name !== "." && name !== "..") pyodide.FS.unlink(`${dir}/${name}`);
+    pyodide.FS.rmdir(dir);
+  }
+}
+
+/** Windows 版と同じ予算の計算 (image_mode.budget.plan)。web/image_frames.js の planRequest の引数で呼ぶ。 */
+function planImage(pyodide, request) {
+  pyodide.globals.set("plan_request", pyodide.toPy(request));
+  const text = pyodide.runPython(`
+import json
+from image_mode import budget
+_r = plan_request.to_py() if hasattr(plan_request, "to_py") else dict(plan_request)
+_source = tuple(int(v) for v in _r["sourceSize"]) if _r.get("sourceSize") else None
+json.dumps(budget.plan([float(d) for d in _r["durations"]], int(_r["width"]), int(_r["height"]), float(_r["fps"]),
+                       str(_r["priority"]), int(_r["tier"]), snap=bool(_r["snap"]), source_size=_source))
+`);
+  return JSON.parse(text);
 }
 
 /** 作業フォルダのコマ (.ppm) と立体 (.vox) を消す。失敗した前の作成のコマが残り、次の作成に混ざっていた (#171・#203)。 */
@@ -214,6 +265,24 @@ function errorText(e) {
 }
 
 self.onmessage = async (event) => {
+  // 高画質の画像モード (web/image_frames.js): 予算の計算と、取り直したコマを 1 枚ずつ受け取る
+  if (event.data.type === "planImage") {
+    try {
+      const pyodide = await ready;
+      clearImageFrames(pyodide);
+      post("imagePlan", { plan: planImage(pyodide, event.data.request) });
+    } catch (e) {
+      post("imagePlan", { error: errorText(e) });
+    }
+    return;
+  }
+  if (event.data.type === "imageFrame") {
+    const pyodide = await ready;
+    const dir = imageFrameDir(event.data.id);
+    try { pyodide.FS.mkdirTree(dir); } catch (e) { /* 既にある */ }
+    pyodide.FS.writeFile(`${dir}/${String(event.data.index).padStart(6, "0")}.png`, new Uint8Array(event.data.png));
+    return;
+  }
   const { settings, jobs, background, lang } = event.data;
   // パック全体の設定。ジョブごとの変換は、ループの中の s (音声だけのジョブは AudioOnly.jobSettings) を使う
   const s = settings;
@@ -235,7 +304,8 @@ self.onmessage = async (event) => {
         pyodide.FS.writeFile(`${dir}/frame_${String(i).padStart(6, "0")}.ppm`, ppm);
         // 写したコマは手放す (メモリに 2 つ持たない。#174)。画像モードは、変換の後に同じコマから作る (buildImageAddon)
         // ので残す (手放すと null のコマを読み、動画からは必ず作れなかった。v6.41.1〜v6.42.0)
-        if (!s.imageMode) job.frames[i] = null;
+        // 高画質で取り直した動画 (job.imageFrames) は、画像モードもこのコマを使わないので手放す
+        if (!s.imageMode || job.imageFrames) job.frames[i] = null;
       });
       say("web.converting", { index: n + 1, total: jobs.length, title: job.title });
       post("progress", { value: (n + 0.4) / jobs.length });

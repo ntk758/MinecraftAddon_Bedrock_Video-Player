@@ -165,6 +165,7 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 | `/badapple:stats` | 마지막 재생의 실제 fps, 서버 TPS, 지연 표시 |
 | `/badapple:film [speed] [seconds]` | 미리 정한 카메라 움직임으로 화면 촬영. 다시 실행하면 정지 |
 | `/badapple:subtitles [on\|off]` | 자신에게 보이는 자막 켜기/끄기(이 명령어는 누구나 사용 가능) |
+| `/badapple:myvolume [0-100]` | 자신에게 들리는 동영상 음량을 0~100으로 설정(값이 없으면 현재 값 표시, 이 명령어는 누구나 사용 가능) |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | 비디오 스크린 블록을 번호로, 가장 가까운 것, 또는 전체를 조작. 명령 블록에서도 사용 가능([스크린 명령어](docs/SCREEN_COMMANDS.md), 일본어) |
 
 **이미지 모드** (`/badapple_img:`)

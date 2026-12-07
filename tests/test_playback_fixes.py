@@ -38,7 +38,8 @@ def hooks(work, extra=None):
     """開き直しのまねと、音のログ (音量) を足す。"""
     server = work / "node_modules" / "@minecraft" / "server" / "index.js"
     s = server.read_text(encoding="utf-8")
-    s = s.replace("  playSound(id) {\n    sounds.push(id);", "  playSound(id, o) {\n    sounds.push(id); soundLog.push(o?.volume);")
+    s = s.replace("  playSound(id, soundOptions) {\n    sounds.push(id);",
+                  "  playSound(id, soundOptions) {\n    sounds.push(id); soundLog.push(soundOptions?.volume);")
     s = s.replace("export const options = {", "export const soundLog = [];\nexport const options = {", 1)
     server.write_text(s, encoding="utf-8")
     main = work / "main.js"

@@ -10,6 +10,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from gui_i18n import fit_comboboxes
+
 DETAILS = ("standard", "high", "max", "mesh")   # mesh はなめらか (三角形)
 DEFAULT_DETAIL = "high"
 PHYSICS = ("off", "light", "standard", "full")
@@ -227,6 +229,8 @@ class MmdDialog(tk.Toplevel):
         ttk.Button(buttons, text=tr("mmd.add"), command=self._accept).pack(side="left", padx=4)
         ttk.Button(buttons, text=tr("mmd.cancel"), command=self.destroy).pack(side="left")
         self.bind("<Escape>", lambda _e: self.destroy())
+        # 選択肢の文字が切れない幅に (以前は「1080p (scharf, schwer)」などが 6 言語で切れていた)
+        fit_comboboxes(self)
         self._show_changed()
         self._detail_changed()
         self.grab_set()

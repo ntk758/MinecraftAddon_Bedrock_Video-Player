@@ -11,8 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 tk = pytest.importorskip("tkinter")
 
+import tkinter.font as tkfont  # noqa: E402
+
 import pack_builder  # noqa: E402
 import video_player_gui as gui  # noqa: E402
+from gui_i18n import LOCALES  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -229,3 +232,121 @@ def test_the_block_load_warning_is_only_for_block_videos(app, tmp_path, monkeypa
         app.width_var.set(64)
         app.height_var.set(64)
         app.fps_var.set(10)
+
+
+# --- URL から取り込む (スクリーンシステムの Phase 5、案 A) ---
+
+def _pump(app, until, limit=200):
+    import time
+    for _ in range(limit):
+        app.update()
+        if until():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_url_dialog_needs_the_rights_check(app, tmp_path):
+    from gui_url import UrlImportDialog
+    dialog = UrlImportDialog(app, app.tr, tmp_path, probe=lambda p: (64, 36))
+    try:
+        assert str(dialog.download_button["state"]) == "disabled"
+        dialog.url_var.set("https://example.com/a.mp4")
+        app.update()
+        assert str(dialog.download_button["state"]) == "disabled"
+        dialog.rights_var.set(True)
+        app.update()
+        assert str(dialog.download_button["state"]) == "normal"
+        dialog.url_var.set("  ")
+        app.update()
+        assert str(dialog.download_button["state"]) == "disabled"
+    finally:
+        dialog.destroy()
+
+
+def test_url_dialog_refuses_a_bad_url_without_downloading(app, tmp_path):
+    from gui_url import UrlImportDialog
+    called = []
+    dialog = UrlImportDialog(app, app.tr, tmp_path, probe=lambda p: (64, 36),
+                             download=lambda *a, **k: called.append(a))
+    try:
+        dialog.url_var.set("file:///C:/Windows/win.ini")
+        dialog.rights_var.set(True)
+        dialog.start()
+        app.update()
+        assert called == [] and dialog.result is None
+        assert dialog.status_var.get() == app.tr("url.bad_url")
+    finally:
+        dialog.destroy()
+
+
+def test_url_dialog_downloads_and_returns_the_file(app, tmp_path):
+    from gui_url import UrlImportDialog
+
+    def fake_download(url, dest_dir, progress=None, cancel=None, **kwargs):
+        path = dest_dir / "download_x.mp4"
+        path.write_bytes(b"v")
+        progress(1, 1)
+        return path
+
+    dialog = UrlImportDialog(app, app.tr, tmp_path, probe=lambda p: (64, 36), download=fake_download)
+    dialog.url_var.set("https://example.com/a.mp4")
+    dialog.rights_var.set(True)
+    dialog.keep_var.set(True)
+    dialog.start()
+    assert _pump(app, lambda: not dialog.winfo_exists())
+    assert dialog.result == (tmp_path / "download_x.mp4", True)
+
+
+def test_url_dialog_reports_a_non_video(app, tmp_path):
+    from gui_url import UrlImportDialog
+
+    def fake_download(url, dest_dir, **kwargs):
+        path = dest_dir / "download_x.bin"
+        path.write_bytes(b"hello")
+        return path
+
+    dialog = UrlImportDialog(app, app.tr, tmp_path, probe=lambda p: None, download=fake_download)
+    try:
+        dialog.url_var.set("https://example.com/a.txt")
+        dialog.rights_var.set(True)
+        dialog.start()
+        assert _pump(app, lambda: dialog.status_var.get() == app.tr("url.not_video"))
+        assert dialog.result is None and not (tmp_path / "download_x.bin").exists()
+        assert str(dialog.download_button["state"]) == "normal"
+    finally:
+        dialog.destroy()
+
+
+def test_downloaded_videos_join_the_list_and_are_removed_on_close(app, tmp_path, monkeypatch):
+    kept, dropped = tmp_path / "download_k.mp4", tmp_path / "download_d.mp4"
+    kept.write_bytes(b"1")
+    dropped.write_bytes(b"2")
+    video_id = app.add_downloaded_video(dropped, keep=False, host="example.com")
+    app.add_downloaded_video(kept, keep=True, host="example.com")
+    assert video_id in app.video_ids()
+    app.cleanup_url_downloads()
+    assert kept.exists() and not dropped.exists()
+
+
+
+def _comboboxes(widget):
+    for child in widget.winfo_children():
+        if isinstance(child, gui.ttk.Combobox):
+            yield child
+        yield from _comboboxes(child)
+
+
+@pytest.mark.parametrize("language", sorted(LOCALES))
+def test_every_choice_fits_in_its_box(app, language):
+    """どの言語でも、選択肢の文字が Combobox の幅で切れない。以前は幅を文字数で決めていて、全角の文字や長い翻訳では
+    足りず、「対象」が「…(Tier 2、22」で切れ、パレット・明るさ・表示モードなども言語によって切れていた。"""
+    app.change_language(language)
+    app.update_idletasks()
+    boxes = list(_comboboxes(app))
+    assert len(boxes) >= 10
+    for box in boxes:
+        font = tkfont.nametofont(str(box.cget("font")) or "TkTextFont")
+        room = int(box.cget("width")) * font.measure("0")
+        for value in box.cget("values"):
+            assert font.measure(str(value)) <= room, (language, value)

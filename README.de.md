@@ -165,6 +165,7 @@ Operatoren können diese Befehle verwenden (in einer Einzelspielerwelt bist das 
 | `/badapple:stats` | Zeigt die tatsächlichen fps, die Server-TPS und die Verzögerung der letzten Wiedergabe |
 | `/badapple:film [speed] [seconds]` | Filmt den Bildschirm mit vorgegebenen Kamerafahrten; erneut ausführen zum Stoppen |
 | `/badapple:subtitles [on\|off]` | Blendet Untertitel für dich ein oder aus (diesen Befehl kann jeder verwenden) |
+| `/badapple:myvolume [0-100]` | Stellt ein, wie laut das Video für dich klingt (0 bis 100); ohne Wert zeigt er den aktuellen (diesen Befehl kann jeder verwenden) |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Steuert Videobildschirm-Blöcke nach Nummer, den nächstgelegenen oder alle, auch aus Befehlsblöcken ([Bildschirmbefehle](docs/SCREEN_COMMANDS.md), auf Japanisch) |
 
 **Bildmodus** (`/badapple_img:`)

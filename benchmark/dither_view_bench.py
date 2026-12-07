@@ -11,6 +11,8 @@
     python benchmark/dither_view_bench.py --out D:/out/one --from-js out.js --frames-dir D:/frames/one
     python benchmark/dither_view_bench.py --compare D:/out/before/results.json D:/out/after/results.json
 結果は <out>/results.json と <out>/results.md に書く。描画時間の見積り (best_us) は node が無ければ省く。
+--rank-only (実機の見た目と比べる前、TODO.md の P2-2): 数を書かず、クリップと距離ごとの順位 (view_error の小さい順、
+差が RANK_TIE 未満なら同じ順位) だけを <out>/ranks.json に書く。results.* は書かず、行も表示しない。
 """
 import argparse
 import json
@@ -187,6 +189,30 @@ def summarize(rows):
     return summary
 
 
+RANK_TIE = 0.02   # view_error の差がこの割合未満なら同じ順位 (見た目でも「差なし」に近い)
+
+
+def rank_only(rows, distances):
+    """クリップと距離ごとの、変換の組の順位 (良い順。同じ順位の組は 1 つのリストにまとめる)。数は入れない。"""
+    clips = {}
+    for clip in dict.fromkeys(r["clip"] for r in rows):
+        group = [r for r in rows if r["clip"] == clip]
+        per_distance = {}
+        for k in distances:
+            ordered = sorted(group, key=lambda r: r[f"view_error_k{k}"])
+            ranks, last = [], None
+            for r in ordered:
+                value = r[f"view_error_k{k}"]
+                if last is not None and abs(value - last) <= RANK_TIE * max(abs(value), abs(last), 1e-9):
+                    ranks[-1].append(r["variant"])
+                else:
+                    ranks.append([r["variant"]])
+                    last = value
+            per_distance[f"k{k}"] = ranks
+        clips[clip] = per_distance
+    return {"schema": 1, "metric": "view_error", "better": "lower", "tie": RANK_TIE, "clips": clips}
+
+
 def cell(value):
     if value is None:
         return "n/a"
@@ -313,6 +339,8 @@ def main(argv=None):
     parser.add_argument("--stride", type=int, default=4, help="色差と粒の間引き。ちらつきは全フレーム")
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--compare", nargs=2, metavar=("前", "後"), help="2 つの results.json を Phase 13 の採用基準で判定する。通れば終了コード 0")
+    parser.add_argument("--rank-only", action="store_true",
+                        help="順位だけを ranks.json に書く (実機の見た目と比べ終わるまで数を見ないため)")
     parser.add_argument("--before-variant")
     parser.add_argument("--after-variant")
     args = parser.parse_args(argv)
@@ -330,7 +358,13 @@ def main(argv=None):
         rows = []
         for row in pool.map(lambda job: run_job(job, args, out_dir, distances), jobs):
             rows.append(row)
-            print(json.dumps(row, ensure_ascii=False), flush=True)
+            if not args.rank_only:
+                print(json.dumps(row, ensure_ascii=False), flush=True)
+    if args.rank_only:
+        (out_dir / "ranks.json").write_text(json.dumps(rank_only(rows, distances), indent=1, ensure_ascii=False),
+                                            encoding="utf-8")
+        print(f"順位だけを書きました: {out_dir / 'ranks.json'} (実機の見た目と比べ終わるまで開かない)")
+        return 0
     # 元のフォルダ名やパスは meta に入れない
     write_results(out_dir, rows, {"distances": list(distances), "screen_angle": args.screen_angle, "tau": args.tau,
                                   "min_static": args.min_static, "stride": args.stride, "device": args.device})

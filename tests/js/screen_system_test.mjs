@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_LIMITS, MAX_ON_END_LENGTH, MAX_PLAYLIST_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
-  boxesIntersect, distanceToBox, locationKey, makeBox,
+  DEFAULT_LIMITS, MOUNT_TYPES, MAX_ON_END_LENGTH, MAX_PLAYLIST_LENGTH, PLAYBACK_STATES, PlaybackScheduler, RENDERER_CONTRACT, ScreenManager, ScreenRegistry, ScreenSession,
+  audioFalloff, boxesIntersect, distanceToBox, locationKey, makeBox,
 } from "../../screen_system.js";
 
 function memoryStorage(initial = {}) {
@@ -977,4 +977,33 @@ test("distanceToBox: 0 inside the box, nearest face or edge outside it", () => {
   assert.equal(distanceToBox(box, { x: 112, y: -60, z: 7 }), 3);
   assert.equal(distanceToBox(box, { x: -3, y: 89, z: 10 }), 5);
   assert.equal(distanceToBox(box, { x: 300, y: 0, z: 10 }), 45);
+});
+
+test("audioFalloff: full up to 8 blocks, straight down to 0 at 48 (Phase 3)", () => {
+  assert.equal(audioFalloff(0), 1);
+  assert.equal(audioFalloff(8), 1);
+  assert.equal(audioFalloff(28), 0.5);
+  assert.equal(audioFalloff(48), 0);
+  assert.equal(audioFalloff(60), 0);
+  assert.equal(audioFalloff(18, 10, 20), 0.2);
+  assert.equal(audioFalloff(Number.NaN), 0);
+});
+
+test("a projector keeps where it projects across a save, and a broken one is dropped (Phase 4)", () => {
+  const session = new ScreenSession({
+    screenId: "s3", dimensionId: "overworld", position: { x: 0, y: 64, z: 100 }, facing: 0, mountType: MOUNT_TYPES.PROJECTOR,
+    projection: { cell: { x: 0, y: 64, z: 91 }, hit: { x: 0, y: 64, z: 90 } },
+  });
+  const saved = JSON.parse(JSON.stringify(session.toJSON()));
+  assert.deepEqual(saved.proj, [0, 64, 91, 0, 64, 90]);
+  const back = ScreenSession.fromJSON(saved);
+  assert.equal(back.mountType, MOUNT_TYPES.PROJECTOR);
+  assert.deepEqual(back.projection, { cell: { x: 0, y: 64, z: 91 }, hit: { x: 0, y: 64, z: 90 } });
+  // 前の版の保存 (proj が無い) と、投影先を決めていないプロジェクター
+  const { proj, ...old } = saved;
+  assert.equal(ScreenSession.fromJSON(old).projection, null);
+  assert.equal(ScreenSession.fromJSON({ ...saved, proj: null }).projection, null);
+  for (const broken of [[0, 64], "x", [0, 64, 91, 0, 64, 1.5], [0, 64, 91, 0, 64, 9e9]]) {
+    assert.equal(ScreenSession.fromJSON({ ...saved, proj: broken }), null, JSON.stringify(broken));
+  }
 });

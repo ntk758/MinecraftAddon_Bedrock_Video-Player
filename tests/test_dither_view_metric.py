@@ -392,3 +392,33 @@ def test_frames_root_hides_the_source_names_and_from_js_measures_a_converted_fil
     assert results["rows"][0]["clip"] == "one" and results["rows"][0]["variant"] == "direct"
     assert "SECRET" not in (again / "results.md").read_text(encoding="utf-8")
     assert math.isfinite(results["rows"][0]["view_error_k2"])
+
+
+# --- P2-2: --rank-only (実機の見た目と比べる前に、物差しの順位だけを別のファイルに書く) ---
+
+import dither_view_bench as dvb  # noqa: E402
+
+
+def _row(clip, variant, k1, k2):
+    return {"clip": clip, "variant": variant, "view_error_k1": k1, "view_error_k2": k2, "grain_visible_k1": 9.9}
+
+
+def test_ranks_order_variants_by_view_error_per_distance_and_mark_ties():
+    rows = [_row("anime", "none", 3.0, 2.0), _row("anime", "blue_noise", 2.0, 2.01),
+            _row("gradients", "none", 1.0, 1.0), _row("gradients", "blue_noise", 5.0, 4.0)]
+    ranks = dvb.rank_only(rows, (1, 2))
+    assert ranks["metric"] == "view_error" and ranks["better"] == "lower"
+    assert ranks["clips"]["anime"] == {"k1": [["blue_noise"], ["none"]], "k2": [["none", "blue_noise"]]}
+    assert ranks["clips"]["gradients"]["k1"] == [["none"], ["blue_noise"]]
+    assert "9.9" not in json.dumps(ranks) and "3.0" not in json.dumps(ranks)   # 数は書かない (順位だけ)
+
+
+def test_rank_only_cli_writes_only_ranks_json(tmp_path, monkeypatch, capsys):
+    rows = iter([_row("anime", "none", 3.0, 2.0), _row("anime", "blue_noise", 2.0, 1.0)])
+    monkeypatch.setattr(dvb, "build_jobs", lambda args, out_dir: ["a", "b"])
+    monkeypatch.setattr(dvb, "run_job", lambda job, args, out_dir, distances: next(rows))
+    assert dvb.main(["--out", str(tmp_path), "--rank-only", "--distances", "1", "2", "--workers", "1"]) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ranks.json"]
+    assert "3.0" not in capsys.readouterr().out
+    data = json.loads((tmp_path / "ranks.json").read_text(encoding="utf-8"))
+    assert data["clips"]["anime"]["k2"] == [["blue_noise"], ["none"]]

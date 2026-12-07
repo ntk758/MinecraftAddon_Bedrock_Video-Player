@@ -146,6 +146,16 @@ def check_files(files: dict[str, bytes], *, max_side: int = MAX_SIDE) -> list[st
             if identifier and identifier not in client_ids:
                 problems.append(f"client entity が無い (BP のエンティティだけ): {identifier} ({path})")
 
+    # ブロックのテクスチャ (画像モードのスクリーンブロック)。textures は 1 つの名前か、名前 ({"path": …} も) の並び
+    terrain = parsed.get("RP/textures/terrain_texture.json")
+    if isinstance(terrain, dict):
+        for key, entry in sorted((terrain.get("texture_data") or {}).items()):
+            names = entry.get("textures") if isinstance(entry, dict) else None
+            for name in names if isinstance(names, list) else [names]:
+                name = name.get("path") if isinstance(name, dict) else name
+                if isinstance(name, str) and not _has_file(files, "", name, TEXTURE_EXTENSIONS):
+                    problems.append(f"テクスチャが無い: {name} (terrain_texture.json の {key})")
+
     definitions = parsed.get("RP/sounds/sound_definitions.json")
     if isinstance(definitions, dict):
         for key, definition in sorted((definitions.get("sound_definitions") or {}).items()):

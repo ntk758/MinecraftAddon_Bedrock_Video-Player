@@ -44,10 +44,10 @@ import {
   unpackRun,
 } from "./codec.js";
 import {
-  PLAYBACK_STATES, PlaybackScheduler, ScreenManager, boxContains, boxesIntersect, distanceToBox, makeBox, sameBox,
+  MOUNT_TYPES, PLAYBACK_STATES, PlaybackScheduler, ScreenManager, audioFalloff, boxContains, boxesIntersect, distanceToBox, makeBox, sameBox,
 } from "./screen_system.js";
 // <legacy:screen_imports> (旧版向けの出力では消す。スクリーンブロックは Script API 2.x で動く)
-import { showScreenMenu } from "./screen_ui.js";
+import { confirmProjection, showPersonalVolume, showScreenMenu } from "./screen_ui.js";
 // </legacy:screen_imports>
 
 const EVENT_NAMESPACE = "badapple";
@@ -58,6 +58,9 @@ const EVENT_PREFIX = `${EVENT_NAMESPACE}:`;
 const SUBTITLES = VIDEO_MODULE.SUBTITLES ?? {};
 // 同じ字幕を actionbar に出し直す間隔 (actionbar は数秒で消える)
 const SUBTITLE_REFRESH_TICKS = 20;
+// 再生中、この tick ごと (20 TPS で 30 秒) に TPS・今のコマ・映像の遅れを Content Log に 1 行書く (長い再生の確認、
+// scripts/analyze_content_log.py が表にする)。console.log なので、Content Log の「ファイル」を Info 以上にしたときだけ残る
+const STATS_TRACE_TICKS = 600;
 // 字幕を消したプレイヤーの印 (プレイヤーの動的プロパティ。"off" なら出さない)
 const SUBTITLE_PROPERTY = `${EVENT_NAMESPACE}:subtitles`;
 
@@ -92,6 +95,43 @@ function setSubtitles(player, message) {
     console.warn(`[${EVENT_NAMESPACE}] could not save the subtitle setting: ${e}`);
   }
   notifyPlayer(player, off ? "subtitles.off" : "subtitles.on");
+}
+
+// 人ごとの音量 (0〜1。プレイヤーの動的プロパティ。無ければ 1)。スクリーンとコマンドの画面の音の両方にかかる (Phase 3)
+const SCREEN_VOLUME_PROPERTY = `${EVENT_NAMESPACE}:screen_volume`;
+
+/** その人の音量 (0〜1)。保存が無い・壊れた値なら 1。 */
+function personalVolume(player) {
+  try {
+    const value = player.getDynamicProperty(SCREEN_VOLUME_PROPERTY);
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : 1;
+  } catch (e) {
+    return 1;
+  }
+}
+
+/** /<接頭辞>:myvolume [0-100]: その人に聞こえる音量を決める (値なしなら今の値を知らせる)。次のチャンクから効く。 */
+function setMyVolume(player, message) {
+  if (!player) {
+    console.warn(`[${EVENT_NAMESPACE}] myvolume: run it as a player`);
+    return;
+  }
+  const word = String(message ?? "").trim();
+  if (word === "") {
+    notifyPlayer(player, "screen.my_volume_current", `${Math.round(personalVolume(player) * 100)}%`);
+    return;
+  }
+  const percent = Number(word);
+  if (!/^\d+$/.test(word) || percent > 100) {
+    notifyPlayer(player, "screen.my_volume_usage", EVENT_PREFIX);
+    return;
+  }
+  try {
+    player.setDynamicProperty(SCREEN_VOLUME_PROPERTY, percent === 100 ? undefined : percent / 100);
+  } catch (e) {
+    console.warn(`[${EVENT_NAMESPACE}] could not save the volume: ${e}`);
+  }
+  notifyPlayer(player, "screen.my_volume_set", `${percent}%`);
 }
 
 /** その動画の字幕の並び。無ければ undefined (SUBTITLES はただのオブジェクトなので "constructor" などの ID に注意)。 */
@@ -646,6 +686,24 @@ class VideoPlayer {
       stageProjCount: 0,
       viewRedraws: 0,
     };
+    // 30 秒ごとの記録の区切り (前の行からの tick と実時間で TPS を出す)
+    this.statsTraceTick = this.elapsedTicks;
+    this.statsTraceWall = Date.now();
+  }
+
+  /** 再生中、STATS_TRACE_TICKS ごとに「stats」の 1 行を書く。記録で再生を止めない (例外は握りつぶす)。 */
+  traceStats() {
+    if (this.statsTraceTick === undefined || this.elapsedTicks - this.statsTraceTick < STATS_TRACE_TICKS) return;
+    try {
+      const now = Date.now();
+      const seconds = (now - this.statsTraceWall) / 1000;
+      const tps = seconds > 0 ? ((this.elapsedTicks - this.statsTraceTick) / seconds).toFixed(1) : "-";
+      const drift = this.playStatsSummary()?.driftSeconds ?? 0;
+      this.statsTraceTick = this.elapsedTicks;
+      this.statsTraceWall = now;
+      console.log(`[${EVENT_NAMESPACE}] stats video=${this.videoId} frame=${this.currentFrame} `
+                  + `playMs=${Math.round(this.elapsedTicks * 1000 / TICKS_PER_SECOND)} now=${now} tps=${tps} driftS=${drift.toFixed(2)}`);
+    } catch (e) { /* 記録できなくても再生は続ける */ }
   }
 
   /** 計測の時計を止める (再生の終了・一時停止・停止のとき)。 */
@@ -1679,8 +1737,10 @@ class VideoPlayer {
       this.hooks.playAudioFor(player, trackId, this.masterVolume);
       return;
     }
+    const volume = this.masterVolume * personalVolume(player);
+    if (volume <= 0) return;
     try {
-      player.playSound(trackId, { location: player.location, volume: this.masterVolume, pitch: 1.0 });
+      player.playSound(trackId, { location: player.location, volume, pitch: 1.0 });
     } catch (e) { /* 鳴らせない */ }
   }
 
@@ -1746,12 +1806,13 @@ class VideoPlayer {
         return;
       }
       for (const p of world.getAllPlayers()) {
+        const volume = this.masterVolume * personalVolume(p);
         try {
           p.stopMusic();
-          p.playSound(trackId, { location: p.location, volume: this.masterVolume, pitch: 1.0 });
+          if (volume > 0) p.playSound(trackId, { location: p.location, volume, pitch: 1.0 });
         } catch (e) {
           try {
-            p.playMusic(trackId, { volume: this.masterVolume, loop: false });
+            if (volume > 0) p.playMusic(trackId, { volume, loop: false });
           } catch (e2) {
             warnOnce(`audio:${trackId}`, `Cannot play sound ${trackId}: ${e2}`);
           }
@@ -1794,6 +1855,7 @@ class VideoPlayer {
       this.chunkWaitTicks = 0;
     }
     this.elapsedTicks++;
+    this.traceStats();
 
     if (!this.frameIterator) {
       if (this.currentFrame >= this.frameCount) {
@@ -3345,6 +3407,9 @@ function runAction(action, message, player, sourceBlock = undefined) {
     case "subtitles":
       setSubtitles(player, event.message);
       break;
+    case "myvolume":
+      setMyVolume(player, event.message);
+      break;
     case "film":
       toggleFilm(player, event.message);
       break;
@@ -3425,9 +3490,10 @@ const CUSTOM_COMMANDS = [
   ["stats", "Show playback statistics", null],
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
   ["subtitles", "Turn subtitles on or off for you (on, off; nothing to switch)", "text"],
+  ["myvolume", "Set how loud videos sound for you (0-100; nothing to show it)", "percent"],
 ];
 // だれでも使えるコマンド (打った本人のことだけを変える)。ほかはオペレーター (GameDirectors)
-const COMMANDS_FOR_ANYONE = new Set(["subtitles"]);
+const COMMANDS_FOR_ANYONE = new Set(["subtitles", "myvolume"]);
 
 function registerCustomCommands(registry) {
   const videoEnum = `${EVENT_NAMESPACE}:video`;
@@ -3471,6 +3537,7 @@ function registerCustomCommands(registry) {
     if (argument === "numbers") {
       optionalParameters.push({ name: "speed", type: CustomCommandParamType.Float }, { name: "seconds", type: CustomCommandParamType.Float });
     }
+    if (argument === "percent") optionalParameters.push({ name: "percent", type: CustomCommandParamType.Integer });
     // String の引数は 1 語だけなので、setup face align のように並べられるよう 4 個まで受ける (1 個だと 2 語目が構文エラー)
     if (argument === "text") {
       for (let i = 0; i < 4; i++) optionalParameters.push({ name: i === 0 ? "options" : `option${i + 1}`, type: CustomCommandParamType.String });
@@ -3511,6 +3578,19 @@ system.beforeEvents.startup.subscribe((event) => {
 //     「動画のパレットのブロック」だけを空気に戻す (プレイヤーが後から置いたほかのブロックは残す)
 //   - 読み込まれていなくて片付けられなかった範囲は、ワールドに保存して、あとで読み込まれたときに片付ける
 const SCREEN_BLOCK_ID = `${EVENT_NAMESPACE}:video_screen`;
+// プロジェクター: 置いた向き (置いた人が見ていた方向) へ水平に調べ、最初に当たった壁の手前に画面を立てる (Phase 4)
+const PROJECTOR_BLOCK_ID = `${EVENT_NAMESPACE}:projector`;
+// 壁を探す距離 (ブロック。getBlockFromRay の maxDistance はマンハッタン距離。水平に調べるので同じ)
+const PROJECTOR_RANGE = 64;
+// 置く前の下見 (画面の枠の粒) を出し続ける長さ (tick)。その間に「ここに映す / やめる」を選ぶ
+const PROJECTOR_PREVIEW_TICKS = 100;
+// 向き (0 北・1 東・2 南・3 西) の水平の単位ベクトル
+const FACING_VECTORS = [{ x: 0, z: -1 }, { x: 1, z: 0 }, { x: 0, z: 1 }, { x: -1, z: 0 }];
+
+/** スクリーンブロックかプロジェクターか (どちらも同じカスタムコンポーネントで動く)。 */
+function isScreenBlockId(typeId) {
+  return typeId === SCREEN_BLOCK_ID || typeId === PROJECTOR_BLOCK_ID;
+}
 const SCREEN_COMPONENT_ID = `${EVENT_NAMESPACE}:screen_controller`;
 // スクリーンブロックの常時読み込みの区画の名前 (<接頭辞><スクリーン ID>_<番号>)。コマンドで置いた画面の区画と名前が違う
 const SCREEN_TICKING_PREFIX = "bvp_screen_";
@@ -3581,6 +3661,101 @@ function isAirBlock(block) {
  * 戻り値: { anchor, box, width, height } か { error, detail }
  */
 function screenLayoutFor(session, videoData, scale) {
+  return session.mountType === MOUNT_TYPES.PROJECTOR
+    ? projectorLayoutFor(session, videoData, scale) : blockLayoutFor(session, videoData, scale);
+}
+
+/**
+ * プロジェクターの画面の置き方。投影先 (session.projection の cell = 壁の 1 つ手前のマス) を左右と上下の真ん中にして、
+ * プロジェクターの向きに立てる (見る人はプロジェクターの側)。立体の動画は、奥の段を cell にそろえて手前 (見る人の側) に置く。
+ * 投影先がまだ無ければ { error: "projector_no_wall" }。
+ */
+function projectorLayoutFor(session, videoData, scale) {
+  const target = session.projection;
+  if (!target) return { error: "projector_no_wall" };
+  const probe = blockLayoutFor({ facing: session.facing, position: target.cell }, videoData, scale);
+  if (probe.error) return probe;
+  const dir = FACING_VECTORS[session.facing] ?? FACING_VECTORS[0];
+  const back = isVolume(videoData) ? videoData.depth - 1 : 0;
+  const position = {
+    x: target.cell.x - dir.x * back, y: target.cell.y - Math.floor(probe.height / 2) - 1, z: target.cell.z - dir.z * back,
+  };
+  return blockLayoutFor({ facing: session.facing, position }, videoData, scale);
+}
+
+/**
+ * プロジェクターの前の面から、向いた方向へ水平に PROJECTOR_RANGE ブロックまで調べ、最初に当たった壁 { cell, hit } を返す
+ * (無ければ null)。自分が前に置いた画面のブロック (ownedBoxes) は壁にしない (その先を調べ直す)。ワールドは変えない。
+ */
+function aimProjector(session) {
+  let dimension;
+  try {
+    dimension = world.getDimension(session.dimensionId);
+  } catch (e) {
+    return null;
+  }
+  if (typeof dimension?.getBlockFromRay !== "function") return null;
+  const dir = FACING_VECTORS[session.facing] ?? FACING_VECTORS[0];
+  const from = session.position;
+  const direction = { x: dir.x, y: 0, z: dir.z };
+  let start = from;
+  for (let tries = 0; tries < 8; tries++) {
+    const travelled = Math.abs(start.x - from.x) + Math.abs(start.z - from.z);
+    const maxDistance = PROJECTOR_RANGE - travelled;
+    if (maxDistance <= 0) return null;
+    let hit;
+    try {
+      const origin = { x: start.x + 0.5 + dir.x * 0.51, y: start.y + 0.5, z: start.z + 0.5 + dir.z * 0.51 };
+      hit = dimension.getBlockFromRay(origin, direction, { maxDistance, includeLiquidBlocks: false, includePassableBlocks: false });
+    } catch (e) {
+      return null;
+    }
+    if (!hit?.block) return null;
+    const at = hit.block.location;
+    const b = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+    if (Math.abs(b.x - from.x) + Math.abs(b.z - from.z) > PROJECTOR_RANGE) return null;
+    if (session.ownedBoxes.some((box) => boxContains(box, b))) {
+      start = b;
+      continue;
+    }
+    return { cell: { x: b.x - dir.x, y: b.y, z: b.z - dir.z }, hit: b };
+  }
+  return null;
+}
+
+/**
+ * プロジェクターで動画を選ぶ: 壁を調べ直し、画面の枠を粒で下見させて「ここに映す / やめる」を聞いてから用意する。
+ * 選んだ人がいない (コマンドから) ときは聞かずに用意する。
+ */
+function selectOnProjector(session, mediaId, title, n, player) {
+  const scaleOf = () => scaleForMedia(session, mediaId);
+  const go = () => withNotice(screenManager.setMedia(session.screenId, mediaId, { scale: scaleOf() }), "screen.ready", n, title);
+  if (!isListedVideo(mediaId)) return go();
+  const aim = aimProjector(session);
+  if (!aim) return screenFail("projector_no_wall", [PROJECTOR_RANGE]);
+  session.projection = aim;
+  screenManager.save(session);
+  if (!player) return go();
+  const layout = screenLayoutFor(session, VIDEOS[mediaId], scaleOf());
+  if (layout.error) return go();
+  let dimension = null;
+  try {
+    dimension = world.getDimension(session.dimensionId);
+  } catch (e) { /* 下見なしで聞く */ }
+  const draw = () => {
+    if (dimension) drawPreviewOutline(dimension, layout.box);
+  };
+  draw();
+  const timer = system.runInterval(draw, 20);
+  const limit = system.runTimeout(() => system.clearRun(timer), PROJECTOR_PREVIEW_TICKS);
+  return confirmProjection(player, screenUi, aim.hit, layout.width, layout.height).then((yes) => {
+    system.clearRun(timer);
+    system.clearRun(limit);
+    return yes ? go() : { ok: true, notice: "screen.projector.canceled", noticeArgs: [n] };
+  });
+}
+
+function blockLayoutFor(session, videoData, scale) {
   if (isAnamorphic(videoData)) return { error: "unsupported_anamorphic" };
   const volume = isVolume(videoData);
   if (scale > 1 && !supportsScale(videoData)) return { error: "scale_unsupported" };
@@ -3864,9 +4039,18 @@ class BlockScreenRenderer {
     }
   }
 
+  /** 画面からの距離で減らし (8 ブロックまで 1、48 で 0)、その人の音量 (/myvolume) をかけて鳴らす。0 なら鳴らさない。 */
   playSoundTo(player, trackId, volume) {
+    let heard;
     try {
-      player.playSound(trackId, { location: player.location, volume, pitch: 1.0 });
+      heard = volume * audioFalloff(distanceToBox(this.audioBox(), player.location), undefined, SCREEN_AUDIO_RANGE)
+        * personalVolume(player);
+    } catch (e) {
+      heard = volume;
+    }
+    if (!(heard > 0)) return;
+    try {
+      player.playSound(trackId, { location: player.location, volume: heard, pitch: 1.0 });
       if (this.audioTrack !== trackId) {
         this.audioTrack = trackId;
         this.audioListeners = new Set();
@@ -4225,7 +4409,8 @@ function checkScreenMount(session) {
     return "unknown";
   }
   if (!block) return "unknown";
-  return block.typeId === SCREEN_BLOCK_ID ? "ok" : "missing";
+  const wanted = session.mountType === MOUNT_TYPES.PROJECTOR ? PROJECTOR_BLOCK_ID : SCREEN_BLOCK_ID;
+  return block.typeId === wanted ? "ok" : "missing";
 }
 
 const screenManager = new ScreenManager({
@@ -4361,9 +4546,10 @@ function screenFacingOf(permutation) {
 }
 
 /** その位置のスクリーン (無ければ登録する)。{ ok, session } か失敗。 */
-function screenAt(dimension, location, permutation) {
+function screenAt(dimension, location, permutation, typeId = SCREEN_BLOCK_ID) {
   const position = { x: location.x, y: location.y, z: location.z };
-  return screenManager.create({ dimensionId: dimension.id, position, facing: screenFacingOf(permutation) });
+  const mountType = typeId === PROJECTOR_BLOCK_ID ? MOUNT_TYPES.PROJECTOR : MOUNT_TYPES.BLOCK;
+  return screenManager.create({ dimensionId: dimension.id, position, facing: screenFacingOf(permutation), mountType });
 }
 
 /** 操作の結果に、成功の知らせを付ける。 */
@@ -4434,6 +4620,8 @@ const screenUi = {
       rendererType: session.rendererType,
       playlist: session.playlist.map((id) => ({ id, title: videoTitle(id) })),
       playlistIndex: session.playlistIndex,
+      mountType: session.mountType,
+      projection: session.projection ? { ...session.projection.hit } : null,
     };
   },
   media() {
@@ -4478,6 +4666,7 @@ const screenUi = {
       case "select": {
         if (!session) return screenFail("no_screen");
         const title = VIDEO_LIST.find((v) => v.id === args[0])?.title ?? String(args[0]);
+        if (session.mountType === MOUNT_TYPES.PROJECTOR) return selectOnProjector(session, args[0], title, n, this.player);
         return withNotice(screenManager.setMedia(screenId, args[0], { scale: scaleForMedia(session, args[0]) }), "screen.ready", n, title);
       }
       case "scale":
@@ -4533,10 +4722,10 @@ function onScreenInteract(player, dimension, location) {
   } catch (e) {
     return;
   }
-  if (!block || block.typeId !== SCREEN_BLOCK_ID) return;
+  if (!block || !isScreenBlockId(block.typeId)) return;
   screenManager.validateMounts();
   retryScreenOrphans();
-  const result = screenAt(dimension, location, block.permutation);
+  const result = screenAt(dimension, location, block.permutation, block.typeId);
   if (!result.ok) {
     screenUi.tell(player, result);
     return;
@@ -4546,6 +4735,10 @@ function onScreenInteract(player, dimension, location) {
     const n = screenNumber(session.screenId);
     if (session.ownerName) notifyPlayer(player, "screen.not_yours", n, session.ownerName);
     else notifyPlayer(player, "screen.operator_only", n);
+    // 操作できない人も、自分に聞こえる音量だけは変えられる (/<接頭辞>:myvolume と同じ)
+    const ui = Object.create(screenUi);
+    ui.player = player;
+    showPersonalVolume(player, ui, Math.round(personalVolume(player) * 100), (percent) => setMyVolume(player, String(percent)));
     return;
   }
   openScreenMenu(player, session.screenId);
@@ -4564,18 +4757,19 @@ function canControlScreen(player, session) {
 /** 置いた人を持ち主にする (ブロックの onPlace には置いた人が無いので、ワールドのイベントで)。 */
 world.afterEvents.playerPlaceBlock?.subscribe((event) => {
   const { block, player } = event;
-  let location, dimension, permutation;
+  let location, dimension, permutation, typeId;
   try {
-    if (block.typeId !== SCREEN_BLOCK_ID) return;
+    if (!isScreenBlockId(block.typeId)) return;
     location = { ...block.location };
     dimension = block.dimension ?? event.dimension;
     permutation = block.permutation;
+    typeId = block.typeId;
   } catch (e) {
     return;
   }
   system.run(() => {
     try {
-      const result = screenAt(dimension, location, permutation);
+      const result = screenAt(dimension, location, permutation, typeId);
       if (result.ok) screenManager.setOwner(result.session.screenId, player.id, player.name);
     } catch (e) { /* 抜けた・読み込まれていない */ }
   });
@@ -4775,11 +4969,11 @@ world.afterEvents.worldLoad?.subscribe(() => {
 
 // カスタムコンポーネントの壊れたときのイベントを取りこぼしても片付ける (爆発・プレイヤー)
 world.afterEvents.playerBreakBlock?.subscribe((event) => {
-  if (event.brokenBlockPermutation?.type?.id !== SCREEN_BLOCK_ID) return;
+  if (!isScreenBlockId(event.brokenBlockPermutation?.type?.id)) return;
   onScreenBroken(event.dimension?.id ?? event.block.dimension.id, event.block.location, event.player);
 });
 world.afterEvents.blockExplode?.subscribe((event) => {
-  if (event.explodedBlockPermutation?.type?.id !== SCREEN_BLOCK_ID) return;
+  if (!isScreenBlockId(event.explodedBlockPermutation?.type?.id)) return;
   onScreenBroken(event.dimension.id, event.block.location);
 });
 
@@ -4793,7 +4987,7 @@ system.beforeEvents.startup.subscribe((event) => {
         system.run(() => {
           try {
             const block = dimension.getBlock(location);
-            if (block?.typeId === SCREEN_BLOCK_ID) screenAt(dimension, location, block.permutation);
+            if (isScreenBlockId(block?.typeId)) screenAt(dimension, location, block.permutation, block.typeId);
           } catch (err) { /* 読み込まれていない */ }
         });
       },

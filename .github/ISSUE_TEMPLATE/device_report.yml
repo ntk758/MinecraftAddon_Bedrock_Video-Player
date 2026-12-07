@@ -41,6 +41,16 @@ body:
     attributes:
       label: GPU とドライバの版 (変換ツールのとき) / GPU and driver version (for the converter)
       placeholder: NVIDIA RTX 3060 (566.36) / Intel UHD 770 / なし (none)
+  - type: textarea
+    id: device_report
+    attributes:
+      label: 動作の報告 (変換ツールのとき) / Device report (for the converter)
+      description: >-
+        Windows 版の「動作の報告を作る」ボタン (または BlockVideoPlayer.exe --self-check) の表を貼ってください。
+        メールアドレス・名前・パスは入っていません。 /
+        Paste the table from the "Make a device report" button (or BlockVideoPlayer.exe --self-check).
+        It has no email, name or paths.
+      render: markdown
   - type: checkboxes
     id: modes
     attributes:

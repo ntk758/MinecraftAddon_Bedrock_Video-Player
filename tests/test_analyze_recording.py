@@ -192,3 +192,128 @@ def test_help_prints_without_error(capsys):
         ar.main(["--help"])
     assert exit_info.value.code == 0
     assert "--border" in capsys.readouterr().out
+
+
+# --- P0-2: 試験用の動画 (scripts/make_sync_test_video.py) と、光・クリック・コマの符号の読み取り ---
+
+import make_sync_test_video as sync  # noqa: E402
+
+CODE_SIZE = (320, 180)
+
+
+def code_strip(value, bits=sync.CODE_BITS, size=CODE_SIZE):
+    """sync_frame のコマの、下の端の符号の帯だけを灰色で (領域, 灰色のコマ)。"""
+    frame = sync.sync_frame(value, size=size, bits=bits).mean(axis=2)
+    return sync.code_region(size), frame
+
+
+@pytest.mark.parametrize("value", [0, 1, 1023])
+def test_decode_frame_code_reads_ten_bits(value):
+    region, gray = code_strip(value, bits=10)
+    assert ar.decode_frame_code(gray, region, bits=10) == value
+
+
+def test_decode_frame_code_reads_the_largest_default_number():
+    region, gray = code_strip(2 ** sync.CODE_BITS - 1)
+    assert ar.decode_frame_code(gray, region) == 2 ** sync.CODE_BITS - 1
+
+
+def test_decode_frame_code_refuses_a_square_whose_halves_agree():
+    # 四角の左右は必ず白黒が逆。両方が同じ色なら、その四角は読めない (画面が隠れた・混ざったコマ)
+    region, gray = code_strip(5)
+    x, y, w, h = region
+    cell = w / sync.CODE_BITS
+    gray[y:y + h, int(x + 3 * cell):int(x + 4 * cell)] = 255
+    assert ar.decode_frame_code(gray, region) is None
+
+
+def test_decode_frame_code_refuses_a_frame_without_the_strip():
+    region, _gray = code_strip(5)
+    assert ar.decode_frame_code(np.full((CODE_SIZE[1], CODE_SIZE[0]), 90.0), region) is None
+
+
+def test_frame_code_survives_the_image_mode_downscale():
+    # 画像モードは 128x72 まで縮める。縮めて戻した (ぼけた) コマでも読める
+    region, gray = code_strip(1234)
+    small = gray.reshape(36, 5, 64, 5).mean(axis=(1, 3))                      # 64x36 (128x72 より粗い)
+    blurred = np.repeat(np.repeat(small, 5, axis=0), 5, axis=1)
+    assert ar.decode_frame_code(blurred, region) == 1234
+
+
+def test_sync_frames_hold_repeats_each_picture():
+    codes = [code for code, _frame in sync.sync_frames(seconds=1, fps=20, hold=2)]
+    assert codes[:6] == [0, 0, 1, 1, 2, 2] and len(codes) == 20
+
+
+def test_sync_frames_flash_on_the_first_frame_of_each_second():
+    flashes = [i for i, (_code, frame) in enumerate(sync.sync_frames(seconds=3, fps=20))
+               if frame[sync.flash_region(CODE_SIZE)[1] + 2, CODE_SIZE[0] // 2].min() == 255]
+    assert flashes == [0, 20, 40]
+
+
+def _write(path, frames, fps, audio=None):
+    w, h = CODE_SIZE
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", audio]
+    cmd += ["-c:v", "libx264", "-qp", "0", "-preset", "ultrafast", "-pix_fmt", "yuv444p"]
+    if audio:
+        cmd += ["-c:a", "pcm_s16le", "-shortest"]
+    process = subprocess.Popen(cmd + [str(path)], stdin=subprocess.PIPE)
+    for frame in frames:
+        process.stdin.write(frame.tobytes())
+    process.stdin.close()
+    assert process.wait() == 0
+    return path
+
+
+def test_make_sync_test_video_writes_a_video_with_clicks(tmp_path):
+    out = sync.make_sync_test_video(tmp_path / "sync.mp4", seconds=3, fps=20)
+    info = ar.probe(out)
+    assert (info["width"], info["height"]) == CODE_SIZE and info["fps"] == pytest.approx(20)
+    assert info["audio_tracks"] == 1
+
+
+def test_flash_and_click_offset_is_measured(tmp_path):
+    out = sync.make_sync_test_video(tmp_path / "late.mp4", seconds=4, fps=20, click_offset=0.15)
+    r = ar.analyze(out, flash=sync.flash_region(CODE_SIZE))
+    assert len(r["flashes"]) == 4 and len(r["clicks"]) == 4
+    assert r["sync_offsets_s"] == pytest.approx([0.15] * 4, abs=0.02)
+    assert r["sync_offset_max_s"] == pytest.approx(0.15, abs=0.02)
+
+
+def test_frame_code_finds_a_dropped_frame_and_a_rewind(tmp_path):
+    # コマ 10 を抜き (前への飛び 1 回)、コマ 42 の後に 40 へ戻って続ける (後ろへの飛び 1 回)
+    frames = [frame for _code, frame in sync.sync_frames(seconds=3, fps=20)]
+    order = [i for i in range(43) if i != 10] + list(range(40, 60))
+    rec = _write(tmp_path / "jumps.mkv", [frames[i] for i in order], 20)
+    r = ar.analyze(rec, frame_code=sync.code_region(CODE_SIZE))
+    assert r["frame_codes"][:12] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]
+    assert r["forward_jumps"] == {"count": 1, "max": 2}
+    assert r["backward_jumps"] == {"count": 1, "max": 2}
+    assert r["unreadable_frames"] == 0
+
+
+def test_flash_and_frame_code_are_off_by_default(report_of_tone):
+    for key in ("flashes", "clicks", "sync_offsets_s", "frame_codes", "backward_jumps", "forward_jumps"):
+        assert key not in report_of_tone
+
+
+def test_cli_takes_flash_and_frame_code(tmp_path, capsys):
+    out = sync.make_sync_test_video(tmp_path / "cli.mp4", seconds=2, fps=20)
+    flash = ",".join(map(str, sync.flash_region(CODE_SIZE)))
+    code = ",".join(map(str, sync.code_region(CODE_SIZE)))
+    js = tmp_path / "out.json"
+    assert ar.main([str(out), "--flash", flash, "--frame-code", code, "--json", str(js)]) == 0
+    text = capsys.readouterr().out
+    assert "音 − 映像" in text and "後ろへの飛び" in text
+    data = json.loads(js.read_text(encoding="utf-8"))
+    assert data["backward_jumps"]["count"] == 0 and len(data["flashes"]) == 2
+    # 符号化 (H.264・yuv420p) の後でも全部のコマが読める
+    assert data["frame_codes"] == list(range(40)) and data["unreadable_frames"] == 0
+
+
+def test_sync_video_cli_writes_the_file(tmp_path):
+    out = tmp_path / "s.mp4"
+    assert sync.main([str(out), "--seconds", "1", "--hold", "2"]) == 0
+    assert out.is_file()
