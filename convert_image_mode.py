@@ -69,6 +69,9 @@ MESH_DETAIL = "mesh"
 MESH_WRITERS = ("plates", "polymesh")
 MESH_SHEETS = (1024, 2048, 4096)
 DEFAULT_MESH_SHEET = 2048
+# なめらか (三角形) の混ぜたボーンの段階 (0 は親子の中間のボーンだけ。v6.45.0 と同じ)
+BLEND_LEVELS = (4, 2, 0)
+DEFAULT_BLEND = 4
 POLYMESH_NOTICE = ("注意: poly_mesh は Microsoft が廃止予定としている機能です。PC (Windows) だけで確かめています。"
                    "ほかの機種では映らないことがあり、コンテンツのログにエラーが出ます")
 DEFAULT_FIGURE_DETAIL = "high"
@@ -1190,6 +1193,8 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
         if writer == "polymesh":
             log(POLYMESH_NOTICE)
         sheet = getattr(args, "figure_mesh_sheet", None) or DEFAULT_MESH_SHEET
+        blend = getattr(args, "figure_mesh_blend", None)
+        blend = DEFAULT_BLEND if blend is None else blend
         log(f"[{video_id}] MMD の人物をなめらかな三角形にします ({'poly_mesh' if writer == 'polymesh' else '回した板'}、"
             f"シート {sheet}、物理 {physics}、表情 {'あり' if expressions else 'なし'})")
         try:
@@ -1199,7 +1204,7 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
                 seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
                 face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
                 expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
-                batched=batched)
+                batched=batched, blend=blend)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
         return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1268,7 +1273,7 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
     """普通の動画 (inputs) と、骨で動かす MMD の人物 (figures) を 1 つの画像モードのアドオンにする (Windows 版の画面)。
 
     figures の 1 つは {"id", "title", "pmx", "motion" (.vmd か None), "audio" (曲か None), "case_image" (奥の壁の絵か
-    None)}。人物はケース付き。動画の予算 (--priority) は、人物とケースのテクスチャを引いた残りで決める。"""
+    None), "case" (ケースを置くか。無ければ置く)}。動画の予算 (--priority) は、人物とケースのテクスチャを引いた残りで決める。"""
     from image_mode import glass, planes
 
     for path in inputs:
@@ -1296,7 +1301,9 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
         reserved = 0
         for figure in figures:
             images = {"back": figure["case_image"]} if figure.get("case_image") else {}
-            case = glass.CaseOptions(margin=args.case_margin, images=images, frame=args.case_frame)
+            case = None
+            if figure.get("case", True):
+                case = glass.CaseOptions(margin=args.case_margin, images=images, frame=args.case_frame)
             entry = mmd_glass_entry(Path(figure["pmx"]), figure["id"], figure["title"], args, Path(temp), log,
                                     motion=figure.get("motion"), audio=figure.get("audio"), case=case,
                                     face_motions=figure.get("face_motions"), physics=figure.get("physics"),
@@ -1306,6 +1313,8 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
             entries.append(entry)
             sheet = entry["figure"]
             reserved += sheet["sheet_width"] * sheet["sheet_height"] * len(sheet["sheets"]) * 4
+            if case is None:
+                continue
             try:
                 texture, _uv, _frame = glass.case_texture(glass.case_box(sheet["size_blocks"], case), case, mapping,
                                                           args.gutter)
@@ -1659,6 +1668,9 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
     glass_group.add_argument("--pose", choices=("sequential", "batched"), default="sequential",
                              help="MMD の人物の姿勢の計算: sequential (1 コマずつ。既定)・batched (全コマの姿勢をまとめて"
                                   "計算する。速い。結果は丸めの差だけ違う)")
+    glass_group.add_argument("--figure-mesh-blend", type=int, choices=BLEND_LEVELS, default=DEFAULT_BLEND,
+                             help="なめらか (三角形) の混ぜたボーンの段階 (既定 4。ボーンの境目の三角形を、2 つのボーンの"
+                                  "間の割合で動かす。0 は親子の中間のボーンだけ (v6.45.0 と同じ))")
     glass_group.add_argument("--face-motion", action="append", default=None, metavar="VMD",
                              help="MMD の人物の表情・口の動き (.vmd)。何個でも。--motion の VMD の表情のキーも使う")
     glass_group.add_argument("--camera-motion", default=None, metavar="VMD",

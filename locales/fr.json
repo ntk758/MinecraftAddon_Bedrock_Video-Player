@@ -53,6 +53,8 @@
   "mmd.camera": "Caméra (.vmd, facultatif)",
   "mmd.song": "Musique (facultatif)",
   "mmd.case_image": "Image au fond de la vitrine (facultatif)",
+  "mmd.case": "Mettre la vitrine (sol et murs) autour du personnage",
+  "mmd.case_image_needs_case": "L'image du mur du fond nécessite la vitrine",
   "mmd.choose": "Choisir",
   "mmd.clear": "Effacer",
   "mmd.show": "Façons de le montrer (au choix)",

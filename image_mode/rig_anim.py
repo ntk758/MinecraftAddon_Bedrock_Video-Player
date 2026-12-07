@@ -674,10 +674,11 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
                 sheet: int = 2048, shade: bool = True, seconds: float | None = None, rate: float = ANIMATION_RATE,
                 log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None,
                 loop: bool = False, in_place: bool = True, mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
-                expression_states: int | None = None, batched: bool = False) -> dict:
+                expression_states: int | None = None, batched: bool = False, blend: int | None = None) -> dict:
     """PMX と VMD から、三角形の人物 (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。mmd_figure と同じ形の
     dict (figure["rig"] にアニメーション) に、"resolution": {"shape": "mesh", "writer", "sheet", "density"} を入れる。
-    writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)。"""
+    writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)、blend は混ぜたボーンの段階
+    (rig_mesh.BLEND_LEVELS。None は rig_mesh.DEFAULT_BLEND)。"""
     from image_mode import rig_face, rig_mesh
     from mvcodec import mmd_physics
 
@@ -685,15 +686,17 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
                        expressions=expressions, physics=physics, camera_vmd=camera_vmd, batched=batched)
     moving = bool(dance.tracks) or dance.physics is not None
     mesh = rig_mesh.build_mesh_rig(dance.model, [dance.tracks] if moving else [],
-                                   posed=[dance.skins] if moving else None)
-    if any(mesh.skipped.values()):
+                                   posed=[dance.skins] if moving else None,
+                                   blend=rig_mesh.DEFAULT_BLEND if blend is None else blend)
+    if mesh.skipped["degenerate"] or mesh.skipped["hidden"]:
         log(f"三角形: 面積 0 の {mesh.skipped['degenerate']} 個と、隠しの材質の {mesh.skipped['hidden']} 個を使いません")
     if dance.morph_tracks:
         mesh = rig_mesh.build_mesh_patches(mesh, dance.model, dance.morph_tracks, dance.frames,
                                            states=expression_states or rig_face.DEFAULT_STATES, log=log)
-    log(f"部品: 三角形 {len(mesh.faces)}、geometry のボーン {len(mesh.bones)} 本 (関節の中間のボーン "
-        f"{len(mesh.joints)} 本を含む)")
-    skins = rig_mesh.extend_skins(dance.skins, mesh)
+    capped = mesh.skipped.get("blend_capped", 0)
+    log(f"部品: 三角形 {len(mesh.faces)}、geometry のボーン {len(mesh.bones)} 本 (混ぜたボーン {len(mesh.joints)} 本を含む"
+        + (f"。上限で戻した三角形 {capped} 個)" if capped else ")"))
+    skins = rig_mesh.extend_skins(dance.skins, mesh, dance.model)
     motion = Motion(mesh, skins, dance.poser, in_place)
     movers = motion.movers()
     placing = rig_mesh.mesh_placing(mesh, figure_blocks, motion.extent)

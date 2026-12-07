@@ -5,8 +5,11 @@ docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md の 1 章。今の�
 
 - 三角形のボーン: rig.triangle_bones の (一番強いボーン, 関節の相手)。まとめた先 (target) に直して載せる
 - 動かないボーンを親にまとめる: rig.MotionCheck を三角形の頂点の箱で使う (今の人物はボクセルの箱)
-- 関節の中間のボーン: 一番強いボーンと関節の相手が親子なら、その三角形は親子の組の中間のボーン (Joint) に載せる。
-  中間のボーンは子の初期位置に置き、親から見た子の変形の半分 (回転は単位との球面の補間 0.5、移動も半分) で動く
+- 混ぜたボーン (Blend): 三角形の 3 頂点のウェイトを受け持つボーンごとに足し、強い 2 つ (a, b) の割合 t を blend 段に
+  丸める。t > 0 の三角形は (a, b, t) が同じでつながった塊ごとの混ぜたボーンに載せる。混ぜたボーンは三角形の重心の平均 (pivot) を中心に、
+  回転は a と b の球面の補間 t、pivot の行き先は a と b で動かした所の t の割合で動く
+  (docs/superpowers/specs/2026-12-07-mmd-mesh-tearing-design.md。スカートや髪が節ごとに離れて見えていた)。
+  blend = 0 は前の作り方 (親子の組だけ、t = 0.5、pivot は子の初期位置)
 - 使わない三角形: 面積 0 (mesh_geom.triangle_frame が平面を作れない) と、材質の diffuse のアルファが 0 (隠しの材質)
 """
 from __future__ import annotations
@@ -36,14 +39,23 @@ WRITERS = ("plates", "polymesh")
 POLY_SPACE = "model"
 # 三角形の縁を広げる幅 (画素)。隣の三角形との間に隙間が見えないように、画素の中心が三角形の外でもこの距離までは塗る
 EDGE_GROW = 0.5
+# 混ぜたボーンの割合の段の数の選択肢 (0 は前の作り方) と既定
+BLEND_LEVELS = (4, 2, 0)
+DEFAULT_BLEND = 4
+# 混ぜたボーンの数の上限。geometry のボーンが多すぎると重くなる、と見ての値 (推測。実機で測っていない)
+MAX_BLEND_BONES = 1024
 
 
 @dataclass(frozen=True)
-class Joint:
-    """関節の中間のボーン。bone は仮想の番号 (PMX のボーンの数 + k)、parent と child は残したボーン (child の親は parent)。"""
+class Blend:
+    """混ぜたボーン。bone は仮想の番号 (PMX のボーンの数 + k)、a と b は残したボーン、t は b の割合 (0 < t < 1)、
+    pivot は中心 (MMD の座標、初期姿勢)、parent は geometry の親 (a と b の一番近い共通の祖先。無ければ根)。"""
     bone: int
+    a: int
+    b: int
+    t: float
+    pivot: tuple[float, float, float]
     parent: int
-    child: int
 
 
 @dataclass(frozen=True)
@@ -51,7 +63,7 @@ class MeshRig:
     """三角形の人物の部品とボーン。bones は geometry に入れるボーン (残した PMX のボーン、その後に仮想のボーン。親が先)、
     parents はその親 (根は -1)、target は PMX のボーン → 受け持つボーン (rig.resolve_targets)。faces は使う三角形の
     PMX の番号、owner はその三角形を載せるボーン、face_vertices はその 3 つの頂点の番号。rest_positions は
-    ボーンの初期位置 (MMD。仮想のボーンは子の位置)、vertices は初期姿勢の頂点 (MMD)。skipped は使わなかった三角形の数。"""
+    ボーンの初期位置 (MMD。混ぜたボーンは pivot)、vertices は初期姿勢の頂点 (MMD)。skipped は使わなかった三角形の数。"""
     grid: rig.RestGrid
     bones: list[int]
     parents: dict[int, int]
@@ -60,12 +72,13 @@ class MeshRig:
     owner: np.ndarray
     face_vertices: np.ndarray
     rest_positions: np.ndarray
-    joints: tuple[Joint, ...]
+    joints: tuple[Blend, ...]
     vertices: np.ndarray
     names: list[str]
     poses_checked: int
     skipped: dict[str, int]
     patches: tuple = ()
+    blend: int = 0          # 混ぜたボーンの段の数 (0 は混ぜない。extend_skins が MMD の頂点に合わせるのは 1 以上のとき)
 
     def part_points(self, bone: int, surface_only: bool = True) -> np.ndarray:
         """部品 bone の三角形の頂点 (ボクセルの座標 (M, 3))。surface_only は今の人物と同じ形のためだけ (三角形は全部表面)。"""
@@ -94,9 +107,10 @@ def _flat(points: np.ndarray) -> np.ndarray:
 
 def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, tolerance: float = rig.DEFAULT_TOLERANCE,
                    posed=None, joints: bool = True, progress=None, check_rate: float = rig.DEFAULT_CHECK_RATE,
-                   margin: int = 2) -> MeshRig:
+                   margin: int = 2, blend: int = DEFAULT_BLEND, max_blend: int = MAX_BLEND_BONES) -> MeshRig:
     """MMD のモデル (と踊り) から、三角形の部品とボーンを決める。引数は rig.build_rig と同じ意味 (voxels は座標の枠の
-    細かさだけで、ボクセルは作らない。tolerance はまとめてよいずれ (ボクセル))。joints が偽なら中間のボーンを作らない。"""
+    細かさだけで、ボクセルは作らない。tolerance はまとめてよいずれ (ボクセル))。joints が偽なら中間のボーンを作らない。
+    blend は混ぜたボーンの割合の段の数 (0 は親子の組の中間のボーンだけ)、max_blend は混ぜたボーンの数の上限。"""
     grid = rig.rest_grid(model, voxels, margin)
     poser = mmd.Poser(model)
     parent = poser.parent
@@ -140,8 +154,13 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
     lookup = np.array([target.get(b, -1) for b in range(len(parent))], np.int64)
     owner = lookup[dominant]
     partner = np.where(second >= 0, lookup[np.maximum(second, 0)], -1)
-    joint_list: list[Joint] = []
-    if joints:
+    rest = np.asarray(poser.rest, np.float64)
+    joint_list: list[Blend] = []
+    capped = 0
+    if joints and blend > 0:
+        joint_list, capped = _blends(model, faces[used], vertices, owner, parent, target, parents, kept,
+                                     blend, max_blend)
+    elif joints:
         pairs = {}
         for t, (d, s) in enumerate(zip(owner.tolist(), partner.tolist())):
             if s < 0 or s == d:
@@ -155,18 +174,141 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
             pairs.setdefault(pair, []).append(t)
         order = {b: i for i, b in enumerate(kept)}
         for k, pair in enumerate(sorted(pairs, key=lambda p: (order[p[1]], order[p[0]]))):
-            joint = Joint(len(parent) + k, pair[0], pair[1])
+            joint = Blend(len(parent) + k, pair[0], pair[1], 0.5, tuple(float(v) for v in rest[pair[1]]), pair[0])
             joint_list.append(joint)
             owner[pairs[pair]] = joint.bone
-            parents[joint.bone] = joint.parent
+    for joint in joint_list:
+        parents[joint.bone] = joint.parent
 
-    rest = np.asarray(poser.rest, np.float64)
     if joint_list:
-        rest = np.concatenate([rest, rest[[j.child for j in joint_list]]])
-    names = list(poser.names) + [f"{poser.names[j.parent]}~{poser.names[j.child]}" for j in joint_list]
+        rest = np.concatenate([rest, np.array([j.pivot for j in joint_list], np.float64)])
+    names = list(poser.names) + [
+        f"{poser.names[j.a]}~{poser.names[j.b]}" + (f"@{j.t:g}" if blend > 0 else "") for j in joint_list]
+    skipped = {"degenerate": int(flat.sum()), "hidden": int(hidden.sum())}
+    if capped:
+        skipped["blend_capped"] = capped
     return MeshRig(grid, kept + [j.bone for j in joint_list], parents, target, used, owner, faces[used], rest,
-                   tuple(joint_list), vertices, names, checked,
-                   {"degenerate": int(flat.sum()), "hidden": int(hidden.sum())})
+                   tuple(joint_list), vertices, names, checked, skipped, blend=blend if joints else 0)
+
+
+def _target_of(parent, target: dict[int, int]) -> np.ndarray:
+    """PMX のボーン → 受け持つボーン。target に無いボーン (どの三角形でも一番強くないボーン) は、一番近い祖先のもの。"""
+    out = np.full(len(parent), -1, np.int64)
+    for bone in range(len(parent)):
+        b = bone
+        while b >= 0 and b not in target:
+            b = parent[b]
+        out[bone] = target[b] if b >= 0 else -1
+    return out
+
+
+def _two_targets(model, faces: np.ndarray, lookup: np.ndarray):
+    """三角形ごとに、3 頂点のウェイトを受け持つボーンごとに足した強い 2 つ: (a, a の重さ, b, b の重さ)。b が無ければ -1・0。"""
+    count = len(faces)
+    bones = np.asarray(model.bone_indices)[faces].reshape(count, -1).astype(np.int64)
+    weights = np.asarray(model.bone_weights)[faces].reshape(count, -1).astype(np.float64)
+    owners = np.where(bones >= 0, lookup[np.maximum(bones, 0)], -1)
+    weights = np.where((weights > 0) & (owners >= 0), weights, 0.0)
+    owners = np.maximum(owners, 0)
+    span = int(owners.max()) + 1
+    rows = np.repeat(np.arange(count), owners.shape[1])
+    unique, inverse = np.unique(rows * span + owners.ravel(), return_inverse=True)
+    totals = np.bincount(inverse, weights=weights.ravel())
+    row, bone = unique // span, unique % span
+    order = np.lexsort((bone, -totals, row))   # 三角形ごとに強い順 (同じなら番号の小さい順)
+    row, bone, totals = row[order], bone[order], totals[order]
+    first = np.r_[True, row[1:] != row[:-1]]
+    rank = np.arange(len(row)) - np.maximum.accumulate(np.where(first, np.arange(len(row)), 0))
+    a, wa = np.full(count, -1, np.int64), np.zeros(count)
+    b, wb = np.full(count, -1, np.int64), np.zeros(count)
+    top, nxt = rank == 0, (rank == 1) & (totals > 0)
+    a[row[top]], wa[row[top]] = bone[top], totals[top]
+    b[row[nxt]], wb[row[nxt]] = bone[nxt], totals[nxt]
+    return a, wa, b, wb
+
+
+def _common_parent(parents: dict[int, int], a: int, b: int, root: int) -> int:
+    """残したボーン a と b の一番近い共通の祖先 (a 自身・b 自身を含む)。無ければ root。"""
+    line = set()
+    x = a
+    while x >= 0 and x not in line:
+        line.add(x)
+        x = parents.get(x, -1)
+    x, seen = b, set()
+    while x >= 0 and x not in seen:
+        if x in line:
+            return x
+        seen.add(x)
+        x = parents.get(x, -1)
+    return root
+
+
+def _pieces(faces: np.ndarray, vertices: np.ndarray, members: list[int]) -> list[list[int]]:
+    """三角形 (members) を、頂点の位置を共有するものどうしのつながった塊に分ける (UV の継ぎ目で頂点が分かれていても
+    同じ位置ならつながっているとみなす)。塊は最初の三角形の番号の順、塊の中も番号の順。"""
+    keys = np.unique(np.round(vertices[faces[members]].reshape(-1, 3), 5), axis=0, return_inverse=True)[1].reshape(-1)
+    root = list(range(len(members)))
+
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+
+    first: dict[int, int] = {}
+    for n, key in enumerate(keys.tolist()):
+        i = n // 3
+        if key in first:
+            x, y = find(i), find(first[key])
+            if x != y:
+                root[max(x, y)] = min(x, y)
+        else:
+            first[key] = i
+    out: dict[int, list[int]] = {}
+    for i, k in enumerate(members):
+        out.setdefault(find(i), []).append(k)
+    return list(out.values())
+
+
+def _blends(model, faces, vertices, owner, parent, target, parents, kept, blend: int, max_blend: int):
+    """混ぜたボーンを決め、三角形の owner を書き換える。返すのは (混ぜたボーン, 上限で a のままにした三角形の数)。"""
+    a, wa, b, wb = _two_targets(model, faces, _target_of(parent, target))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.where(wa + wb > 0, wb / (wa + wb), 0.0)
+    steps = np.rint(share * blend).astype(np.int64)
+    steps[(b < 0) | (b == a)] = 0
+    has = a >= 0
+    owner[has] = a[has]   # 一番強いボーン (受け持つボーンごとに足したもの) に載せ、t > 0 のものだけ下で混ぜたボーンへ
+    by_key: dict[tuple[int, int, int], list[int]] = {}
+    for k in np.flatnonzero(steps > 0).tolist():
+        x, y, n = int(a[k]), int(b[k]), int(steps[k])
+        key = (x, y, n) if x < y else (y, x, blend - n)
+        by_key.setdefault(key, []).append(k)
+    # 同じ (a, b, t) でも離れた塊は別の混ぜたボーンにする。1 つにまとめると pivot が塊の間になり、どの塊も a のままより
+    # ずれることがあった (腰と足首の帯で 0.478 → 0.651)。キーの 4 つ目は塊の最初の三角形の番号
+    groups: dict[tuple[int, int, int, int], list[int]] = {}
+    for key, members in by_key.items():
+        for piece in _pieces(faces, vertices, members):
+            groups[key + (piece[0],)] = piece
+    capped = 0
+    if len(groups) > max_blend:
+        smallest = sorted(groups, key=lambda key: (len(groups[key]), key))[:len(groups) - max(max_blend, 0)]
+        for key in smallest:
+            capped += len(groups.pop(key))
+    centroids = vertices[faces].mean(axis=1)
+    root = kept[0]
+    order = {bone: i for i, bone in enumerate(kept)}
+    found = []
+    for (x, y, n, start), members in groups.items():
+        found.append((_common_parent(parents, x, y, root), x, y, n, start, members))
+    found.sort(key=lambda f: (order[f[0]], order[f[1]], order[f[2]], f[3], f[4]))
+    out = []
+    for k, (up, x, y, n, _start, members) in enumerate(found):
+        pivot = tuple(float(v) for v in centroids[members].mean(axis=0))
+        joint = Blend(len(parent) + k, x, y, n / blend, pivot, up)
+        out.append(joint)
+        owner[members] = joint.bone
+    return out, capped
 
 
 def _quaternions(m: np.ndarray) -> np.ndarray:
@@ -203,29 +345,96 @@ def _matrices(q: np.ndarray) -> np.ndarray:
     ], axis=1)
 
 
-def extend_skins(skins: np.ndarray, mesh: MeshRig) -> np.ndarray:
+def extend_skins(skins: np.ndarray, mesh: MeshRig, model=None) -> np.ndarray:
     """ボーンの変形 (F, B, 4, 4) に、中間のボーンの変形を足す (F, B + J, 4, 4)。
 
-    親 p・子 c の組で R = inv(S_p) @ S_c (親から見た子の変形)。R x = Q (x − c0) + c0 + t (c0 は子の初期位置) と分け、
-    H = T(c0 + t/2) · (Q の半分) · T(−c0)、中間のボーンは S_p @ H。"""
+    a・b の組で R = inv(S_a) @ S_b (a から見た b の変形)。R x = Q (x − c) + c + d (c は pivot) と分け、
+    H = T(c + t d) · (Q の t の割合) · T(−c)、混ぜたボーンは S_a @ H。回転は slerp(R_a, R_b, t)、c の行き先は
+    (1 − t) S_a(c) + t S_b(c) になる。t = 0.5 は単位との球面の補間を (1 + q) の正規化で求める (前の作り方と同じ値)。
+
+    model を渡し、mesh.blend が 1 以上なら、三角形の載ったボーンの変形を MMD の頂点に合わせたものに置き換える (_fit_bones)。"""
     skins = np.asarray(skins)
+    out = _blend_skins(skins, mesh)
+    if model is None or mesh.blend <= 0:
+        return out
+    bones, fitted = _fit_bones(model, skins, mesh, out)
+    out = out.copy()
+    out[:, bones] = fitted.astype(out.dtype)
+    return out
+
+
+# 合わせを式の回転へ引く強さ (組の頂点の広がり Σ|p|² に掛ける)。頂点が線や点に潰れると回転が決まらず、実機のモデル
+# (マンハッタンカフェ私服、900〜1500 フレーム) で 1 フレームに 177° 回るボーンがあった。0.25 で最大 90° (式は 89°)、
+# 悪い三角形は 1063 → 1139 個 (引っ張りなし → 0.25)。0.1 では最大 93°、0.5 では 1197 個 (測った値)
+FIT_PRIOR = 0.25
+
+
+def _fit_bones(model, skins: np.ndarray, mesh: MeshRig, formula: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """三角形の載ったボーンごとに、その三角形の頂点 (重なりを除く) の初期の位置を、コマごとの MMD のスキニングの位置
+    (mmd.skin_vertices) へ一番よく重ねる回転と移動 (最小二乗、Kabsch の方法)。返すのは (ボーン (G,), 変形 (F, G, 4, 4))。
+
+    混ぜたボーンの式 (a と b の中間) では、MMD が頂点を置いた位置と合わず、スカートの裏の 81% の三角形が身長の 1% より
+    ずれていた。合わせると 59% (マンハッタンカフェ私服、900〜1500 フレーム、FIT_PRIOR 0.25。2026-12-07-mmd-mesh-fitted-bones-design.md)。
+    回転は鏡写しにしない (行列式が負なら 3 本目の軸を反転)。表情の差し替えの三角形 (mesh.patches) は使わない。
+    formula (extend_skins の式の変形) の回転を、広がりの FIT_PRIOR 倍の重みの仮の点として足す (頂点から決まらない向きは式のまま)。"""
+    bones = np.unique(mesh.owner)
+    groups, members = [], []
+    for g, bone in enumerate(bones.tolist()):
+        verts = np.unique(mesh.face_vertices[mesh.owner == bone])
+        members.append(verts)
+        groups.append(np.full(len(verts), g))
+    verts, group = np.concatenate(members), np.concatenate(groups)
+    count = np.bincount(group, minlength=len(bones)).astype(np.float64)
+    rest = mesh.vertices[verts]
+    rest_centre = np.zeros((len(bones), 3))
+    np.add.at(rest_centre, group, rest)
+    rest_centre /= count[:, None]
+    p = rest - rest_centre[group]
+    pull = FIT_PRIOR * np.bincount(group, (p * p).sum(axis=1), minlength=len(bones))
+    out = np.tile(np.eye(4), (len(skins), len(bones), 1, 1))
+    for f in range(len(skins)):
+        q = mmd.skin_vertices(model, np.asarray(skins[f], np.float64))[verts]
+        centre = np.zeros((len(bones), 3))
+        np.add.at(centre, group, q)
+        centre /= count[:, None]
+        h = np.zeros((len(bones), 3, 3))
+        np.add.at(h, group, p[:, :, None] * (q - centre[group])[:, None, :])
+        h += pull[:, None, None] * np.swapaxes(np.asarray(formula[f, bones, :3, :3], np.float64), 1, 2)
+        u, _s, vt = np.linalg.svd(h)
+        flip = np.sign(np.linalg.det(np.einsum("gji,gkj->gik", vt, u)))
+        flip[flip == 0] = 1.0
+        vt[:, 2, :] *= flip[:, None]
+        r = np.einsum("gji,gkj->gik", vt, u)
+        out[f, :, :3, :3] = r
+        out[f, :, :3, 3] = centre - np.einsum("gij,gj->gi", r, rest_centre)
+    return bones, out
+
+
+def _blend_skins(skins: np.ndarray, mesh: MeshRig) -> np.ndarray:
+    """extend_skins の式の部分 (混ぜたボーンの変形を足す)。"""
     if not mesh.joints:
         return skins
     frames = len(skins)
     out = [skins]
     for joint in mesh.joints:
-        s_p = skins[:, joint.parent].astype(np.float64)
-        r = np.linalg.inv(s_p) @ skins[:, joint.child].astype(np.float64)
+        s_a = skins[:, joint.a].astype(np.float64)
+        r = np.linalg.inv(s_a) @ skins[:, joint.b].astype(np.float64)
         c0 = mesh.rest_positions[joint.bone]
         q = r[:, :3, :3]
-        t = np.einsum("fij,j->fi", q, c0) + r[:, :3, 3] - c0
+        d = np.einsum("fij,j->fi", q, c0) + r[:, :3, 3] - c0
         quat = _quaternions(q)
-        quat[:, 0] += 1.0           # 単位との slerp 0.5 = (1 + q) を正規化 (w ≥ 0 なので 0 にならない)
-        half = _matrices(quat / np.linalg.norm(quat, axis=1, keepdims=True))
+        if joint.t == 0.5:
+            quat[:, 0] += 1.0           # 単位との slerp 0.5 = (1 + q) を正規化 (w ≥ 0 なので 0 にならない)
+            part = _matrices(quat / np.linalg.norm(quat, axis=1, keepdims=True))
+        else:
+            length = np.linalg.norm(quat[:, 1:], axis=1)
+            angle = 2.0 * np.arctan2(length, quat[:, 0]) * joint.t
+            axis = quat[:, 1:] / np.maximum(length, 1e-12)[:, None]
+            part = _matrices(np.concatenate([np.cos(angle / 2)[:, None], axis * np.sin(angle / 2)[:, None]], axis=1))
         h = np.tile(np.eye(4), (frames, 1, 1))
-        h[:, :3, :3] = half
-        h[:, :3, 3] = c0 + t / 2 - np.einsum("fij,j->fi", half, c0)
-        out.append((s_p @ h)[:, None].astype(skins.dtype))   # 姿勢の配列と同じ型 (pose_song は float32)
+        h[:, :3, :3] = part
+        h[:, :3, 3] = c0 + d * joint.t - np.einsum("fij,j->fi", part, c0)
+        out.append((s_a @ h)[:, None].astype(skins.dtype))   # 姿勢の配列と同じ型 (pose_song は float32)
     return np.concatenate(out, axis=1)
 
 

@@ -53,6 +53,8 @@
   "mmd.camera": "镜头（.vmd，可不选）",
   "mmd.song": "歌曲（可不选）",
   "mmd.case_image": "展示柜里侧的图片（可不选）",
+  "mmd.case": "放置展示柜（地面和墙壁）",
+  "mmd.case_image_needs_case": "只有放置展示柜时才能使用里侧墙壁的图片",
   "mmd.choose": "选择",
   "mmd.clear": "清除",
   "mmd.show": "展示方式（可多选）",

@@ -6,6 +6,8 @@ import math
 import sys
 from pathlib import Path
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -99,21 +101,23 @@ def test_the_doll_without_the_ring_has_no_joint_bones(doll):
 
 def test_joint_bones_get_numbers_after_the_pmx_bones(knee_doll):
     model, _materials, tracks, ring = knee_doll
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
-    assert [(BONE_NAMES[j.parent], BONE_NAMES[j.child]) for j in built.joints] == [("左足", "左ひざD")]
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=0)
+    assert [(BONE_NAMES[j.a], BONE_NAMES[j.b]) for j in built.joints] == [("左足", "左ひざD")]
     assert set(built.owner[np.isin(built.faces, ring)].tolist()) == {built.joints[0].bone}
     for k, joint in enumerate(built.joints):
         assert joint.bone == len(model.bones) + k
-        assert built.parents[joint.bone] == joint.parent
-        assert built.parents[joint.child] == joint.parent
-        assert np.allclose(built.rest_positions[joint.bone], built.rest_positions[joint.child])
+        assert joint.t == 0.5 and joint.parent == joint.a
+        assert built.parents[joint.bone] == joint.a
+        assert built.parents[joint.b] == joint.a
+        assert np.allclose(built.rest_positions[joint.bone], built.rest_positions[joint.b])
+        assert built.names[joint.bone] == "左足~左ひざD"
 
 
 def test_joint_skin_is_half_way(knee_doll):
     model, _materials, tracks, _ring = knee_doll
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=0)
     joint = built.joints[0]
-    c0 = built.rest_positions[joint.child]
+    c0 = built.rest_positions[joint.b]
     skins = np.tile(np.eye(4), (1, len(model.bones), 1, 1))
     turn = np.eye(4)
     turn[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]      # x 軸の周りに 90 度
@@ -121,7 +125,7 @@ def test_joint_skin_is_half_way(knee_doll):
     move[:3, 3] = c0
     back = np.eye(4)
     back[:3, 3] = -c0
-    skins[0, joint.child] = move @ turn @ back
+    skins[0, joint.b] = move @ turn @ back
     out = rig_mesh.extend_skins(skins, built)
     assert out.shape == (1, len(model.bones) + len(built.joints), 4, 4)
     half = out[0, joint.bone]
@@ -138,7 +142,7 @@ def test_joint_bones_shrink_the_error_at_the_knee(knee_doll):
     truth = mmd.skin_vertices(model, skin)
 
     def error(joints):
-        built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=joints)
+        built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=joints, blend=0)
         posed = rig_mesh.posed_vertices(built, rig_mesh.extend_skins(skin[None], built)[0])
         on_ring = np.isin(built.faces, ring)
         true = truth[np.asarray(model.faces)[built.faces[on_ring]]]
@@ -147,6 +151,184 @@ def test_joint_bones_shrink_the_error_at_the_knee(knee_doll):
     with_joints, without = error(True), error(False)
     assert without > 0.05
     assert with_joints < 0.5 * without
+
+
+# --- 混ぜたボーン (2026-12-07-mmd-mesh-tearing の Task 4) ---
+
+# 左足ＩＫ を前へ、右足ＩＫ を後ろへ (左足と右足が逆向きに回る)
+SPLIT = [("左足ＩＫ", 0, (0, 0, 0), (0, 0, 0, 1)), ("左足ＩＫ", 30, (0, 2, -4), (0, 0, 0, 1)),
+         ("右足ＩＫ", 0, (0, 0, 0), (0, 0, 0, 1)), ("右足ＩＫ", 30, (0, 2, 4), (0, 0, 0, 1)),
+         ("センター", 0, (0, 0, 0), (0, 0, 0, 1)), ("センター", 30, (0, 0, 0), (0, 0, 0, 1))]
+
+
+def _strip_doll(tmp_path, strips):
+    """腰の帯 (strips=2 なら足首の高さにも) の人形。(モデル, 踊り, 帯の三角形の番号。帯 1 本で側面の 8 つ)"""
+    pmx, vmd = write_doll(tmp_path, SPLIT, hip_strip=strips)
+    model, _materials = rig.load_model(pmx)
+    return model, mmd.read_vmd(vmd), np.arange(len(model.faces) - 8 * strips, len(model.faces))
+
+
+def _strip_errors(model, tracks, strip, fit=False, **options):
+    poser = mmd.Poser(model)
+    skin = poser.pose(tracks, 30.0)
+    truth = mmd.skin_vertices(model, skin)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, **options)
+    posed = rig_mesh.posed_vertices(built, rig_mesh.extend_skins(skin[None], built, model if fit else None)[0])
+    on = np.isin(built.faces, strip)
+    true = truth[np.asarray(model.faces)[built.faces[on]]]
+    return built, on, np.linalg.norm(posed[on] - true, axis=2)
+
+
+def _blend(bone, a, b, t, pivot, parent):
+    return rig_mesh.Blend(bone, a, b, t, tuple(float(v) for v in pivot), parent)
+
+
+def test_blend_skin_matches_a_and_b_at_the_ends(knee_doll):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=0)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    a, b = INDEX["左足"], INDEX["左ひざD"]
+    pivot = built.rest_positions[b]
+    n = len(model.bones)
+    ends = [_blend(n, a, b, 0.0, pivot, a), _blend(n + 1, a, b, 1.0, pivot, a)]
+    rest = np.concatenate([built.rest_positions[:n], [pivot, pivot]])
+    out = rig_mesh.extend_skins(skin, replace(built, joints=tuple(ends), rest_positions=rest))
+    assert np.allclose(out[0, n], skin[0, a], atol=1e-9)
+    assert np.allclose(out[0, n + 1], skin[0, b], atol=1e-9)
+
+
+def test_blend_zero_matches_the_old_joint(knee_doll):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=0)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None].astype(np.float64)
+    joint = built.joints[0]
+    out = rig_mesh.extend_skins(skin, built)[0, joint.bone]
+    general = rig_mesh.extend_skins(skin, replace(built, joints=(
+        _blend(joint.bone, joint.a, joint.b, 0.5 + 1e-12, built.rest_positions[joint.b], joint.a),)))[0, joint.bone]
+    assert np.allclose(out, general, atol=1e-9)
+
+
+def test_sibling_strip_gets_a_blend_bone(tmp_path):
+    model, tracks, strip = _strip_doll(tmp_path, 1)
+    built, on, errors = _strip_errors(model, tracks, strip, blend=4)
+    blends = {j.bone: j for j in built.joints}
+    owners = set(built.owner[on].tolist())
+    assert owners and owners <= set(blends)
+    assert {(BONE_NAMES[blends[o].a], BONE_NAMES[blends[o].b]) for o in owners} == {("左足", "右足")}
+    _built, _on, before = _strip_errors(model, tracks, strip, blend=0)
+    assert np.percentile(before, 95) > 0.05
+    assert np.percentile(errors, 95) < 0.5 * np.percentile(before, 95)
+
+
+def test_far_groups_are_not_worse_than_one_bone(tmp_path):
+    """同じ (a, b, t) の三角形の群が離れていても (腰と足首の帯)、どちらの群も a のままより悪くならない。
+    1 つの混ぜたボーンにまとめると pivot が 2 つの群の真ん中になり、腰の帯のずれが 0.478 から 0.651 に増えていた。"""
+    model, tracks, strip = _strip_doll(tmp_path, 2)
+    for part in (strip[:8], strip[8:]):
+        _built, _on, blended = _strip_errors(model, tracks, part, blend=4)
+        _built, _on, single = _strip_errors(model, tracks, part, joints=False)
+        assert blended.max() <= single.max()
+
+
+def test_blend_without_a_common_ancestor_hangs_from_the_root(tmp_path):
+    """左足ＩＫ と右足ＩＫ は親が無い (根が 2 つ)。その 2 つに分けたウェイトの帯は、残したボーンの最初 (根) にぶら下げる。"""
+    model, tracks, strip = _strip_doll(tmp_path, 1)
+    indices = np.array(model.bone_indices, copy=True)
+    for v in np.unique(np.asarray(model.faces)[strip]):
+        indices[v] = np.where(indices[v] == INDEX["左足"], INDEX["左足ＩＫ"],
+                              np.where(indices[v] == INDEX["右足"], INDEX["右足ＩＫ"], indices[v]))
+    model.bone_indices = indices
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    hanging = [j for j in built.joints if {j.a, j.b} == {INDEX["左足ＩＫ"], INDEX["右足ＩＫ"]}]
+    assert hanging
+    for joint in hanging:
+        assert joint.parent == built.bones[0]
+        assert built.parents[joint.bone] == built.bones[0]
+
+
+def test_blend_cap_falls_back_to_a(tmp_path):
+    # 左ひざの輪 (左足 / 左ひざD) と腰の帯 (左足 / 右足) で、混ぜたボーンが 2 つ
+    pmx, vmd = write_doll(tmp_path, DANCE + SPLIT[2:4], knee_ring=True, hip_strip=1)
+    model, _materials = rig.load_model(pmx)
+    tracks = mmd.read_vmd(vmd)
+    free = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    assert len(free.joints) >= 2
+    capped = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4, max_blend=1)
+    assert len(capped.joints) == 1
+    counts = {j.bone: int((free.owner == j.bone).sum()) for j in free.joints}
+    kept = max(counts, key=counts.get)
+    assert capped.skipped["blend_capped"] == sum(counts.values()) - counts[kept]
+    assert set(capped.owner.tolist()) <= set(capped.bones)
+
+
+# --- ボーンを MMD の頂点に合わせる (2026-12-07-mmd-mesh-fitted-bones) ---
+
+def test_fitting_a_one_bone_part_keeps_the_bone(doll):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    out = rig_mesh.extend_skins(skin, built, model)
+    arm = INDEX["左腕"]
+    assert arm in set(built.owner.tolist())
+    assert np.allclose(out[0, arm], skin[0, arm], atol=1e-6)
+
+
+def test_fitting_leans_on_the_formula_when_the_points_say_nothing(doll, monkeypatch):
+    # 頂点が 1 点に潰れると (三角形が折れる・細い帯が線になる)、頂点からは回転が決まらない。そのときは式の回転のまま
+    # (実機のモデルで、引っ張りが無いと 1 フレームで 177° 回るボーンがあった)
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    monkeypatch.setattr(mmd, "skin_vertices", lambda m, s: np.zeros((len(m.positions), 3)))
+    out = rig_mesh.extend_skins(skin, built, model)
+    formula = rig_mesh.extend_skins(skin, built)
+    arm = INDEX["左腕"]
+    assert not np.allclose(formula[0, arm, :3, :3], np.eye(3), atol=1e-3)
+    assert np.allclose(out[0, arm, :3, :3], formula[0, arm, :3, :3], atol=1e-6)
+
+
+def test_fitting_cuts_the_strip_error(tmp_path):
+    model, tracks, strip = _strip_doll(tmp_path, 1)
+    _built, _on, fitted = _strip_errors(model, tracks, strip, fit=True, blend=4)
+    _built, _on, formula = _strip_errors(model, tracks, strip, blend=4)
+    assert np.percentile(fitted, 95) <= np.percentile(formula, 95)
+    assert fitted.max() <= formula.max()
+
+
+def test_fitted_rotations_are_not_mirrors(tmp_path):
+    model, tracks, strip = _strip_doll(tmp_path, 1)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    out = rig_mesh.extend_skins(skin, built, model)
+    for joint in built.joints:
+        assert np.linalg.det(out[0, joint.bone, :3, :3]) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_bones_without_triangles_keep_their_skin(doll):
+    model, _materials, tracks = doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    # 人形は残したボーンのどれにも三角形があるので、左腕の三角形を親へ移して、三角形の無いボーンを作る
+    arm = INDEX["左腕"]
+    built = replace(built, owner=np.where(built.owner == arm, built.parents[arm], built.owner))
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    empty = [b for b in built.bones if b not in set(built.owner.tolist())]
+    assert empty == [arm]
+    fitted, plain = rig_mesh.extend_skins(skin, built, model), rig_mesh.extend_skins(skin, built)
+    assert np.array_equal(fitted[:, empty], plain[:, empty])
+
+
+def test_blend_zero_ignores_the_model(knee_doll):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=0)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None]
+    assert rig_mesh.extend_skins(skin, built, model).tobytes() == rig_mesh.extend_skins(skin, built).tobytes()
+
+
+def test_fitted_skins_keep_the_dtype(knee_doll):
+    model, _materials, tracks, _ring = knee_doll
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, blend=4)
+    skin = mmd.Poser(model).pose(tracks, 30.0)[None].astype(np.float32)
+    assert rig_mesh.extend_skins(skin, built, model).dtype == np.float32
 
 
 def test_part_points_are_the_vertices_of_the_part_in_voxels(doll):
