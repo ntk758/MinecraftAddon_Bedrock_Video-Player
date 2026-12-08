@@ -224,9 +224,9 @@ def environment_checks(ffmpeg, output_path):
 
 
 def play_commands(namespace, video_ids):
-    """ゲーム内で打つコマンドの一覧 (準備 → 再生 → 止める)。"""
+    """ゲーム内で打つコマンドの一覧 (準備 → 再生 → 止める)。作った動画は全部 (#235)。"""
     commands = [f"/{namespace}:setup"]
-    commands += [f"/{namespace}:play {video_id}" for video_id in video_ids[:3]]
+    commands += [f"/{namespace}:play {video_id}" for video_id in video_ids]
     commands.append(f"/{namespace}:stop")
     return commands
 
