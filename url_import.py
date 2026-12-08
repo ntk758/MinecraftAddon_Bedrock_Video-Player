@@ -31,8 +31,9 @@ CONTENT_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": 
 # 動画でないと分かる型。プレイリスト (HLS・DASH) は ffmpeg が別の URL やローカルのファイルを読みに行くので断る
 REFUSED_TYPES = ("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl",
                  "audio/x-mpegurl", "application/dash+xml")
-# 中に URL やパスを書く形式の頭 (HLS・ffconcat・DASH や XML・SDP・PLS)。小文字で比べる
-TEXT_FORMAT_HEADS = (b"#extm3u", b"#ext-x-", b"ffconcat", b"<", b"v=0", b"[playlist]")
+# 取り込んだファイルは、頭がこの入れ物のものだけ通す (_is_video_container)。HEAD_BYTES までためて確かめる
+HEAD_BYTES = 1024
+MP4_BOXES = (b"ftyp", b"moov", b"mdat", b"free", b"wide", b"skip", b"pnot", b"uuid", b"junk")
 VIDEO_SUFFIXES = (".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".mpg", ".mpeg", ".ogv", ".flv", ".3gp")
 
 
@@ -140,15 +141,21 @@ def download_video(url: str, dest_dir: Path, max_bytes: int = MAX_BYTES, timeout
                 raise UrlImportError("url.not_video", content_type)
             path, out = _new_file(dest_dir, _suffix_for(content_type, final_url), now)
             done = 0
+            head = b""  # 頭を HEAD_BYTES まで (か終わりまで) ためて、動画の入れ物か確かめてから書く
             with out:
                 while True:
                     if cancel is not None and cancel():
                         raise UrlImportError("url.canceled")
                     chunk = response.read(CHUNK_BYTES)
+                    if head is not None:
+                        head += chunk
+                        if chunk and len(head) < HEAD_BYTES:
+                            continue
+                        if not _is_video_container(head):
+                            raise UrlImportError("url.not_video", "not a known video container")
+                        chunk, head = head, None
                     if not chunk:
                         break
-                    if done == 0 and _looks_like_text(chunk):
-                        raise UrlImportError("url.not_video", "text content")
                     done += len(chunk)
                     if done > max_bytes:
                         raise UrlImportError("url.too_big", f"over {max_bytes} bytes")
@@ -169,14 +176,20 @@ def download_video(url: str, dest_dir: Path, max_bytes: int = MAX_BYTES, timeout
         raise UrlImportError("url.failed", detail) from None
 
 
-def _looks_like_text(head: bytes) -> bool:
-    """最初のまとまりが文字だけか。動画のファイルは頭に制御文字か 0 のバイトがある。文字だけのもの
-    (HLS の #EXTM3U・ffconcat・SDP・DASH の XML など) は ffmpeg が中の URL やパスを読みに行くので、動画として扱わない。"""
-    sample = head[:1024].removeprefix(b"\xef\xbb\xbf")
-    # 後ろに 0 のバイトがあっても、ffmpeg は頭だけで形式を決めるので、文字の形式の頭は先に断る
-    if sample.lstrip(b" \t\r\n").lower().startswith(TEXT_FORMAT_HEADS):
+def _is_video_container(head: bytes) -> bool:
+    """頭が、知っている動画の入れ物 (MP4/MOV/3GP・Matroska/WebM・AVI・MPEG-PS・MPEG-TS・Ogg・FLV) か。
+
+    断る形を数える (プレイリストの頭など) と、ID3 のタグを前に付けるなどで抜けられる。ffmpeg は頭で形式を決め、
+    HLS・ffconcat などは中に書かれた URL やファイルを読みに行くので、知っている入れ物の頭だけを通す。"""
+    if len(head) >= 8 and head[4:8] in MP4_BOXES:
         return True
-    return bool(sample) and all(byte >= 0x20 or byte in b"\t\n\r" for byte in sample)
+    if head.startswith((b"\x1a\x45\xdf\xa3", b"OggS", b"FLV\x01", b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3")):
+        return True
+    if head.startswith(b"RIFF") and head[8:12] == b"AVI ":
+        return True
+    # MPEG-TS: 188 バイトごとに 0x47 (見える所まで、少なくとも 2 つ)
+    syncs = range(0, min(len(head), 188 * 4), 188)
+    return len(syncs) >= 2 and all(head[i] == 0x47 for i in syncs)
 
 
 def _remove(path) -> None:

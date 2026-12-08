@@ -11,7 +11,8 @@ import pytest
 
 import url_import as ui
 
-VIDEO = bytes(range(256)) * 4096          # 1 MiB
+MP4_HEAD = b'\0\0\0\x18ftypmp42'   # MP4 の頭 (取り込みは動画の入れ物の頭だけを通す)
+VIDEO = MP4_HEAD + bytes(range(256)) * 4096          # 約 1 MiB
 BIG = 3 * 1024 * 1024
 
 
@@ -38,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/unknown":
             self._send(VIDEO, "application/octet-stream")
         elif path == "/big":
-            self._send(b"\0" * BIG)
+            self._send(MP4_HEAD + b"\0" * BIG)
         elif path == "/big-no-length":
             # Content-Length を言わずに上限より多く送る
             self.send_response(200)
@@ -46,6 +47,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             try:
+                self.wfile.write(MP4_HEAD)
                 for _ in range(BIG // 65536):
                     self.wfile.write(b"\0" * 65536)
             except (ConnectionError, OSError):
@@ -62,6 +64,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(b"#EXTM3U\n#EXT-X-VERSION:3\nhttp://127.0.0.1/a.ts\n" + b"\0" * 2048)
         elif path == "/xml":
             self._send(b"  <?xml version='1.0'?><MPD>" + b"\0\1" * 600, "application/octet-stream")
+        elif path == "/id3-playlist":
+            # ID3 のタグの後ろにプレイリスト (ffmpeg はタグを飛ばして頭を見る)
+            self._send(b"ID3\x04\x00\x00\x00\x00\x00\x0a" + b"\0" * 10 + b"#EXTM3U\nfile:///C:/Windows/win.ini\n" + b"\0" * 600,
+                       "application/octet-stream")
+        elif path == "/random-binary":
+            self._send(bytes(range(256)) * 8, "application/octet-stream")
         elif path == "/m3u8-type":
             self._send(VIDEO, "application/vnd.apple.mpegurl")
         elif path == "/text":
@@ -84,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "video/mp4")
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
-            self.wfile.write(b"10000\r\n" + b"\0" * 0x10000 + b"\r\n" + b"10000\r\n" + b"\0" * 100)
+            self.wfile.write(b"10000\r\n" + MP4_HEAD + b"\0" * (0x10000 - len(MP4_HEAD)) + b"\r\n" + b"10000\r\n" + b"\0" * 100)
             self.wfile.flush()
             self.close_connection = True
         elif path == "/to-file":
@@ -284,9 +292,18 @@ def test_cleanup_removes_only_files_not_kept(tmp_path):
     assert keep.exists() and not drop.exists()
 
 
-@pytest.mark.parametrize("route", ["/playlist.mp4", "/concat", "/m3u8-type", "/text", "/playlist-binary-tail", "/xml"])
+@pytest.mark.parametrize("route", ["/playlist.mp4", "/concat", "/m3u8-type", "/text", "/playlist-binary-tail", "/xml",
+                                   "/id3-playlist", "/random-binary"])
 def test_playlists_and_text_are_refused_and_leave_nothing(server, tmp_path, route):
     with pytest.raises(ui.UrlImportError) as caught:
         ui.download_video(server + route, tmp_path)
     assert caught.value.key == "url.not_video"
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("head", [b"\0\0\0\x18ftypisom", b"\0\0\0\x08moov", b"\x1a\x45\xdf\xa3\x01",
+                                  b"RIFF\0\0\0\0AVI LIST", b"\0\0\x01\xba\x44", b"OggS\0\x02", b"FLV\x01\x05",
+                                  (b"\x47" + b"\0" * 187) * 4])
+def test_known_video_containers_pass_the_head_check(head):
+    assert ui._is_video_container(head + b"\0" * 600)
+
