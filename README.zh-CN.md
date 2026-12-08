@@ -165,6 +165,7 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或动作捕捉的 `.bvh`）可以用
 | `/badapple:stats` | 显示上次播放的实际 fps、服务器 TPS 和延迟 |
 | `/badapple:film [speed] [seconds]` | 用预设的镜头运动拍摄屏幕；再执行一次即停止 |
 | `/badapple:subtitles [on\|off]` | 为你自己显示或隐藏字幕（任何人都可以用这条命令） |
+| `/badapple:myvolume [0-100]` | 设置你自己听到的视频音量（0～100；不加数值则显示当前值，任何人都可以用这条命令） |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | 按编号、最近的一个或全部来控制视频屏幕方块，也可以从命令方块执行（[屏幕命令](docs/SCREEN_COMMANDS.md)，日文） |
 
 **图像模式**（`/badapple_img:`）

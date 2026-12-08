@@ -27,7 +27,7 @@ APP_FILES = [
     "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js", "manifest.json",
     *[str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "mvcodec").glob("*.py"))],
     # 画像モード (別のアドオン)。image_main.js は出来たアドオンの中身に入る
-    "convert_image_mode.py", "image_mode/image_main.js",
+    "convert_image_mode.py", "image_mode/image_main.js", "image_mode/image_clock.js", "image_mode/image_screens.js",
     *[str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "image_mode").glob("*.py"))],
     *[str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "locales").glob("*.json"))],
 ]

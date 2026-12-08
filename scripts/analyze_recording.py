@@ -15,6 +15,12 @@
 - 目印: --marker で、領域の平均の色が指定の色に近い (最大の差が --marker-tolerance 以下) 最初のコマの時刻。2 つ以上あれば、最初の 2 つの間の秒数
 - 映像の動き始め (最初の更新) と音の出始めの差 = audio_minus_video_s (音声の同期の目安)
 
+scripts/make_sync_test_video.py の試験用の動画を再生した録画には、次の 2 つも使える (指定したときだけ動く):
+- --flash x,y,w,h: 領域の平均の明るさが (中央値 + 最大) / 2 を下から超えたコマを光の時刻、音が 0.2 秒以上の無音の後に出始めた時刻を
+  クリックの時刻とし、光ごとに一番近いクリック (0.5 秒以内) との差 (音 − 映像、秒) を出す
+- --frame-code x,y,w,h: コマごとに下の端の符号を読み (decode_frame_code)、続けて同じ番号を 1 つにまとめた列から、
+  後ろへの飛び (番号が減った) と前への飛び (2 つ以上進んだ) の回数と最大の幅、読めなかったコマの数を出す
+
 時刻は録画の先頭からの秒 (--start を付けても、録画の先頭が 0)。fps は ffprobe の avg_frame_rate (可変フレームレートの録画では目安)。
 しきい値は録画の画質で変わるので、止まっている画面の録画で一度 --threshold の下限 (差の中央値) を見てから決める。
 """
@@ -41,6 +47,12 @@ AUDIO_RATE = 16000
 ONSET_WINDOW_SECONDS = 0.01
 FLOOR_DB = -120.0
 CHUNK_FRAMES = 128
+CODE_BITS = 11                 # scripts/make_sync_test_video.py の CODE_BITS と同じ
+CODE_MIN_CONTRAST = 24.0       # 四角の左右の明るさの差の中央値がこれ未満なら、符号の帯が映っていない
+CODE_AMBIGUOUS = 0.4           # 左右の差が中央値のこの割合未満の四角は読めない
+FLASH_MIN_RISE = 30.0          # 光る所の明るさの (最大 − 中央値) がこれ未満なら、光は無い
+CLICK_QUIET_SECONDS = 0.2      # クリックとみなすには、この秒だけ前が無音
+PAIR_SECONDS = 0.5             # 光とクリックを組にする最大の差
 
 
 def parse_region(text: str) -> tuple[int, int, int, int]:
@@ -196,6 +208,107 @@ def _audio(path: Path, tracks: int, start: float, end: float | None, seconds: in
     return report
 
 
+def _samples(path: Path, index: int, start: float, end: float | None) -> np.ndarray | None:
+    cmd = ["ffmpeg", "-v", "error", *_seek_args(start), "-i", str(path)]
+    if end is not None:
+        cmd += ["-t", f"{end - start:.6f}"]
+    cmd += ["-map", f"0:a:{index}", "-vn", "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-"]
+    result = _run(cmd)
+    data = result.stdout[: len(result.stdout) // 2 * 2]
+    if result.returncode != 0 or not data:
+        return None
+    return np.frombuffer(data, np.int16).astype(np.float64)
+
+
+def click_times(samples: np.ndarray, start: float, onset_db: float) -> list[float]:
+    """音が CLICK_QUIET_SECONDS 以上の無音の後に onset_db を超えた時刻 (秒、10 ms 刻み)。"""
+    window = int(AUDIO_RATE * ONSET_WINDOW_SECONDS)
+    usable = len(samples) // window * window
+    if not usable:
+        return []
+    rms = np.sqrt((samples[:usable].reshape(-1, window) ** 2).mean(axis=1))
+    above = rms > 32768 * 10 ** (onset_db / 20)
+    quiet = round(CLICK_QUIET_SECONDS / ONSET_WINDOW_SECONDS)
+    times = []
+    for i in np.flatnonzero(above):
+        if not above[max(0, i - quiet):i].any():
+            times.append(round(start + float(i) * ONSET_WINDOW_SECONDS, 3))
+    return times
+
+
+def flash_times(levels: np.ndarray, start: float, fps: float) -> list[float]:
+    """明るさ (コマごとの平均) が (中央値 + 最大) / 2 を下から超えたコマの時刻。"""
+    if len(levels) == 0 or levels.max() - np.median(levels) < FLASH_MIN_RISE:
+        return []
+    line = (np.median(levels) + levels.max()) / 2
+    bright = levels > line
+    rising = bright & ~np.concatenate([[False], bright[:-1]])
+    return [round(start + float(i) / fps, 6) for i in np.flatnonzero(rising)]
+
+
+def pair_offsets(flashes: list[float], clicks: list[float]) -> list[float]:
+    """光ごとに、一番近いクリック (PAIR_SECONDS 以内) との差 (クリック − 光、秒)。組にならない光は飛ばす。"""
+    offsets = []
+    for flash in flashes:
+        if not clicks:
+            break
+        nearest = min(clicks, key=lambda c: abs(c - flash))
+        if abs(nearest - flash) <= PAIR_SECONDS:
+            offsets.append(round(nearest - flash, 3))
+    return offsets
+
+
+def decode_frame_code(gray: np.ndarray, region: tuple[int, int, int, int], bits: int = CODE_BITS) -> int | None:
+    """灰色のコマの region (x,y,w,h) にあるコマの符号を読む。四角 bits 個、左が上の桁、四角の左半分が右半分より明るければ 1。
+    帯が映っていない (左右の差の中央値が CODE_MIN_CONTRAST 未満)・左右の差が小さい四角がある (CODE_AMBIGUOUS) なら None。"""
+    x, y, w, h = region
+    cell = w / bits
+    rows = slice(int(y + 0.25 * h), max(int(y + 0.75 * h), int(y + 0.25 * h) + 1))
+    diffs = []
+    for i in range(bits):
+        left = gray[rows, int(x + (i + 0.15) * cell):max(int(x + (i + 0.4) * cell), int(x + (i + 0.15) * cell) + 1)]
+        right = gray[rows, int(x + (i + 0.6) * cell):max(int(x + (i + 0.85) * cell), int(x + (i + 0.6) * cell) + 1)]
+        diffs.append(float(left.mean()) - float(right.mean()))
+    diffs = np.array(diffs)
+    contrast = float(np.median(np.abs(diffs)))
+    if contrast < CODE_MIN_CONTRAST or (np.abs(diffs) < CODE_AMBIGUOUS * contrast).any():
+        return None
+    value = 0
+    for d in diffs:
+        value = value * 2 + int(d > 0)
+    return value
+
+
+def code_jumps(codes: list[int], bits: int = CODE_BITS) -> tuple[dict, dict]:
+    """番号の列 (続けて同じ番号はまとめたもの) の (後ろへの飛び, 前への飛び)。それぞれ {"count", "max"}。
+    番号は 2 ** bits で 0 に戻るので、差は -半分〜半分 に直してから見る。"""
+    modulo = 2 ** bits
+    backward, forward = {"count": 0, "max": 0}, {"count": 0, "max": 0}
+    for a, b in zip(codes[:-1], codes[1:]):
+        delta = (b - a) % modulo
+        if delta >= modulo // 2:
+            delta -= modulo
+        if delta < 0:
+            backward["count"] += 1
+            backward["max"] = max(backward["max"], -delta)
+        elif delta >= 2:
+            forward["count"] += 1
+            forward["max"] = max(forward["max"], delta)
+    return backward, forward
+
+
+def _region_frames(path: Path, region, start: float, frames: int, fps: float):
+    """録画の region を灰色で読み、(縮めた倍率, コマの塊) を出す。"""
+    scale = max(1, math.ceil(region[2] / MAX_DECODE_WIDTH))
+    return scale, _decode_gray(path, region, scale, start, frames, fps)
+
+
+def _check_inside(name: str, region, width: int, height: int) -> None:
+    x, y, w, h = region
+    if x + w > width or y + h > height or w < 1 or h < 1:
+        raise ValueError(f"{name} の領域が録画 ({width}x{height}) からはみ出します: {x},{y},{w},{h}")
+
+
 def _db(rms: float) -> float:
     return FLOOR_DB if rms <= 0 else max(FLOOR_DB, 20 * math.log10(rms / 32768))
 
@@ -238,7 +351,7 @@ def default_regions(width: int, height: int, region=None, border=None) -> tuple[
 
 def analyze(path, *, region=None, border=None, threshold: float = 1.0, border_threshold: float = 0.5, start: float = 0.0,
             end: float | None = None, fps: float | None = None, markers=(), marker_tolerance: int = 40, top: int = 5,
-            onset_db: float = -50.0) -> dict:
+            onset_db: float = -50.0, flash=None, frame_code=None, code_bits: int = CODE_BITS) -> dict:
     """録画を調べて、数と時刻の dict を返す (キーは docs/research/rendered_mmd_runtime_2026-11.md と --json の中身)。"""
     path = Path(path)
     info = probe(path)
@@ -309,7 +422,31 @@ def analyze(path, *, region=None, border=None, threshold: float = 1.0, border_th
 
     audio = _audio(path, info["audio_tracks"], start, end, int(math.ceil(frames / fps)), onset_db)
     onset = next((t["onset_s"] for t in audio if t["onset_s"] is not None), None)
-    return {
+    extra = {}
+    if flash is not None:
+        _check_inside("光", flash, width, height)
+        _scale, chunks = _region_frames(path, flash, start, frames, fps)
+        levels = np.concatenate([c.reshape(len(c), -1).mean(axis=1) for c in chunks])
+        flashes = flash_times(levels, start, fps)
+        track = next((t["index"] for t in audio if t["present"] and not t["all_zero"]), None)
+        samples = None if track is None else _samples(path, track, start, end)
+        clicks = [] if samples is None else click_times(samples, start, onset_db)
+        offsets = pair_offsets(flashes, clicks)
+        extra.update({"flashes": flashes, "clicks": clicks, "sync_offsets_s": offsets,
+                      "sync_offset_max_s": max(offsets, key=abs) if offsets else None})
+    if frame_code is not None:
+        _check_inside("コマの符号", frame_code, width, height)
+        scale, chunks = _region_frames(path, frame_code, start, frames, fps)
+        small = (0, 0, frame_code[2] // scale, frame_code[3] // scale)
+        read = [decode_frame_code(g.astype(np.float64), small, code_bits) for c in chunks for g in c]
+        codes = []
+        for value in read:
+            if value is not None and (not codes or codes[-1] != value):
+                codes.append(value)
+        backward, forward = code_jumps(codes, code_bits)
+        extra.update({"frame_codes": codes, "backward_jumps": backward, "forward_jumps": forward,
+                      "unreadable_frames": sum(1 for v in read if v is None)})
+    return {**extra,
         "file": str(path), "fps": fps, "size": [width, height], "frames": frames, "start_s": start,
         "duration_s": frames / fps, "region": list(region), "border_outer": list(outer), "downscale": scale,
         "threshold": threshold, "border_threshold": border_threshold,
@@ -368,6 +505,18 @@ def format_report(r: dict) -> str:
     if r["marker_delta_s"] is not None:
         names = list(r["markers"])
         lines.append(f"目印 {names[1]} - {names[0]} = {r['marker_delta_s']:.3f} 秒")
+    if "flashes" in r:
+        lines.append(f"光 {len(r['flashes'])} 回、クリック {len(r['clicks'])} 回、組になった {len(r['sync_offsets_s'])} 組")
+        if r["sync_offsets_s"]:
+            lines.append(f"音 − 映像 (秒): 絶対値の最大 {r['sync_offset_max_s']:+.3f}  一覧 "
+                         + " ".join(f"{v:+.3f}" for v in r["sync_offsets_s"]))
+        else:
+            lines.append("音 − 映像: 組になる光とクリックがありません (領域・音を確かめてください)")
+    if "frame_codes" in r:
+        b, f = r["backward_jumps"], r["forward_jumps"]
+        first_last = f"{r['frame_codes'][0]}〜{r['frame_codes'][-1]}" if r["frame_codes"] else "なし"
+        lines.append(f"コマの符号: 番号 {len(r['frame_codes'])} 個 ({first_last})、読めなかったコマ {r['unreadable_frames']}")
+        lines.append(f"後ろへの飛び {b['count']} 回 (最大 {b['max']} コマ)、前への飛び (2 つ以上) {f['count']} 回 (最大 {f['max']} コマ)")
     return "\n".join(lines)
 
 
@@ -387,6 +536,11 @@ def main(argv=None) -> int:
     parser.add_argument("--marker-tolerance", type=int, default=40, help="目印の色の許す差 (各色の最大、既定 40)")
     parser.add_argument("--top", type=int, default=5, help="出す止まりの数 (既定 5)")
     parser.add_argument("--audio-onset-db", type=float, default=-50.0, help="音が出始めたとみなす音量 (dBFS、既定 -50)")
+    parser.add_argument("--flash", default=None, metavar="x,y,w,h",
+                        help="試験用の動画の光る所。光とクリックの時刻の差 (音 − 映像) を 1 秒ごとに出す")
+    parser.add_argument("--frame-code", default=None, metavar="x,y,w,h",
+                        help="試験用の動画のコマの符号の帯。コマの番号の列と、後ろ・前への飛びを出す")
+    parser.add_argument("--code-bits", type=int, default=CODE_BITS, help=f"コマの符号の四角の数 (既定 {CODE_BITS})")
     parser.add_argument("--json", default=None, help="結果を JSON で書くパス")
     args = parser.parse_args(argv)
     video = Path(args.video)
@@ -398,7 +552,9 @@ def main(argv=None) -> int:
                          border=parse_region(args.border) if args.border else None, threshold=args.threshold,
                          border_threshold=args.border_threshold, start=args.start, end=args.end, fps=args.fps,
                          markers=args.marker, marker_tolerance=args.marker_tolerance, top=args.top,
-                         onset_db=args.audio_onset_db)
+                         onset_db=args.audio_onset_db, flash=parse_region(args.flash) if args.flash else None,
+                         frame_code=parse_region(args.frame_code) if args.frame_code else None,
+                         code_bits=args.code_bits)
     except (ValueError, RuntimeError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 1

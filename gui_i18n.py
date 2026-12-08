@@ -29,6 +29,26 @@ def available_languages() -> list[tuple[str, str]]:
     return [(code, LOCALES[code].get("_language_name", code)) for code in codes]
 
 
+def fit_comboboxes(container) -> None:
+    """container の中 (孫も) の Combobox を、どの選択肢の文字も切れない幅に広げる (狭めはしない)。
+
+    Combobox の幅は「0」の字の幅の数。全角の文字は約 2 倍の幅なので、文字数で決めた幅では日本語・中国語・韓国語や長い翻訳
+    (スペイン語・ドイツ語など) の選択肢が切れていた (日本語の「対象」は「…(Tier 2、22」で切れていた)。"""
+    import math
+    import tkinter.font as tkfont
+    from tkinter import ttk
+
+    for child in container.winfo_children():
+        values = child.cget("values") if isinstance(child, ttk.Combobox) else ()
+        if values:
+            font = tkfont.nametofont(str(child.cget("font")) or "TkTextFont", root=child)
+            zero = max(font.measure("0"), 1)
+            need = max(math.ceil(font.measure(str(value)) / zero) for value in values)
+            if need > int(child.cget("width")):
+                child.configure(width=need)
+        fit_comboboxes(child)
+
+
 class Translator:
     def __init__(self, language: str) -> None:
         self.language = language if language in LOCALES else FALLBACK_LANGUAGE

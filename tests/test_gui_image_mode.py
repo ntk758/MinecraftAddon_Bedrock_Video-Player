@@ -312,3 +312,131 @@ def test_only_the_mmd_figure_when_image_mode_is_off(tmp_path):
                                                   "ffmpeg", include_videos=False)
     with zipfile.ZipFile(result) as archive:
         assert [v["id"] for v in videos_in(archive)] == ["doll"]
+
+
+# --- P1-4・P2-3・P2-4: 重なったコマ・Tier の「両方」・JPEG のシート (どれも既定は今と同じ) ---
+
+def test_default_image_args_are_unchanged():
+    args, note = gui.image_extra_args("2", "quality", figures=False)
+    assert args == ["--priority", "quality", "--target-tier", "2"] and note is None
+
+
+def test_both_tiers_puts_two_subpacks():
+    assert "both" in gui.IMAGE_TIERS and gui.DEFAULT_IMAGE_TIER == "2"
+    args, note = gui.image_extra_args("both", "smooth", figures=False)
+    assert args == ["--priority", "smooth", "--target-tier", "2", "--subpack-tiers", "2,5"] and note is None
+
+
+def test_both_tiers_is_refused_with_a_glass_figure():
+    # 人物 (ガラスケース) には convert_image_mode.py がサブパックを作れないので、Tier 2 で作って理由を出す
+    args, note = gui.image_extra_args("both", "quality", figures=True)
+    assert "--subpack-tiers" not in args and args[-2:] == ["--target-tier", "2"]
+    assert note == "build.image_tier_both_refused"
+
+
+def test_dedup_and_jpeg_add_their_options_only_when_chosen():
+    args, _ = gui.image_extra_args("5", "length", figures=False, dedup=True, jpeg=True)
+    assert args == ["--priority", "length", "--target-tier", "5", "--dedup", "near",
+                    "--sheet-format", "jpeg", "--jpeg-quality", "92"]
+
+
+def test_target_tier_number_for_the_mmd_estimate():
+    assert gui.image_target_tier("2") == 2 and gui.image_target_tier("5") == 5
+    assert gui.image_target_tier("both") == 2
+
+
+def test_new_image_option_texts_exist():
+    tr = Translator("ja")
+    for key in ("image.tier.both", "image.dedup", "image.dedup_hint", "image.jpeg", "image.jpeg_hint",
+                "build.image_tier_both_refused"):
+        assert tr(key) != key
+
+
+def test_both_tiers_dedup_and_jpeg_reach_the_converter(monkeypatch, tmp_path):
+    # 短い動画はどの Tier にも入り、サブパックが作られない (convert_image_mode.py がまとめる) ので、渡る引数を見る。
+    # サブパックそのものは tests/test_mmd_render.py の test_split_subpacks_* などが確かめている
+    import tkinter as tk
+
+    import convert_image_mode as image_mode
+
+    seen = {}
+
+    def fake_build(args, log=None, figures=None):
+        seen["args"] = args
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(image_mode, "build", fake_build)
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("Tk が使えない")
+    try:
+        app = fake_app(priority="smooth", tier="both")
+        app.image_dedup_var = tk.BooleanVar(master=root, value=True)
+        app.image_jpeg_var = tk.BooleanVar(master=root, value=True)
+        video = tmp_path / "clip.mp4"
+        video.write_bytes(b"")
+        assert gui.PackBuilderApp._build_image_pack(app, [{"file_path": str(video), "video_id": "clip"}],
+                                                    tmp_path / "P.mcaddon", "P", "movie", 128, 72, None,
+                                                    "ffmpeg") is None
+    finally:
+        root.destroy()
+    args = seen["args"]
+    assert args.subpack_tiers == [2, 5] and args.target_tier == 2 and args.priority == "smooth"
+    assert args.dedup == "near" and args.sheet_format == "jpeg" and args.jpeg_quality == 92
+
+
+@pytest.mark.parametrize("priority", ["quality", "length"])
+def test_both_tiers_changes_only_the_picture_size(priority):
+    """サブパックは fps と長さが Tier で同じでないと作れない (convert_image_mode._build_subpacks)。画質 (fps を下げる)・
+    長さ (切る) を優先すると Tier 2 だけ fps や長さが変わり、10 秒を超える動画では「両方」が必ず失敗していた
+    (既定の優先は画質。2026-12-08 の確認)。「両方」はコマの大きさだけを Tier ごとに変える (なめらかさ) で作り、知らせる。"""
+    args, note = gui.image_extra_args("both", priority, figures=False)
+    assert args == ["--priority", "smooth", "--target-tier", "2", "--subpack-tiers", "2,5"]
+    assert note == "build.image_tier_both_smooth"
+    assert Translator("ja")(note) != note and Translator("en")(note) != note
+
+
+def test_both_tiers_plans_the_same_fps_and_length_for_a_long_video():
+    """既定の優先のまま「両方」を選んでも、30 秒の動画で Tier 2 と 5 の fps・長さがそろう (サブパックに分けられる)。"""
+    from image_mode import budget
+
+    args, _ = gui.image_extra_args("both", gui.DEFAULT_IMAGE_PRIORITY, figures=False)
+    priority = args[args.index("--priority") + 1]
+    width, height = gui.image_mode_size(160, 90)
+    plans = [budget.plan([30.0], width, height, gui.IMAGE_MODE_FPS, priority, tier, snap=True, source_size=(1920, 1080))
+             for tier in (2, 5)]
+    assert plans[0]["fps"] == plans[1]["fps"] and plans[0]["seconds"] == plans[1]["seconds"]
+    assert (plans[0]["width"], plans[0]["height"]) != (plans[1]["width"], plans[1]["height"])
+
+
+def _report_build(monkeypatch, report):
+    import convert_image_mode as image_mode
+
+    monkeypatch.setattr(image_mode, "build", lambda args, log=None, figures=None: report)
+
+
+def test_the_plan_message_names_the_tier_actually_used(monkeypatch, tmp_path):
+    """「両方」を断って Tier 2 で作ったとき、縮めた知らせに「Tier both」と出ていた。"""
+    _report_build(monkeypatch, {"plan": {"changed": ["fps"], "width": 480, "height": 270, "fps": 12, "seconds": [30.0]},
+                                "size_bytes": 1024})
+    pmx, vmd = doll_files(tmp_path)
+    app = fake_app(tier="both")
+    entries = [{"file_path": str(pmx), "video_id": "doll", "motion": str(vmd), "glass": {"audio": None, "case_image": None}}]
+    gui.PackBuilderApp._build_image_pack(app, entries, tmp_path / "P.mcaddon", "P", "movie", 128, 72, None, "ffmpeg")
+    plan_lines = [m for m in drain(app) if "to fit Tier" in m]
+    assert plan_lines and "Tier 2 " in plan_lines[0] and "both" not in plan_lines[0]
+
+
+def test_subpacks_are_listed_in_the_log(monkeypatch, tmp_path):
+    """「両方」でサブパックを作ったときは、Tier ごとの大きさを知らせる (今までは何も出ず、できたか分からなかった)。"""
+    _report_build(monkeypatch, {"plan": {"subpacks": [
+        {"tier": 2, "width": 326, "height": 184, "fps": 30.0, "mib": 200.1},
+        {"tier": 5, "width": 480, "height": 270, "fps": 30.0, "mib": 420.5}]}, "size_bytes": 1024})
+    app = fake_app(priority="smooth", tier="both")
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"")
+    gui.PackBuilderApp._build_image_pack(app, [{"file_path": str(video), "video_id": "clip"}], tmp_path / "P.mcaddon",
+                                         "P", "movie", 128, 72, None, "ffmpeg")
+    lines = [m for m in drain(app) if "326" in m]
+    assert lines and "480" in lines[0] and "Tier 2" in lines[0] and "Tier 5" in lines[0]

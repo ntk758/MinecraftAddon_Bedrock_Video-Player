@@ -96,6 +96,8 @@ export function showScreenMenu(player, screenId, ui) {
   body.push(ui.tr("screen.volume_line", `${Math.round(s.volume * 100)}%%`, ui.tr(s.loop ? "screen.loop_on" : "screen.loop_off")));
   const renderer = ui.renderers().find((r) => r.type === s.rendererType);
   body.push(ui.tr("screen.renderer_line", renderer ? ui.tr(renderer.label) : { text: s.rendererType }));
+  // プロジェクターは、映している壁の位置 (動画を選ぶたびに調べ直す)
+  if (s.projection) body.push(ui.tr("screen.projection_line", s.projection.x, s.projection.y, s.projection.z));
 
   const form = new ActionFormData().title(ui.tr("screen.title", s.screenNumber)).body(lines(...body));
   const actions = [];
@@ -349,6 +351,33 @@ export function showSeekForm(player, screenId, ui) {
   showForm(form, player, ui, (response) => {
     const seconds = Number(response.formValues?.[0]);
     if (Number.isFinite(seconds)) report(player, ui, ui.act(screenId, "seek", seconds));
+  });
+}
+
+/**
+ * プロジェクターの下見の確認 (画面の枠を粒で出している間に開く)。「ここに映す」なら true、「やめる」・閉じたら false の Promise。
+ * wall は当たった壁のブロックの位置、width × height は画面の大きさ (ブロック)。
+ */
+export function confirmProjection(player, ui, wall, width, height) {
+  const form = new ActionFormData()
+    .title(ui.tr("screen.projector.title"))
+    .body(lines(ui.tr("screen.projector.confirm"), ui.tr("screen.projector.wall_line", wall.x, wall.y, wall.z),
+      ui.tr("screen.projector.size_line", width, height)))
+    .button(ui.tr("screen.projector.here"))
+    .button(ui.tr("screen.projector.cancel"));
+  return form.show(player).then((response) => !response.canceled && response.selection === 0).catch((e) => {
+    console.warn(`[screen] form failed: ${e}`);
+    return false;
+  });
+}
+
+/** 自分に聞こえる音量 (0〜100%) のスライダー。持ち主でない人がスクリーンを使ったときに開く。onSet(percent)。 */
+export function showPersonalVolume(player, ui, current, onSet) {
+  const form = new ModalFormData().title(ui.tr("screen.my_volume.title"));
+  form.slider(ui.tr("screen.my_volume.slider"), 0, 100, { valueStep: 10, defaultValue: current });
+  showForm(form, player, ui, (response) => {
+    const percent = Math.round(Number(response.formValues?.[0]));
+    if (Number.isFinite(percent) && percent >= 0 && percent <= 100) onSet(percent);
   });
 }
 

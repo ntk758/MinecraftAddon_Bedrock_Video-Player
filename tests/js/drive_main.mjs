@@ -17,6 +17,8 @@
 //   {"command": "badapple:setup", "args": ["face"]}   独自のコマンド (/badapple:setup face) を実行する (処理は次の tick)
 //   {"spawn": true}                                   プレイヤーがワールドに入る (playerSpawn、initialSpawn)
 //   {"secondPlayer": "join"} / {"secondPlayer": "leave"}  2 人目が入る (playerSpawn) / 抜ける
+//   {"p2At": {"x": 0, "z": 120}}                    2 人目の立つ位置を変える
+//   {"command": "badapple:myvolume", "args": [50], "by": 2}  2 人目が独自のコマンドを打つ
 //   {"dimensionId": "minecraft:nether"}             1 人目が別のディメンションへ行ったことにする
 //   {"firstPlayerGone": true}                       1 人目がワールドを出たことにする (getAllPlayers から外す)
 //   {"forgetTicking": true}                           ワールドを開き直したときのように、常時読み込みの区画を消す
@@ -25,6 +27,7 @@
 //   {"runUntil": "bvp.screen.ready", "max": 400, "count": 2}  そのメッセージが count 回出るまで run する
 //   {"tickMark": "名前"}                              いまの tick の数を記録する
 //   {"placeScreen": {"x": 0, "y": 64, "z": 90}, "facing": "north"}  スクリーンブロックを置く (onPlace)
+//   {"placeProjector": {"x": 0, "y": 64, "z": 100}, "facing": "north"}  プロジェクターを置く (使う・壊すは useScreen・breakScreen)
 //   {"useScreen": {"x": 0, "y": 64, "z": 90}, "ui": [...]}  スクリーンブロックを使い、開いたフォームへ順に応答する
 //   {"breakScreen": {...}} / {"explode": {...}}       プレイヤーが壊す / 爆発で消える
 //   {"setBlock": {"x": 0, "y": 65, "z": 90, "id": "minecraft:stone"}}  イベントを送らずにブロックを置く (建物の代わり)
@@ -41,11 +44,15 @@ import {
 } from "@minecraft/server";
 
 import { actionBars, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
+import { soundVolumes } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
 // console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
 const warnings = [];
 console.warn = (...args) => warnings.push(args.map(String).join(" "));
+// console.log (Content Log の Info。trace の「stats」の行など) も残す。標準出力に混ぜない
+const logs = [];
+console.log = (...args) => logs.push(args.map(String).join(" "));
 let ticks = 0;
 function tick() {
   ticks++;
@@ -107,6 +114,8 @@ for (const step of steps) {
         if (step.fromBlock) {
           commandResults.push(runCustomCommandFrom({ sourceType: "Block", sourceBlock: { location: step.fromBlock, dimension: player.dimension } },
             step.command, ...args));
+        } else if (step.by === 2) {
+          commandResults.push(runCustomCommandFrom({ sourceType: "Entity", sourceEntity: secondPlayer }, step.command, ...args));
         } else commandResults.push(runCustomCommand(step.command, ...args));
       }
       if (step.preview) for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -119,6 +128,9 @@ for (const step of steps) {
       for (let n = 0; n < (step.max ?? 2000) && seen() < (step.count ?? 1); n++) await run(1);
     } else if (step.tickMark) tickMarks[step.tickMark] = ticks; else if (step.placeScreen) {
       placeBlock(step.placeScreen, SCREEN_BLOCK, step.facing ?? "north", step.by === 2 ? secondPlayer : player);
+      await run(1);
+    } else if (step.placeProjector) {
+      placeBlock(step.placeProjector, "badapple:projector", step.facing ?? "north", step.by === 2 ? secondPlayer : player);
       await run(1);
     } else if (step.useScreen) {
       uiResponses.push(...(step.ui ?? []));
@@ -168,6 +180,7 @@ for (const step of steps) {
     // 1 人目が別のディメンションへ行った (id だけ変える)
     else if (step.dimensionId) player.dimension = { ...player.dimension, id: step.dimensionId };
     else if (step.view) player.viewDirection = { y: 0, ...step.view };
+    else if (step.p2At) Object.assign(secondPlayer.location, step.p2At);
     else if ("y" in step || "x" in step || "z" in step) Object.assign(player.location, step);
     else if (step.snap) snap(step.snap, step.video ?? Object.keys(VIDEOS)[0]);
     else if (step.mark) marks[step.mark] = globalThis.__bvpProjections ?? 0;
@@ -180,7 +193,7 @@ for (const step of steps) {
 const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map(Number), id]);
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
-  dps, intervalCounts, tickMarks, warnings,
+  dps, intervalCounts, tickMarks, warnings, logs, soundVolumes,
   scoreWrites,
   actionBars,
   scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),

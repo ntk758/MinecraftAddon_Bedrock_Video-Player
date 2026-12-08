@@ -25,13 +25,25 @@ from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
 from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, rp_files
-from pack_builder import build_manifest_version, write_file_atomic
+from pack_builder import (_language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
+                          write_file_atomic)
 from pack_metadata import version_text
 
 APP_DIR = Path(__file__).resolve().parent
 IMAGE_MAIN_SCRIPT = APP_DIR / "image_mode" / "image_main.js"
 # 撮影用のカメラ (/<ns>:film) のショットの計算。image_main.js が import する (ブロックモードと同じファイル)
 FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
+# スクリーンブロック (<名前空間>:video_screen) の画面。image_main.js が import する。screen_system.js・screen_ui.js は
+# ブロックモードと同じファイル (docs/superpowers/specs/2026-12-05-screen-image-mode-block-design.md)
+IMAGE_EXTRA_SCRIPTS = {
+    "image_clock.js": APP_DIR / "image_mode" / "image_clock.js",
+    "image_screens.js": APP_DIR / "image_mode" / "image_screens.js",
+    "screen_system.js": APP_DIR / "screen_system.js",
+    "screen_ui.js": APP_DIR / "screen_ui.js",
+}
+# リモコンの画面 (screen_ui.js) の文は、ブロックモードと同じ locales の addon.screen.* を bvp.screen.* として入れる
+SCREEN_KEY_PREFIX = "addon.screen."
+SCREEN_LANG_PREFIX = "bvp.screen."
 
 DEFAULT_NAMESPACE = "bvpimg"
 # 立体 (.vox) の既定の fps (ブロックモードの立体と同じ 10)
@@ -93,9 +105,20 @@ def pack_uuid(namespace: str, pack_name: str, role: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"block-video-player-image/{namespace}/{pack_name}/{role}"))
 
 
-def lang_files() -> dict[str, str]:
-    """RP/texts/ に置くファイル (10 言語の .lang と languages.json。ブロックモードと同じ言語の対応)。"""
-    return addon_lang_files(key_prefix=IMAGE_KEY_PREFIX, lang_prefix=IMAGE_LANG_PREFIX)
+def lang_files(namespace: str | None = None) -> dict[str, str]:
+    """RP/texts/ に置くファイル (10 言語の .lang と languages.json。ブロックモードと同じ言語の対応)。
+
+    namespace を渡すと、スクリーンブロックの名前 (tile.<名前空間>:video_screen.name) とリモコンの画面の文
+    (bvp.screen.*) も足す。"""
+    files = addon_lang_files(key_prefix=IMAGE_KEY_PREFIX, lang_prefix=IMAGE_LANG_PREFIX)
+    if namespace is None:
+        return files
+    screens = addon_lang_files(key_prefix=SCREEN_KEY_PREFIX, lang_prefix=SCREEN_LANG_PREFIX)
+    for path in list(files):
+        if path.endswith(".lang"):
+            language = _language_of_lang_file(path, None)
+            files[path] = files[path] + screens[path] + screen_block_lang_line(namespace, language, projector=False)
+    return files
 
 
 def lang_keys(language: str) -> dict[str, str]:
@@ -421,7 +444,7 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     if sound_definitions:
         put("RP/sounds/sound_definitions.json", json.dumps(
             {"format_version": "1.14.0", "sound_definitions": sound_definitions}, ensure_ascii=False, indent=2) + "\n")
-    for relative, content in lang_files().items():
+    for relative, content in lang_files(namespace).items():
         put(f"RP/{relative}", content)
     bp_manifest, rp_manifest = manifests(namespace, pack_name)
     put("BP/manifest.json", json.dumps(bp_manifest, ensure_ascii=False, indent=2) + "\n")
@@ -431,6 +454,11 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     # core.autocrlf で取り出した場所では CRLF になり、同じ版でもアドオンの中身が違っていた (2026-11-19 の監査 AUD2-10)
     put("BP/scripts/image_main.js", IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8"))
     put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
+    for name, source in IMAGE_EXTRA_SCRIPTS.items():
+        put(f"BP/scripts/{name}", source.read_text(encoding="utf-8"))
+    # スクリーンブロック (プロジェクターは画像モードにはまだ無い)
+    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+        put(path, content)
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)
@@ -460,7 +488,11 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
     files["RP/manifest.json"] = (json.dumps(rp, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     files["BP/scripts/image_main.js"] = IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
     files["BP/scripts/film_shots.js"] = FILM_SHOTS_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
-    for relative, content in lang_files().items():
+    for name, source in IMAGE_EXTRA_SCRIPTS.items():
+        files[f"BP/scripts/{name}"] = source.read_text(encoding="utf-8").encode("utf-8")
+    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+        files[path] = content.encode("utf-8") if isinstance(content, str) else content
+    for relative, content in lang_files(namespace).items():
         files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
     return files
 

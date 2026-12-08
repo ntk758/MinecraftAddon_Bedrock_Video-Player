@@ -55,16 +55,9 @@ def test_playback_goes_on_when_one_player_leaves(many_gops, tmp_path):
 
 def test_a_player_far_from_the_screen_hears_the_same_volume(many_gops, tmp_path):
     """音は各プレイヤーの位置で鳴らすので、画面から離れていても同じ大きさで聞こえる (今の仕様。距離で小さくはしない)。"""
-    def record_volume(work):
-        mock = work / "node_modules" / "@minecraft" / "server" / "index.js"
-        text = mock.read_text(encoding="utf-8")
-        old = "  playSound(id) {\n    sounds.push(`p2:${id}`);\n  },"
-        assert text.count(old) == 1
-        text = text.replace(old, "  playSound(id, options) {\n    sounds.push(`p2:${id}@${options?.volume}`);\n  },")
-        mock.write_text(text, encoding="utf-8")
-
+    # 鳴らした音の音量は、モックの soundVolumes ({ to, id, volume }) に残る
     out = drive(tmp_path / "addon", {"demo": many_gops},
                 [{"event": "badapple:setup"}, {"secondPlayer": "join"}, {"event": "badapple:start"}, {"tick": 40}],
-                prepare=record_volume, listing_extra=AUDIO)
+                listing_extra=AUDIO)
     assert out["errors"] == []
-    assert f"p2:{CHUNK0}@1" in out["sounds"]
+    assert {"to": "player2", "id": CHUNK0, "volume": 1} in out["soundVolumes"]

@@ -293,7 +293,9 @@ def test_render_mmd_cli_builds_an_addon_with_subpacks(tmp_path):
     for tier in ("tier1", "tier5"):
         assert any(n.startswith(f"RP/subpacks/{tier}/textures/") for n in names)
         assert any(n.startswith(f"RP/subpacks/{tier}/entity/") for n in names)
-    assert not any(n.startswith("RP/textures/") for n in names)       # シートはサブパックにだけ
+    # シートはサブパックにだけ (本体の RP/textures/ にはスクリーンブロックのテクスチャと terrain_texture.json だけ)
+    assert not any(n.startswith("RP/textures/") and not n.startswith(("RP/textures/blocks/", "RP/textures/terrain_texture"))
+                   for n in names)
     assert any(n.startswith("RP/sounds/bvp_image/") for n in names)  # 音声は本体に 1 つ
     import convert_image_mode
     with zipfile.ZipFile(addon) as z:

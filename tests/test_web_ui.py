@@ -65,7 +65,7 @@ def page():
 
 def test_every_element_the_scripts_look_for_is_on_the_page(page):
     wanted = set()
-    for name in ("app.js", "preview.js", "camera.js", "mmd.js", "usage.js", "ui.js"):
+    for name in ("app.js", "preview.js", "camera.js", "mmd.js", "usage.js", "ui.js", "url_fetch.js"):
         wanted |= set(re.findall(r'\$\("([A-Za-z][\w-]*)"\)', (WEB / name).read_text(encoding="utf-8")))
     assert len(wanted) > 60
     missing = sorted(wanted - set(page.ids))

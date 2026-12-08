@@ -25,6 +25,29 @@ def test_every_addon_script_is_bundled():
     assert pack_builder.MANIFEST.resolve() in bundled
 
 
+def test_every_image_mode_script_is_bundled_where_the_converter_reads_it():
+    """画像モードのアドオンに入れるスクリプト (image_main.js・film_shots.js・IMAGE_EXTRA_SCRIPTS) は、EXE の中の
+    同じ場所に入る。image_clock.js・image_screens.js を足したとき一覧に足し忘れ、EXE の画面では画像モードの
+    アドオンが FileNotFoundError で作れなくなっていた (2026-12-08 の EXE の確認)。"""
+    import convert_image_mode
+
+    placed = {(source.resolve(), target) for source, target in build_standalone.bundled_data()}
+    for source in (convert_image_mode.IMAGE_MAIN_SCRIPT, convert_image_mode.FILM_SHOTS_SCRIPT,
+                   *convert_image_mode.IMAGE_EXTRA_SCRIPTS.values()):
+        target = source.parent.resolve().relative_to(ROOT.resolve()).as_posix()
+        assert (source.resolve(), target) in placed, source.name
+
+
+def test_a_missing_image_mode_script_fails_the_self_check(tmp_path, monkeypatch):
+    """self-check は画像モードのアドオンに入れるスクリプトも全部読む (image_main.js だけを読んでいて、上の足し忘れを
+    リリースのワークフローで見つけられなかった)。"""
+    import convert_image_mode
+    import video_player_gui
+
+    monkeypatch.setitem(convert_image_mode.IMAGE_EXTRA_SCRIPTS, "image_clock.js", tmp_path / "missing.js")
+    assert video_player_gui.run_self_check_mode([]) == 1
+
+
 def test_the_bundle_layout_can_build_an_addon(tmp_path):
     app = tmp_path / "_internal"
     app.mkdir()
@@ -73,7 +96,12 @@ def fake_build(tmp_path, monkeypatch):
     dist = tmp_path / "dist" / "BlockVideoPlayer"
     monkeypatch.setattr(build_standalone, "DIST_DIR", dist)
     monkeypatch.setattr(build_standalone, "FFMPEG_CACHE", tmp_path / "cache")
-    monkeypatch.setattr(build_standalone.importlib.util, "find_spec", lambda name: object())
+    # PyInstaller があることにするのは PyInstaller の名前だけ。全部の名前で object() を返すと、ビルドの中の
+    # `import torch_directml` が読む torch (torch/__init__.py も find_spec を使う) が壊れ、このファイルだけを
+    # 流したときに NameError: name '_C' で落ちていた (全部のテストでは先に torch を読んだ別のテストがあって通っていた)
+    real_find_spec = build_standalone.importlib.util.find_spec
+    monkeypatch.setattr(build_standalone.importlib.util, "find_spec",
+                        lambda name, *rest: object() if name == "PyInstaller" else real_find_spec(name, *rest))
 
     def pyinstaller(cmd):
         calls.append(("pyinstaller",))

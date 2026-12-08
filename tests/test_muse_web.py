@@ -59,8 +59,10 @@ def test_the_worker_keeps_the_frames_that_image_mode_still_needs():
     worker = (WEB / "worker.js").read_text(encoding="utf-8")
     loop = worker[worker.index("job.frames.forEach((ppm, i) => {"):]
     loop = loop[:loop.index("});")]
-    assert "if (!s.imageMode) job.frames[i] = null;" in loop
-    assert "job.frames[i] = null;" not in loop.replace("if (!s.imageMode) job.frames[i] = null;", "")
+    # 高画質の画像モード (web/image_frames.js) で取り直した動画 (job.imageFrames) は、画像モードもこのコマを使わないので手放してよい
+    keep = "if (!s.imageMode || job.imageFrames) job.frames[i] = null;"
+    assert keep in loop
+    assert "job.frames[i] = null;" not in loop.replace(keep, "")
 
 
 def test_app_limits_match_the_converter():

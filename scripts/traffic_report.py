@@ -3,7 +3,11 @@
 GitHub の Traffic は直近 14 日分しか残らないので、2 週間に 1 回くらい実行して記録しておく:
     python scripts/traffic_report.py >> traffic_log.md
 (リポジトリへの push 権限が必要。結果は個人の記録用で、リポジトリには入れない)
+
+docs/USAGE_REVIEW.md の表の 1 行 (GitHub の DL だけ埋め、残りは「未記入」) だけを出すとき:
+    python scripts/traffic_report.py --usage-row [--date 2026-12-07]
 """
+import argparse
 import json
 import subprocess
 import sys
@@ -19,7 +23,25 @@ def gh(path):
     return json.loads(out.stdout)
 
 
-def main():
+def usage_row(releases: list[dict], date_text: str, latest: int = 3) -> str:
+    """USAGE_REVIEW.md の表の 1 行。最新 latest 版 (pre-release・下書きを除く) の EXE の zip と .mcaddon (合計) の DL の累計。"""
+    picked = [r for r in releases if not r.get("prerelease") and not r.get("draft")][:latest]
+    parts = []
+    for r in picked:
+        exe = sum(a["download_count"] for a in r["assets"] if a["name"].endswith("-windows-x64.zip"))
+        addons = sum(a["download_count"] for a in r["assets"] if a["name"].endswith(".mcaddon"))
+        parts.append(f"{r['tag_name']}: {exe} / {addons}")
+    return f"| {date_text} | {'、'.join(parts)} | 未記入 | 未記入 | 未記入 | 未記入 | |"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="GitHub の閲覧数・参照元とリリースの DL 数を表示する")
+    parser.add_argument("--usage-row", action="store_true", help="docs/USAGE_REVIEW.md の表の 1 行だけを出す")
+    parser.add_argument("--date", default=None, help="--usage-row の日付 (既定は今日)")
+    args = parser.parse_args(argv)
+    if args.usage_row:
+        print(usage_row(gh("releases?per_page=20"), args.date or date.today().isoformat()))
+        return 0
     views = gh("traffic/views")
     clones = gh("traffic/clones")
     referrers = gh("traffic/popular/referrers")

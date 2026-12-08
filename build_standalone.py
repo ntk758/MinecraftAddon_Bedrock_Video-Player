@@ -34,8 +34,14 @@ def bundled_data() -> list[tuple[Path, str]]:
 
     files = [(APP_DIR / name, ".") for name in pack_builder.ADDON_SCRIPTS]
     files.append((pack_builder.MANIFEST, "."))
-    # 画像モード (convert_image_mode.py、GUI が import する) のスクリプト。IMAGE_MAIN_SCRIPT の場所に置く
-    files.append((convert_image_mode.IMAGE_MAIN_SCRIPT, convert_image_mode.IMAGE_MAIN_SCRIPT.parent.relative_to(APP_DIR).as_posix()))
+    # 画像モード (convert_image_mode.py、GUI が import する) のアドオンに入れるスクリプトは、それぞれ元と同じ場所に置く。
+    # 一覧は convert_image_mode のもの (image_clock.js・image_screens.js を手で書いた一覧に足し忘れ、EXE では画像モードの
+    # アドオンを作れなくなっていた。2026-12-08 の EXE の確認)
+    for source in (convert_image_mode.IMAGE_MAIN_SCRIPT, convert_image_mode.FILM_SHOTS_SCRIPT,
+                   *convert_image_mode.IMAGE_EXTRA_SCRIPTS.values()):
+        entry = (source, source.parent.relative_to(APP_DIR).as_posix())
+        if entry not in files:
+            files.append(entry)
     # GUI の翻訳ファイル
     files.append((APP_DIR / "locales", "locales"))
     return files

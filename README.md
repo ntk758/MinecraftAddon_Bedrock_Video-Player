@@ -171,6 +171,7 @@ Operators can use these commands (in a single-player world, that is you). `badap
 | `/badapple:stats` | Show the effective fps, server TPS and lag of the last play |
 | `/badapple:film [speed] [seconds]` | Film the screen with preset camera moves; run again to stop |
 | `/badapple:subtitles [on\|off]` | Show or hide subtitles for you (anyone can use this one) |
+| `/badapple:myvolume [0-100]` | Set how loud the video sounds for you, 0 to 100; with nothing after it, show the current value (anyone can use this one) |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Control Video Screen blocks by number, the nearest one or all of them, also from command blocks ([screen commands](docs/SCREEN_COMMANDS.md), Japanese) |
 
 **Image mode** (`/badapple_img:`)

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +21,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import conversion_profiles
 from gui_i18n import (
-    LOCALES, Translator, available_languages, initial_language, load_settings, save_settings,
+    LOCALES, Translator, available_languages, fit_comboboxes, initial_language, load_settings, save_settings,
 )
 from subtitles import read_subtitles_for, subtitle_for
 from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前からこのモジュールにあった名前)
@@ -314,6 +315,10 @@ def default_output_path() -> Path:
     return folder / "VideoPlayer.mcaddon"
 
 
+# 「URL から追加」で取得したファイルを置く一時フォルダ (%TEMP% の下)
+URL_DOWNLOAD_DIR = "bvp_url_import"
+
+
 def get_ffmpeg_path() -> str | None:
     # 1. PyInstaller 内部展開ディレクトリ
     if hasattr(sys, "_MEIPASS"):
@@ -341,6 +346,17 @@ def get_ffmpeg_path() -> str | None:
 _VIDEO_SIZE_PATTERN = re.compile(r"Stream #.*?Video:.*?[ ,](\d{2,5})x(\d{2,5})[ ,\[]")
 # スマートフォンの縦動画などは、保存された大きさと別に回転の情報を持つ (ffmpeg は変換時に回転して読む)
 _ROTATION_PATTERN = re.compile(r"rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+)")
+
+
+def probe_downloaded_video(path: str | Path) -> tuple[int, int] | None:
+    """URL から取り込んだファイルの幅と高さ。ffmpeg が選ぶ形式が動画の入れ物でなければ (HLS・concat など、
+    中に書かれた URL やファイルを開く形式なら) None。"""
+    import url_import
+
+    ffmpeg = get_ffmpeg_path()
+    if not ffmpeg or not url_import.ffmpeg_picks_video_format(Path(path), ffmpeg, **subprocess_kwargs()):
+        return None
+    return probe_video_size(path, ffmpeg)
 
 
 def probe_video_size(path: str | Path, ffmpeg: str | None = None) -> tuple[int, int] | None:
@@ -468,8 +484,12 @@ IMAGE_NAMESPACE_SUFFIX = "_img"
 # 画像モードで予算を超えるとき何を守るか (image_mode/budget.py)。既定は画質 (画像モードならではの高画質を活かす)
 IMAGE_PRIORITIES = ("quality", "smooth", "length")
 DEFAULT_IMAGE_PRIORITY = "quality"
-# 収める予算の Tier: 2 = 多くのスマートフォン・PS4・Xbox One でも、5 = PC だけ
-IMAGE_TIERS = ("2", "5")
+# 収める予算の Tier: 2 = 多くのスマートフォン・PS4・Xbox One でも、5 = PC だけ、both = 両方のシートを入れて端末が選ぶ
+# (--subpack-tiers 2,5。パックは大きくなる。TODO.md の P2-3)
+IMAGE_TIERS = ("2", "5", "both")
+BOTH_TIERS = "both"
+# 「JPEG のシート」を選んだときの品質 (convert_image_mode.py の --jpeg-quality。TODO.md の P2-4 の設計で 92)
+IMAGE_JPEG_QUALITY = 92
 # 画像モードの明るさ (convert_image_mode.py --lighting)。bright は周りの光で暗くならない
 IMAGE_LIGHTINGS = ("bright", "world")
 DEFAULT_IMAGE_LIGHTING = "bright"
@@ -477,6 +497,39 @@ DEFAULT_IMAGE_TIER = "2"
 IMAGE_MODE_FPS = 30
 # 画像モードの 1 コマの横の画素数 (convert_image_mode.py の既定と同じ)。縦は画面の縦横比から
 IMAGE_MODE_WIDTH = 512
+
+
+def image_target_tier(tier_key: str) -> int:
+    """予算を数えるときの Tier の数。「両方」は小さいほう (2) で数える (Tier 2 のシートが入るかで決まるので)。"""
+    return 2 if tier_key == BOTH_TIERS else int(tier_key)
+
+
+def image_extra_args(tier_key: str, priority: str, figures: bool, dedup: bool = False,
+                     jpeg: bool = False) -> tuple[list[str], str | None]:
+    """画像モードの優先・Tier・重なったコマ・JPEG のシートを convert_image_mode.py の引数にする。
+
+    返すのは (引数, 知らせる文言の鍵か None)。「両方」は --subpack-tiers 2,5 にする。ただし人物 (ガラスケース) が
+    あると convert_image_mode.py がサブパックを作れないので、Tier 2 で作り、その理由の鍵を返す。
+    「両方」の優先はいつも smooth (コマの大きさだけを Tier ごとに変える)。サブパックは fps と長さが Tier で同じでないと
+    作れず (_build_subpacks)、画質 (fps を下げる)・長さ (切る) の優先では、10 秒を超える動画で必ず失敗していた。
+    重なったコマ (--dedup near) と JPEG のシートは選んだときだけ付ける (既定の出力は今と同じ)。
+    """
+    note = None
+    tiers = []
+    if tier_key == BOTH_TIERS:
+        if figures:
+            note = "build.image_tier_both_refused"
+        else:
+            if priority != "smooth":
+                note = "build.image_tier_both_smooth"
+                priority = "smooth"
+            tiers = ["--subpack-tiers", "2,5"]
+    args = ["--priority", priority, "--target-tier", str(image_target_tier(tier_key)), *tiers]
+    if dedup:
+        args += ["--dedup", "near"]
+    if jpeg:
+        args += ["--sheet-format", "jpeg", "--jpeg-quality", str(IMAGE_JPEG_QUALITY)]
+    return args, note
 
 
 def image_mode_size(width: int, height: int) -> tuple[int, int]:
@@ -733,8 +786,13 @@ class PackBuilderApp(tk.Tk):
         self.image_lighting_var = tk.StringVar()
         self.image_snap_var = tk.BooleanVar(value=True)
         self.image_png_optimize_var = tk.BooleanVar(value=False)
+        # 同じ絵のコマをまとめて長く入れる (--dedup near、P1-4)・シートを JPEG にする (P2-4)。どちらも既定は切る
+        self.image_dedup_var = tk.BooleanVar(value=False)
+        self.image_jpeg_var = tk.BooleanVar(value=False)
         # MMD のモデル (.pmx のパス) → 踊り (.vmd のパス)
         self.mmd_motions: dict[str, str] = {}
+        # 「URL から追加」で取得したファイル [(パス, 残すか)]。残すにしなかったものは画面を閉じるときに消す
+        self.url_downloads: list[tuple[Path, bool]] = []
         # MMD のモデル (.pmx のパス) → 画像モードのガラスケースの人物にもするときの {"audio": 曲, "case_image": 奥の壁の絵}
         self.mmd_glass: dict[str, dict] = {}
         # だまし絵の後ろの壁に流す背景の映像 (空なら壁は単色)
@@ -856,7 +914,12 @@ class PackBuilderApp(tk.Tk):
         top_bar = ttk.Frame(self)
         top_bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(8, 0))
         top_bar.columnconfigure(0, weight=1)
-        ttk.Button(top_bar, text=tr("wizard.open"), command=self._open_wizard).grid(row=0, column=0, sticky="w")
+        top_left = ttk.Frame(top_bar)
+        top_left.grid(row=0, column=0, sticky="w")
+        ttk.Button(top_left, text=tr("wizard.open"), command=self._open_wizard).pack(side="left")
+        # 動作の報告 (OS・GPU・DirectML) をクリップボードに写す。端末の報告 (GitHub の Issue) に貼る用 (P2-5)
+        ttk.Button(top_left, text=tr("help.device_report"), command=self._copy_device_report).pack(
+            side="left", padx=(6, 0))
         ttk.Label(top_bar, text=tr("language.label")).grid(row=0, column=1, padx=(0, 6))
         language_box = ttk.Combobox(
             top_bar, textvariable=self.language_var, state="readonly", width=20,
@@ -900,6 +963,8 @@ class PackBuilderApp(tk.Tk):
         ttk.Button(btn_frame, text=tr("videos.add_vox"), command=lambda: self._add_files("vox")).pack(
             side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.add_mmd"), command=self._add_mmd).pack(side="left", padx=4)
+        # 動画のファイルを直接指す URL から取り込む (スクリーンシステムの Phase 5、案 A。権利の確認を毎回求める)
+        ttk.Button(btn_frame, text=tr("url.button"), command=self._add_from_url).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.remove"), command=self._remove_selected).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_id"), command=self._edit_video_id).pack(side="left", padx=4)
         ttk.Button(btn_frame, text=tr("videos.edit_thumb"), command=self._edit_thumb_sec).pack(side="left", padx=4)
@@ -1065,6 +1130,12 @@ class PackBuilderApp(tk.Tk):
             row=3, column=0, columnspan=4, pady=(4, 0), sticky="w")
         ttk.Checkbutton(image_options, text=tr("image.png_optimize"), variable=self.image_png_optimize_var).grid(
             row=4, column=0, columnspan=4, pady=(4, 0), sticky="w")
+        for row, (key, variable) in enumerate((("image.dedup", self.image_dedup_var),
+                                               ("image.jpeg", self.image_jpeg_var)), start=5):
+            ttk.Checkbutton(image_options, text=tr(key), variable=variable).grid(
+                row=row, column=0, columnspan=2, pady=(4, 0), sticky="w")
+            ttk.Label(image_options, text=tr(f"{key}_hint"), foreground="gray", wraplength=360).grid(
+                row=row, column=2, columnspan=2, padx=(12, 0), pady=(4, 0), sticky="w")
         # 再生負荷の目安 (幅・高さ・fps・表示モード・奥行きを変えるたびに更新)
         self.load_label = ttk.Label(settings, wraplength=720)
         self.load_label.grid(row=7, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
@@ -1107,6 +1178,8 @@ class PackBuilderApp(tk.Tk):
         self.log = tk.Text(self, height=12, state="disabled", wrap="word")
         self.log.grid(row=10, column=0, sticky="nsew", padx=10, pady=(0, 10))
         self.rowconfigure(10, weight=1)
+        # 選択肢の文字が切れない幅に (全角の文字や長い翻訳で、文字数で決めた幅では切れていた)
+        fit_comboboxes(self)
 
         if self.building:
             self.build_button.configure(state="disabled")
@@ -1134,10 +1207,35 @@ class PackBuilderApp(tk.Tk):
                 continue
             self.add_video_path(path)
 
+    def _add_from_url(self) -> None:
+        """「URL から追加」: URL と権利の確認を聞いて取得し、映像があれば動画リストに足す。"""
+        from gui_url import UrlImportDialog
+        url_dir = Path(tempfile.gettempdir()) / URL_DOWNLOAD_DIR
+        dialog = UrlImportDialog(self, self.tr, url_dir, probe=probe_downloaded_video)
+        self.wait_window(dialog)
+        if dialog.result is not None:
+            import url_import
+            path, keep = dialog.result
+            self.add_downloaded_video(path, keep=keep, host=url_import.host_for_log(dialog.url_var.get()))
+
+    def add_downloaded_video(self, path: Path, keep: bool, host: str) -> str:
+        """取得したファイルを動画リストに足して覚える。ログには URL のホストだけを書く。"""
+        self.url_downloads.append((Path(path), bool(keep)))
+        video_id = self.add_video_path(path)
+        self.messages.put(self.tr("url.added", name=Path(path).name, host=host))
+        return video_id
+
+    def cleanup_url_downloads(self) -> None:
+        """「URL から追加」で取得し、残すにしなかったファイルを消す (画面を閉じるとき)。"""
+        import url_import
+        url_import.cleanup_downloads(self.url_downloads)
+        self.url_downloads = [(p, keep) for p, keep in self.url_downloads if keep]
+
     def _add_mmd(self, initial: dict | None = None, iid: str | None = None) -> None:
         """「MMD のダンスを追加」の画面を開き、選んだものを動画リストに足す (iid があれば、その行を選び直す)。"""
         from gui_mmd import MmdDialog
-        dialog = MmdDialog(self, self.tr, initial, tier=int(self.image_tier_key), priority=self.image_priority_key,
+        dialog = MmdDialog(self, self.tr, initial, tier=image_target_tier(self.image_tier_key),
+                           priority=self.image_priority_key,
                            ffmpeg=get_ffmpeg_path())
         self.wait_window(dialog)
         if dialog.result is not None:
@@ -2072,6 +2170,12 @@ class PackBuilderApp(tk.Tk):
         snap_var, optimize_var = getattr(self, "image_snap_var", None), getattr(self, "image_png_optimize_var", None)
         snap = snap_var.get() if snap_var is not None else True
         png_optimize = optimize_var.get() if optimize_var is not None else False
+        dedup_var, jpeg_var = getattr(self, "image_dedup_var", None), getattr(self, "image_jpeg_var", None)
+        extra, note = image_extra_args(tier, priority, figures=bool(figures),
+                                       dedup=dedup_var.get() if dedup_var is not None else False,
+                                       jpeg=jpeg_var.get() if jpeg_var is not None else False)
+        if note:
+            self.messages.put(self.tr(note))
         self.messages.put(self.tr("build.image_start", output=image_output, width=tex_width, height=tex_height,
                                   fps=fps))
         named = ["--ids", *[video_id for _, video_id, _ in sources], "--titles", *[title for _, _, title in sources]]
@@ -2079,7 +2183,7 @@ class PackBuilderApp(tk.Tk):
             *[str(path) for path, _, _ in sources], *(named if sources else []), "-o", str(image_output),
             "--width", str(tex_width), "--height", str(tex_height), "--fps", str(fps),
             "--namespace", image_namespace, "--pack-name", f"{pack_name} (Image)", "--ffmpeg", ffmpeg,
-            "--priority", priority, "--target-tier", tier, "--lighting", lighting,
+            *extra, "--lighting", lighting,
             "--snap" if snap else "--no-snap", *(["--png-optimize"] if png_optimize else []),
             *(["--end", str(duration)] if duration else []),
         ], allow_no_inputs=bool(figures))
@@ -2090,10 +2194,15 @@ class PackBuilderApp(tk.Tk):
             self.messages.put(self.tr("build.image_failed", output=image_output, error=str(failure)))
             return None
         plan = report.get("plan") or {}
+        if plan.get("subpacks"):
+            # 「両方」: 端末が選ぶサブパックごとの大きさ (fps と長さはどれも同じ)
+            self.messages.put(self.tr("build.image_subpacks", sizes=", ".join(
+                f"Tier {entry['tier']} {entry['width']}×{entry['height']}" for entry in plan["subpacks"]),
+                fps=f"{plan['subpacks'][0]['fps']:g}"))
         if plan.get("changed"):
             cut = [f"{seconds:.0f}" for seconds in plan["seconds"]] if "length" in plan["changed"] else []
             self.messages.put(self.tr(
-                "build.image_plan", priority=self.tr(f"image.priority.{priority}"), tier=tier,
+                "build.image_plan", priority=self.tr(f"image.priority.{priority}"), tier=image_target_tier(tier),
                 width=plan["width"], height=plan["height"], fps=plan["fps"],
                 length=self.tr("build.image_plan_cut", seconds=", ".join(cut)) if cut else self.tr("build.image_plan_full")))
         self.messages.put(self.tr("build.image_done", output=image_output, ns=image_namespace,
@@ -2120,6 +2229,7 @@ class PackBuilderApp(tk.Tk):
                 return
             self._cancel_build()
             self.closed_while_building = True
+        self.cleanup_url_downloads()
         self.destroy()
 
     def _drain_messages(self) -> None:
@@ -2179,6 +2289,23 @@ class PackBuilderApp(tk.Tk):
         self.after(100, self._drain_messages)
 
     # --- はじめてガイド・できたアドオン ---
+    def _copy_device_report(self) -> None:
+        """動作の報告を別のスレッドで作り (PowerShell と DirectML の推論で数秒かかる)、できたらクリップボードに写す。"""
+        holder: dict[str, str] = {}
+        worker = threading.Thread(target=lambda: holder.setdefault("text", device_report_text()), daemon=True)
+        worker.start()
+
+        def finish() -> None:
+            if worker.is_alive():
+                self.after(200, finish)
+                return
+            text = holder.get("text", "")
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            messagebox.showinfo(self.tr("help.device_report"), self.tr("help.device_report_copied") + "\n\n" + text)
+
+        self.after(200, finish)
+
     def _open_wizard(self) -> None:
         from gui_wizard import SetupWizard
 
@@ -2376,6 +2503,16 @@ def run_person_mode(argv: list[str]) -> int:
     return _run_without_crash_dialog(person_main, argv)
 
 
+def device_report_text() -> str:
+    """動作の報告の Markdown の表 (mvcodec/device_report.py)。作れなければ、その理由の 1 行。例外は出さない。"""
+    try:
+        from mvcodec import device_report
+
+        return device_report.report_markdown(device_report.collect(version_text()))
+    except Exception as error:  # noqa: BLE001 (報告は付け足し。呼び出し元の結果を変えない)
+        return f"device report: unavailable ({error})\n"
+
+
 def self_check(argv: list[str]) -> int:
     """GUI と同じ組み立て (ブロックモード・旧版向け・画像モードのスクリプト・GUI の翻訳) を、ファイルに書かずに一通り行う。
 
@@ -2394,9 +2531,15 @@ def self_check(argv: list[str]) -> int:
     manifest_text = legacy_target.manifest_text(MANIFEST.read_text(encoding="utf-8"))
     build_addon_bytes([video], "Self check", "selfcheck", main_text=main_text, manifest_text=manifest_text,
                       lang_transform=legacy_target.lang_text)
-    convert_image_mode.IMAGE_MAIN_SCRIPT.read_text(encoding="utf-8")
+    # 画像モードのアドオンのどれにも入るファイル (スクリプト全部・スクリーンブロック・翻訳・マニフェスト)。
+    # 以前は image_main.js だけを読んでいて、EXE に image_clock.js・image_screens.js が無いことを見つけられなかった
+    image_files: dict = {}
+    convert_image_mode._common_files(image_files.__setitem__, [], "selfcheck_img", "Self check", None, {})
     if not LOCALES:
         raise FileNotFoundError("locales")
+    # 動作の報告 (OS・GPU・DirectML、TODO.md の P2-5)。リリースのワークフローは終了コードだけを見るが、最後の行は
+    # 今まで通り「self-check ok」にする。報告が作れなくても、自己診断の結果は変えない
+    print(device_report_text(), end="")
     print(f"self-check ok (v{version_text()})")
     return 0
 
