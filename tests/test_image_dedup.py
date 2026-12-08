@@ -197,8 +197,10 @@ def test_dedup_halves_the_cells_of_two_on_two_animation_and_keeps_the_order(tmp_
 
 
 @pytest.mark.skipif(FFMPEG is None, reason="ffmpeg が必要")
-def test_default_and_unhelpful_dedup_keep_the_output_unchanged(tmp_path):
+def test_default_and_unhelpful_dedup_keep_the_output_unchanged(tmp_path, monkeypatch):
     """既定 (off) はまとめない。exact でも、同じ絵がほとんど無い動画はまとめず、off と同じパックになる。"""
+    # manifest の版は作った時刻 (分) から決まるので、2 回の変換が分の境目をまたぐと違ってしまう。版を止めて比べる
+    monkeypatch.setattr(convert_image_mode, "build_manifest_version", lambda: [6, 1000, 0])
     video = tmp_path / "moving.mp4"
     subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2", "-pix_fmt", "yuv420p",
                     str(video)], check=True)

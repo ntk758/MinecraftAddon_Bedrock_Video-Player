@@ -171,7 +171,8 @@ export function showLibrary(player, screenId, ui, mode = "play") {
     return;
   }
   const form = new ActionFormData().title(ui.tr("screen.library.title"))
-    .body(ui.tr(mode === "add" ? "screen.playlist.add_body" : "screen.library.body"));
+    .body(ui.tr(mode === "add" ? "screen.playlist.add_body"
+      : s.mountType === "projector" ? "screen.library.body_projector" : "screen.library.body"));
   for (const item of items) {
     const rawtext = [{ text: item.title }];
     if (item.id === s.mediaId) rawtext.push({ text: " " }, ui.tr("screen.library.current"));

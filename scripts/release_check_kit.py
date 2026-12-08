@@ -104,7 +104,7 @@ def build_kit(version: str, out_dir: Path, video: Path | None = None) -> dict:
         _block_addon(video, block, temp)
         image = out_dir / f"{NAMESPACE}_img.mcaddon"
         _run([sys.executable, str(ROOT / "convert_image_mode.py"), str(video), "--output", str(image),
-              "--namespace", NAMESPACE, "--ids", NAMESPACE])
+              "--namespace", f"{NAMESPACE}_img", "--ids", NAMESPACE])  # GUI と同じ <接頭辞>_img
     draft = out_dir / f"release_check_{version}.md"
     draft.write_text(draft_markdown(version), encoding="utf-8")
     return {"block": str(block), "image": str(image), "draft": str(draft), "video": str(video)}
