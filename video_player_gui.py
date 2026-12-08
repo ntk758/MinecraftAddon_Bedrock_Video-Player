@@ -348,6 +348,17 @@ _VIDEO_SIZE_PATTERN = re.compile(r"Stream #.*?Video:.*?[ ,](\d{2,5})x(\d{2,5})[ 
 _ROTATION_PATTERN = re.compile(r"rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+)")
 
 
+def probe_downloaded_video(path: str | Path) -> tuple[int, int] | None:
+    """URL から取り込んだファイルの幅と高さ。ffmpeg が選ぶ形式が動画の入れ物でなければ (HLS・concat など、
+    中に書かれた URL やファイルを開く形式なら) None。"""
+    import url_import
+
+    ffmpeg = get_ffmpeg_path()
+    if not ffmpeg or not url_import.ffmpeg_picks_video_format(Path(path), ffmpeg, **subprocess_kwargs()):
+        return None
+    return probe_video_size(path, ffmpeg)
+
+
 def probe_video_size(path: str | Path, ffmpeg: str | None = None) -> tuple[int, int] | None:
     """動画の幅と高さ (画素) を ffmpeg の情報表示から読む。読めなければ None。
 
@@ -1200,7 +1211,7 @@ class PackBuilderApp(tk.Tk):
         """「URL から追加」: URL と権利の確認を聞いて取得し、映像があれば動画リストに足す。"""
         from gui_url import UrlImportDialog
         url_dir = Path(tempfile.gettempdir()) / URL_DOWNLOAD_DIR
-        dialog = UrlImportDialog(self, self.tr, url_dir, probe=probe_video_size)
+        dialog = UrlImportDialog(self, self.tr, url_dir, probe=probe_downloaded_video)
         self.wait_window(dialog)
         if dialog.result is not None:
             import url_import

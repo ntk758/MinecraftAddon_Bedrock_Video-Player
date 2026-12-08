@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import http.client
+import re
+import subprocess
 import time
 import urllib.error
 from typing import BinaryIO
@@ -190,6 +192,26 @@ def _is_video_container(head: bytes) -> bool:
     # MPEG-TS: 188 バイトごとに 0x47 (見える所まで、少なくとも 2 つ)
     syncs = range(0, min(len(head), 188 * 4), 188)
     return len(syncs) >= 2 and all(head[i] == 0x47 for i in syncs)
+
+
+# ffmpeg が選んでよい形式 (ffmpeg -i の「Input #0, <形式>, from」の <形式>)。HLS・DASH・concat などは中に書かれた
+# URL やファイルを開くので、ここに無い形式は動画として扱わない
+VIDEO_FORMATS = {"mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", "avi", "mpeg", "mpegts", "mpegvideo", "ogg", "flv"}
+_INPUT_FORMAT = re.compile(r"^Input #0, (.+?), from ", re.MULTILINE)
+
+
+def ffmpeg_picks_video_format(path: Path, ffmpeg: str, run=subprocess.run, **kwargs) -> bool:
+    """ffmpeg がこのファイルに選ぶ形式が動画の入れ物か。頭の確かめ (_is_video_container) は先に断るためのもので、
+    あとで変換する ffmpeg と同じ判定をここで使う (同じファイル・同じ名前なら同じ形式を選ぶ)。
+
+    -protocol_whitelist file で、このときに中の http などを開かせない。"""
+    try:
+        result = run([ffmpeg, "-hide_banner", "-protocol_whitelist", "file", "-i", str(path)], capture_output=True,
+                     text=True, encoding="utf-8", errors="replace", timeout=30, **kwargs)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    match = _INPUT_FORMAT.search(result.stderr or "")
+    return bool(match) and match.group(1) in VIDEO_FORMATS
 
 
 def _remove(path) -> None:

@@ -266,6 +266,45 @@ def test_a_non_video_is_deleted(tmp_path):
     assert not f.exists()
 
 
+# --- ffmpeg が選ぶ形式 (頭の確かめをすり抜けても、ffmpeg 自身の判定で断る) ---
+
+class FakeRun:
+    def __init__(self, stderr):
+        self.stderr, self.calls = stderr, []
+
+    def __call__(self, args, **kwargs):
+        self.calls.append(args)
+        return type("R", (), {"stderr": self.stderr, "returncode": 1})()
+
+
+@pytest.mark.parametrize("line, ok", [
+    ("Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':", True),
+    ("Input #0, matroska,webm, from 'a.mkv':", True),
+    ("Input #0, mpegts, from 'a.ts':", True),
+    ("Input #0, hls, from 'a.mp4':", False),
+    ("Input #0, concat, from 'a.mp4':", False),
+    ("Input #0, dash, from 'a.mp4':", False),
+    ("a.mp4: Invalid data found when processing input", False),
+])
+def test_only_video_demuxers_chosen_by_ffmpeg_pass(tmp_path, line, ok):
+    f = tmp_path / "download_1.mp4"
+    f.write_bytes(b"x")
+    run = FakeRun(line + "\n")
+    assert ui.ffmpeg_picks_video_format(f, "ffmpeg", run=run) is ok
+    # ffmpeg にはこのファイルしか開かせない (中に書かれた http などは開けない)
+    assert run.calls[0][:4] == ["ffmpeg", "-hide_banner", "-protocol_whitelist", "file"]
+
+
+def test_a_real_ffmpeg_refuses_a_playlist_named_mp4(tmp_path):
+    from video_player_gui import get_ffmpeg_path
+    ffmpeg = get_ffmpeg_path()
+    if not ffmpeg:
+        pytest.skip("ffmpeg が無い")
+    f = tmp_path / "download_1.mp4"
+    f.write_bytes(b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nhttp://127.0.0.1:9/a.ts\n#EXT-X-ENDLIST\n")
+    assert ui.ffmpeg_picks_video_format(f, ffmpeg) is False
+
+
 # --- 画面 ---
 
 @pytest.mark.parametrize("url, rights, ok", [("https://example.com/a.mp4", True, True),
@@ -307,3 +346,22 @@ def test_playlists_and_text_are_refused_and_leave_nothing(server, tmp_path, rout
 def test_known_video_containers_pass_the_head_check(head):
     assert ui._is_video_container(head + b"\0" * 600)
 
+
+
+def test_the_windows_app_probes_downloads_through_the_format_check():
+    import inspect
+
+    import video_player_gui as gui
+    assert "probe=probe_downloaded_video" in inspect.getsource(gui.PackBuilderApp._add_from_url)
+
+
+def test_a_real_ffmpeg_accepts_an_mp4(tmp_path):
+    import subprocess
+
+    from video_player_gui import get_ffmpeg_path
+    ffmpeg = get_ffmpeg_path()
+    if not ffmpeg:
+        pytest.skip("ffmpeg が無い")
+    f = tmp_path / "download_1.mp4"
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x32:d=0.2", str(f)], check=True)
+    assert ui.ffmpeg_picks_video_format(f, ffmpeg) is True
