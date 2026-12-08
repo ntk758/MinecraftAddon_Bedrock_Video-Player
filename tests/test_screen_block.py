@@ -667,8 +667,8 @@ def test_projector_puts_the_screen_in_front_of_the_wall_it_faces(scene, tmp_path
     axis, value = plane
     # 画面は壁の 1 つ手前のマスの面に立つ (壁のブロックは変えない)
     assert (x0, x1) == (value, value) if axis == "x" else (z0, z1) == (value, value)
-    # 当たった所 (高さ 64、壁の真ん中) を画面の左右と上下の真ん中にする
-    assert y0 <= 64 <= y1 and y1 - y0 + 1 == data["height"]
+    # 当たった所 (高さ 64、壁の真ん中) を画面の左右の真ん中・下の段にする
+    assert y0 == 64 and y1 - y0 + 1 == data["height"]
     across = (z0, z1) if axis == "x" else (x0, x1)
     centre = wall["z"] if axis == "x" else wall["x"]
     assert across[0] <= centre <= across[1] and across[1] - across[0] + 1 == data["width"]
@@ -676,6 +676,49 @@ def test_projector_puts_the_screen_in_front_of_the_wall_it_faces(scene, tmp_path
     assert world_of(out)[(wall["x"], wall["y"], wall["z"])] == "minecraft:stone"
     # 置く前に下見の粒を出した
     assert out["particles"] > 0
+    assert_texts_are_translated(out)
+
+
+@pytest.mark.parametrize("y, edge", [(-60, "floor"), (319, "top")])
+def test_projector_screen_moves_up_or_down_to_fit_the_world(scene, tmp_path, y, edge):
+    """地面 (y=-60) や高い所に置いても、画面を世界の高さ (-64〜319) に収めて作る。地面では下を床に合わせる。"""
+    path, data = scene
+    projector = {"x": 0, "y": y, "z": 100}
+    wall = {"x": 0, "y": y, "z": 90}
+    steps = [{"setBlock": {**wall, "id": "minecraft:stone"}}, {"placeProjector": projector, "facing": "north"},
+             {"useScreen": projector, "ui": [*choose_video(), {"selection": CONFIRM}]}, {"run": 3},
+             {"runUntil": "bvp.screen.ready", "max": 300}, {"run": 3}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert not messages_with(out, "bvp.screen.error.too_tall")
+    x0, y0, z0, x1, y1, z1 = screen_record(out, "end")["box"]
+    assert y1 - y0 + 1 == data["height"]
+    if edge == "floor":
+        assert y0 == y  # プロジェクターの床より下 (地面の中) には出さない
+    else:
+        assert y1 == 319
+
+
+def test_projector_video_list_explains_the_wall(scene, tmp_path):
+    """プロジェクターの動画の一覧は、スクリーンブロックの説明 (ブロックの上に出る) ではなく、壁に映す説明を出す。"""
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, project_steps({"x": 0, "y": 64, "z": 90}))
+    lists = [f for f in out["forms"] if "bvp.screen.library.title" in json.dumps(f["title"])]
+    assert lists and all("bvp.screen.library.body_projector" in json.dumps(f["body"]) for f in lists)
+    assert_texts_are_translated(out)
+
+
+def test_projector_too_tall_for_the_world_asks_for_a_smaller_size(scene, tmp_path):
+    """世界の高さ (ここでは 10 段) より高い画面は、プロジェクター向けの文で断る (「低い所に置く」は勧めない)。"""
+    path, _ = scene
+    steps = [{"heightRange": {"min": 60, "max": 70}}, {"setBlock": {"x": 0, "y": 64, "z": 90, "id": "minecraft:stone"}},
+             {"placeProjector": PROJECTOR}, {"useScreen": PROJECTOR, "ui": [*choose_video(), {"selection": CONFIRM}]},
+             {"run": 40}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.screen.error.too_tall_projector")) == 1
+    assert not messages_with(out, "bvp.screen.error.too_tall\"")
+    assert screen_record(out, "end")["box"] is None
     assert_texts_are_translated(out)
 
 

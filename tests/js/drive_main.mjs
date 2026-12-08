@@ -20,6 +20,7 @@
 //   {"p2At": {"x": 0, "z": 120}}                    2 人目の立つ位置を変える
 //   {"command": "badapple:myvolume", "args": [50], "by": 2}  2 人目が独自のコマンドを打つ
 //   {"dimensionId": "minecraft:nether"}             1 人目が別のディメンションへ行ったことにする
+//   {"heightRange": {"min": 60, "max": 70}}         ディメンションの世界の高さを変える (高さの足りない場所の確かめ)
 //   {"firstPlayerGone": true}                       1 人目がワールドを出たことにする (getAllPlayers から外す)
 //   {"forgetTicking": true}                           ワールドを開き直したときのように、常時読み込みの区画を消す
 // スクリーンブロック (Promise を待つ手順は、tick のたびにマイクロタスクも進める):
@@ -43,7 +44,7 @@ import {
   secondPlayer, setBlockSilently, world,
 } from "@minecraft/server";
 
-import { actionBars, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
+import { actionBars, dimension, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
 import { soundVolumes } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
@@ -178,6 +179,7 @@ for (const step of steps) {
     else if ("failCommands" in step) options.failCommands = step.failCommands;
     else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;
     // 1 人目が別のディメンションへ行った (id だけ変える)
+    else if (step.heightRange) dimension.heightRange = step.heightRange;
     else if (step.dimensionId) player.dimension = { ...player.dimension, id: step.dimensionId };
     else if (step.view) player.viewDirection = { y: 0, ...step.view };
     else if (step.p2At) Object.assign(secondPlayer.location, step.p2At);

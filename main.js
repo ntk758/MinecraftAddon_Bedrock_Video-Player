@@ -3666,7 +3666,7 @@ function screenLayoutFor(session, videoData, scale) {
 }
 
 /**
- * プロジェクターの画面の置き方。投影先 (session.projection の cell = 壁の 1 つ手前のマス) を左右と上下の真ん中にして、
+ * プロジェクターの画面の置き方。投影先 (session.projection の cell = 壁の 1 つ手前のマス) を左右の真ん中・下の段にして、
  * プロジェクターの向きに立てる (見る人はプロジェクターの側)。立体の動画は、奥の段を cell にそろえて手前 (見る人の側) に置く。
  * 投影先がまだ無ければ { error: "projector_no_wall" }。
  */
@@ -3677,10 +3677,23 @@ function projectorLayoutFor(session, videoData, scale) {
   if (probe.error) return probe;
   const dir = FACING_VECTORS[session.facing] ?? FACING_VECTORS[0];
   const back = isVolume(videoData) ? videoData.depth - 1 : 0;
-  const position = {
-    x: target.cell.x - dir.x * back, y: target.cell.y - Math.floor(probe.height / 2) - 1, z: target.cell.z - dir.z * back,
-  };
+  const bottom = projectorScreenBottom(session, target.cell.y, probe.height);
+  const position = { x: target.cell.x - dir.x * back, y: bottom - 1, z: target.cell.z - dir.z * back };
   return blockLayoutFor({ facing: session.facing, position }, videoData, scale);
+}
+
+/**
+ * プロジェクターの画面の下の段の y。当たった所 (水平に調べるので、プロジェクターと同じ段) から上に立てる
+ * (真ん中にすると、地面に置いたプロジェクターでは画面の下半分が地面と世界の下に出る)。
+ * 上が世界の高さ (heightRange.max) を超えるときは、収まるまで下げる。それでも入らない画面は置くときに too_tall で断る。
+ */
+function projectorScreenBottom(session, hitY, height) {
+  let range = null;
+  try {
+    range = world.getDimension(session.dimensionId)?.heightRange ?? null;
+  } catch (e) { /* 高さが分からなければ当たった段から */ }
+  if (range && hitY + height > range.max) return Math.max(range.max - height, range.min);
+  return hitY;
 }
 
 /**
@@ -4198,7 +4211,8 @@ class BlockScreenRenderer {
       }
       const range = dimension.heightRange;
       if (range && (layout.box.y1 >= range.max || layout.box.y0 < range.min)) {
-        resolve(screenFail("too_tall", [layout.height]));
+        // プロジェクターの画面は収まる高さまで動かしてあるので、入らないのは画面そのものが世界より高いとき
+        resolve(screenFail(session.mountType === MOUNT_TYPES.PROJECTOR ? "too_tall_projector" : "too_tall", [layout.height]));
         return;
       }
       const other = screenManager.findOverlap(session.dimensionId, layout.box, session.screenId);

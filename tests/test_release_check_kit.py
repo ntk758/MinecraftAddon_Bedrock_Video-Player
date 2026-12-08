@@ -42,6 +42,19 @@ def test_draft_has_an_empty_row_for_the_version_and_every_item():
         assert f"| {item_id} |" in text
 
 
+def test_image_addon_uses_its_own_namespace(tmp_path, monkeypatch):
+    # GUI と同じく画像モードは <接頭辞>_img。同じ名前空間だと、両方入れたときに <接頭辞>:video_screen が
+    # ブロックモードのものとぶつかる (2026-12-08 にゲームの中で見つけた)
+    calls = []
+    monkeypatch.setattr(kit, "_run", lambda args: calls.append([str(a) for a in args]))
+    monkeypatch.setattr(kit, "_block_addon", lambda video, out, temp: None)
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    kit.build_kit("v9.9.9", tmp_path / "out", video=video)
+    image_call = next(c for c in calls if c[1].endswith("convert_image_mode.py"))
+    assert image_call[image_call.index("--namespace") + 1] == f"{kit.NAMESPACE}_img"
+
+
 @needs_ffmpeg
 def test_build_kit_makes_both_addons_and_the_draft(tmp_path):
     video = tmp_path / "clip.mp4"
