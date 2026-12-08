@@ -57,6 +57,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(b"#EXTM3U\n#EXTINF:1,\nfile:///C:/Windows/win.ini\n")
         elif path == "/concat":
             self._send(b"ffconcat version 1.0\nfile 'C:/Windows/win.ini'\n", "application/octet-stream")
+        elif path == "/playlist-binary-tail":
+            # 頭はプレイリスト、後ろに 0 のバイト (文字だけかを見るだけでは通ってしまう)
+            self._send(b"#EXTM3U\n#EXT-X-VERSION:3\nhttp://127.0.0.1/a.ts\n" + b"\0" * 2048)
+        elif path == "/xml":
+            self._send(b"  <?xml version='1.0'?><MPD>" + b"\0\1" * 600, "application/octet-stream")
         elif path == "/m3u8-type":
             self._send(VIDEO, "application/vnd.apple.mpegurl")
         elif path == "/text":
@@ -279,7 +284,7 @@ def test_cleanup_removes_only_files_not_kept(tmp_path):
     assert keep.exists() and not drop.exists()
 
 
-@pytest.mark.parametrize("route", ["/playlist.mp4", "/concat", "/m3u8-type", "/text"])
+@pytest.mark.parametrize("route", ["/playlist.mp4", "/concat", "/m3u8-type", "/text", "/playlist-binary-tail", "/xml"])
 def test_playlists_and_text_are_refused_and_leave_nothing(server, tmp_path, route):
     with pytest.raises(ui.UrlImportError) as caught:
         ui.download_video(server + route, tmp_path)

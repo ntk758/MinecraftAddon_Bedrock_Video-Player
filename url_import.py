@@ -31,6 +31,8 @@ CONTENT_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": 
 # 動画でないと分かる型。プレイリスト (HLS・DASH) は ffmpeg が別の URL やローカルのファイルを読みに行くので断る
 REFUSED_TYPES = ("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl",
                  "audio/x-mpegurl", "application/dash+xml")
+# 中に URL やパスを書く形式の頭 (HLS・ffconcat・DASH や XML・SDP・PLS)。小文字で比べる
+TEXT_FORMAT_HEADS = (b"#extm3u", b"#ext-x-", b"ffconcat", b"<", b"v=0", b"[playlist]")
 VIDEO_SUFFIXES = (".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".mpg", ".mpeg", ".ogv", ".flv", ".3gp")
 
 
@@ -171,6 +173,9 @@ def _looks_like_text(head: bytes) -> bool:
     """最初のまとまりが文字だけか。動画のファイルは頭に制御文字か 0 のバイトがある。文字だけのもの
     (HLS の #EXTM3U・ffconcat・SDP・DASH の XML など) は ffmpeg が中の URL やパスを読みに行くので、動画として扱わない。"""
     sample = head[:1024].removeprefix(b"\xef\xbb\xbf")
+    # 後ろに 0 のバイトがあっても、ffmpeg は頭だけで形式を決めるので、文字の形式の頭は先に断る
+    if sample.lstrip(b" \t\r\n").lower().startswith(TEXT_FORMAT_HEADS):
+        return True
     return bool(sample) and all(byte >= 0x20 or byte in b"\t\n\r" for byte in sample)
 
 
