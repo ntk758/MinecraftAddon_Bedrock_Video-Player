@@ -34,7 +34,8 @@ def _safe_members(z: zipfile.ZipFile) -> list[str]:
     names = z.namelist()
     for name in names:
         path = PurePosixPath(name.replace("\\", "/"))
-        if path.is_absolute() or ".." in path.parts or (path.parts and ":" in path.parts[0]):
+        # ":" はどの部分でも断る (BP/C:/x は Windows で target / "C:/x" が C: の直下になる)
+        if path.is_absolute() or ".." in path.parts or any(":" in part for part in path.parts):
             raise ValueError(f"アドオンの中に、外へ出るパスがあります: {name}")
     return names
 
@@ -90,6 +91,8 @@ def install_packs(bds_dir: Path, world: str, addon: Path) -> list[dict]:
             for name in names:
                 if name.startswith(prefix) and not name.endswith("/"):
                     out = target / name[len(prefix):]
+                    if not out.resolve().is_relative_to(target.resolve()):
+                        raise ValueError(f"アドオンの中に、外へ出るパスがあります: {name}")
                     out.parent.mkdir(parents=True, exist_ok=True)
                     out.write_bytes(z.read(name))
             header = manifest["header"]

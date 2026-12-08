@@ -28,6 +28,9 @@ USER_AGENT = "BlockImageVideoPlayer-PackBuilder"
 CONTENT_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv",
                  "video/matroska": ".mkv", "video/x-msvideo": ".avi", "video/avi": ".avi", "video/mpeg": ".mpg",
                  "video/ogg": ".ogv", "video/x-flv": ".flv", "video/3gpp": ".3gp"}
+# 動画でないと分かる型。プレイリスト (HLS・DASH) は ffmpeg が別の URL やローカルのファイルを読みに行くので断る
+REFUSED_TYPES = ("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl",
+                 "audio/x-mpegurl", "application/dash+xml")
 VIDEO_SUFFIXES = (".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".mpg", ".mpeg", ".ogv", ".flv", ".3gp")
 
 
@@ -130,7 +133,10 @@ def download_video(url: str, dest_dir: Path, max_bytes: int = MAX_BYTES, timeout
             total = int(length) if length and length.isdigit() else None
             if total is not None and total > max_bytes:
                 raise UrlImportError("url.too_big", f"{total} bytes")
-            path, out = _new_file(dest_dir, _suffix_for(response.headers.get("Content-Type", ""), final_url), now)
+            content_type = response.headers.get("Content-Type", "")
+            if content_type.split(";")[0].strip().lower().startswith(REFUSED_TYPES):
+                raise UrlImportError("url.not_video", content_type)
+            path, out = _new_file(dest_dir, _suffix_for(content_type, final_url), now)
             done = 0
             with out:
                 while True:
@@ -139,6 +145,8 @@ def download_video(url: str, dest_dir: Path, max_bytes: int = MAX_BYTES, timeout
                     chunk = response.read(CHUNK_BYTES)
                     if not chunk:
                         break
+                    if done == 0 and _looks_like_text(chunk):
+                        raise UrlImportError("url.not_video", "text content")
                     done += len(chunk)
                     if done > max_bytes:
                         raise UrlImportError("url.too_big", f"over {max_bytes} bytes")
@@ -157,6 +165,13 @@ def download_video(url: str, dest_dir: Path, max_bytes: int = MAX_BYTES, timeout
         _remove(path)
         detail = f"HTTP {error.code}" if isinstance(error, urllib.error.HTTPError) else type(error).__name__
         raise UrlImportError("url.failed", detail) from None
+
+
+def _looks_like_text(head: bytes) -> bool:
+    """最初のまとまりが文字だけか。動画のファイルは頭に制御文字か 0 のバイトがある。文字だけのもの
+    (HLS の #EXTM3U・ffconcat・SDP・DASH の XML など) は ffmpeg が中の URL やパスを読みに行くので、動画として扱わない。"""
+    sample = head[:1024].removeprefix(b"\xef\xbb\xbf")
+    return bool(sample) and all(byte >= 0x20 or byte in b"\t\n\r" for byte in sample)
 
 
 def _remove(path) -> None:

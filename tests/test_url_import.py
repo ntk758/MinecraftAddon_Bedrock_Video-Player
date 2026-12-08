@@ -52,6 +52,13 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         elif path == "/evil":
             self._send(VIDEO, "video/mp4", [("Content-Disposition", 'attachment; filename="../../evil.exe"')])
+        elif path == "/playlist.mp4":
+            # 拡張子と型は動画でも、中身は HLS のプレイリスト (ffmpeg が別の URL やローカルのファイルを読みに行く)
+            self._send(b"#EXTM3U\n#EXTINF:1,\nfile:///C:/Windows/win.ini\n")
+        elif path == "/concat":
+            self._send(b"ffconcat version 1.0\nfile 'C:/Windows/win.ini'\n", "application/octet-stream")
+        elif path == "/m3u8-type":
+            self._send(VIDEO, "application/vnd.apple.mpegurl")
         elif path == "/text":
             self._send(b"hello", "text/plain")
         elif path == "/missing":
@@ -270,3 +277,11 @@ def test_cleanup_removes_only_files_not_kept(tmp_path):
     drop.write_bytes(b"2")
     ui.cleanup_downloads([(keep, True), (drop, False), (tmp_path / "gone.mp4", False)])
     assert keep.exists() and not drop.exists()
+
+
+@pytest.mark.parametrize("route", ["/playlist.mp4", "/concat", "/m3u8-type", "/text"])
+def test_playlists_and_text_are_refused_and_leave_nothing(server, tmp_path, route):
+    with pytest.raises(ui.UrlImportError) as caught:
+        ui.download_video(server + route, tmp_path)
+    assert caught.value.key == "url.not_video"
+    assert list(tmp_path.iterdir()) == []

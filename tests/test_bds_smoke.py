@@ -6,6 +6,8 @@ import io
 import json
 import sys
 import zipfile
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,3 +108,15 @@ def test_addon_with_a_path_outside_is_refused(tmp_path):
     else:
         raise AssertionError("refused expected")
     assert not (tmp_path / "outside.txt").exists()
+
+
+@pytest.mark.parametrize("name", [r"BP/C:\outside.txt", "BP/C:/outside.txt", "BP/sub/D:x.txt"])
+def test_a_drive_letter_inside_the_path_is_refused(tmp_path, name):
+    # 先頭でない部分のドライブ名 (BP/C:/x) は、Windows では target / "C:/x" が C: の直下になる
+    root = bds_dir(tmp_path)
+    addon = tmp_path / "evil.mcaddon"
+    with zipfile.ZipFile(addon, "w") as z:
+        z.writestr("BP/manifest.json", json.dumps({"header": {"uuid": "x", "version": [1, 0, 0]}, "modules": []}))
+        z.writestr(name, "x")
+    with pytest.raises(ValueError, match="外へ出る"):
+        bds.install_packs(root, "smoke", addon)
