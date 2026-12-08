@@ -107,3 +107,23 @@ def test_every_choice_fits_in_its_box(root, language):
                 assert font.measure(str(value)) <= room, (language, value)
     finally:
         d.destroy()
+
+
+def test_gpu_fast_is_off_by_default():
+    assert gui_mmd.default_settings()["gpu_fast"] is False
+    assert gui_mmd.glass_settings(gui_mmd.default_settings())["gpu_fast"] is False
+    assert gui_mmd.glass_settings({**gui_mmd.default_settings(), "gpu_fast": True})["gpu_fast"] is True
+    old_row = {k: v for k, v in gui_mmd.default_settings().items() if k != "gpu_fast"}
+    assert gui_mmd.glass_settings(old_row)["gpu_fast"] is False   # 前の版で作った行
+
+
+def test_the_dialog_returns_gpu_fast_and_keeps_it_usable_without_the_video(root):
+    d = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd"})
+    assert d.settings()["gpu_fast"] is False
+    assert str(d.gpu_fast_check.cget("state")) != "disabled"   # 人物にも効くので、動画を選ばなくても選べる
+    d.gpu_fast.set(True)
+    assert d.settings()["gpu_fast"] is True
+    d.destroy()
+    again = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd", "gpu_fast": True})
+    assert again.gpu_fast.get() is True
+    again.destroy()

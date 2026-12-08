@@ -16,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -258,25 +259,38 @@ def make_frame_source(args):
 # Pass 1: シーン検出 / GOP 分割 / 自動パレット
 # ---------------------------------------------------------------------------
 
+class SceneFeatures(NamedTuple):
+    """場面の切れ目を調べるための 1 コマの特徴。pixels は float32 の画素、hist は 32 段の明るさのヒストグラム、
+    edges は輪郭の強さ (幅か高さが 1 マスのときは None)。analyze_gops は 1 コマにつき 1 回だけ作る。"""
+    pixels: np.ndarray
+    hist: np.ndarray
+    edges: np.ndarray | None
+
+
+def scene_features(frame) -> SceneFeatures:
+    pixels = np.asarray(frame).astype(np.float32)
+    # np.histogram(bins=32, range=(0, 256)) と同じ (段の境目は 8 の倍数)
+    hist = np.bincount((pixels // 8).astype(np.int64).ravel(), minlength=32)
+    if min(pixels.shape[:2]) < 2:
+        # 幅か高さが 1 マスでは輪郭 (勾配) を求められないので、その項は 0 にする
+        edges = None
+    else:
+        gx, gy = np.gradient(pixels.mean(axis=2))
+        edges = np.sqrt(gx**2 + gy**2)
+    return SceneFeatures(pixels, hist, edges)
+
+
+def scene_score_features(a: SceneFeatures, b: SceneFeatures) -> float:
+    """0.5*SAD + 0.3*ヒストグラム差 + 0.2*エッジ差"""
+    sad = np.abs(a.pixels - b.pixels).mean()
+    hist_diff = np.abs(a.hist - b.hist).sum() / a.pixels.size * 255.0
+    edge_diff = 0.0 if a.edges is None or b.edges is None else np.abs(a.edges - b.edges).mean()
+    return 0.5 * sad + 0.3 * hist_diff + 0.2 * edge_diff
+
+
 def scene_score(a, b):
     """0.5*SAD + 0.3*ヒストグラム差 + 0.2*エッジ差"""
-    a = a.astype(np.float32)
-    b = b.astype(np.float32)
-    sad = np.abs(a - b).mean()
-
-    hist_a, _ = np.histogram(a, bins=32, range=(0, 256))
-    hist_b, _ = np.histogram(b, bins=32, range=(0, 256))
-    hist_diff = np.abs(hist_a - hist_b).sum() / a.size * 255.0
-
-    if min(a.shape[:2]) < 2:
-        # 幅か高さが 1 マスでは輪郭 (勾配) を求められないので、その項は 0 にする
-        edge_diff = 0.0
-    else:
-        gx_a, gy_a = np.gradient(a.mean(axis=2))
-        gx_b, gy_b = np.gradient(b.mean(axis=2))
-        edge_diff = np.abs(np.sqrt(gx_a**2 + gy_a**2) - np.sqrt(gx_b**2 + gy_b**2)).mean()
-
-    return 0.5 * sad + 0.3 * hist_diff + 0.2 * edge_diff
+    return scene_score_features(scene_features(a), scene_features(b))
 
 
 # --palette-weight-mask: マスクの白い所がこの割合より少ないコマは、重み付けせずに今のまま使う (人物がほぼいない場面)
@@ -317,9 +331,11 @@ def analyze_gops(frames, palette_for_gop=None, weight_masks=None, palette_weight
     masks = iter(weight_masks) if weight_masks is not None else None
     for i, frame in enumerate(frames):
         mask = next(masks, None) if masks is not None else None
+        features = scene_features(frame)
         if prev is not None:
             frames_since_last = i - boundaries[-1]
-            is_cut = scene_score(frame, prev) > SCENE_CUT_THRESHOLD and frames_since_last >= MIN_GOP_SIZE
+            is_cut = (scene_score_features(features, prev) > SCENE_CUT_THRESHOLD
+                      and frames_since_last >= MIN_GOP_SIZE)
             if is_cut or frames_since_last >= MAX_GOP_SIZE:
                 close_gop()
                 boundaries.append(i)
@@ -331,7 +347,7 @@ def analyze_gops(frames, palette_for_gop=None, weight_masks=None, palette_weight
             offset = i - boundaries[-1]
             if offset % AUTO_PALETTE_SAMPLE_STRIDE == 0 and len(samples) < AUTO_PALETTE_MAX_SAMPLES:
                 samples.append(weighted_sample(frame, mask, palette_weight))
-        prev = frame
+        prev = features
         count = i + 1
 
     if count == 0:
@@ -342,7 +358,7 @@ def analyze_gops(frames, palette_for_gop=None, weight_masks=None, palette_weight
 
 
 def make_auto_palette_builder(gpu, color_space="rgb", max_colors=AUTO_PALETTE_MAX_COLORS, candidates=None,
-                              flat_areas="off"):
+                              flat_areas="off", priority="size"):
     from mvcodec.auto_palette import generate_auto_palette
 
     candidates = AUTO_PALETTE_CANDIDATES if candidates is None else candidates
@@ -362,6 +378,7 @@ def make_auto_palette_builder(gpu, color_space="rgb", max_colors=AUTO_PALETTE_MA
                 samples, candidates, max_colors=max_colors, device=gpu.torch_device if gpu else None, sample_stride=1,
                 warn=lambda error: print(_tr("convert.palette_cpu_retry", error=error)), color_space=color_space,
                 **({"flat_areas": flat_areas} if flat_areas != "off" else {}),
+                **({"priority": priority} if priority != "size" else {}),
             )
         return cache[thumb_hash]
 
@@ -605,6 +622,10 @@ def parse_args(argv=None):
     parser.add_argument("--palette-space", default="rgb", choices=["rgb", "oklab"],
                         help="--palette auto で代表色を求め、ブロックを選ぶ色空間。oklab は人の目に近い色の差で選ぶ "
                              "(候補より少ない --palette-colors のときだけ結果が変わる。docs/research/palette_space.md)")
+    parser.add_argument("--palette-priority", default="size", choices=["size", "speed"],
+                        help="--palette auto の代表色の計算で重視するもの。size (既定) はデータが小さくなる K-Means (PyTorch "
+                             "があれば使う)。speed は PyTorch を読み込まず numpy で計算する (短い動画で数秒速いが、データは "
+                             "2 割ほど大きくなることがある)")
     parser.add_argument("--palette-weight-mask", default=None,
                         help="--palette auto で、この動画の白い所 (人物の範囲など。scripts/make_person_videos.py や Windows 版の "
                              "AI の切り抜きで作れる) の色を重く数えてパレットを選ぶ")
@@ -1049,7 +1070,7 @@ def main(argv=None):
     palette_flat_areas = args.flat_areas if args.dither_method in FLAT_AREA_DITHERS else "off"
     palette_builder = (make_auto_palette_builder(gpu, args.palette_space, args.palette_colors,
                                                  side_palette(AUTO_PALETTE_CANDIDATES) if volume else None,
-                                                 palette_flat_areas)
+                                                 palette_flat_areas, args.palette_priority)
                        if is_adaptive_palette else None)
     print(_tr("convert.analyzing"))
     weight_masks = None

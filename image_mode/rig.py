@@ -662,6 +662,12 @@ def build_rig(model, materials, motions=(), *, voxels: int = DEFAULT_VOXELS, ove
     return Rig(rest, kept, parents, target, members_v, members_p, poser.rest.copy(), list(poser.names), checked, fine)
 
 
+def with_texels(rig: Rig, model, materials, texels: int) -> Rig:
+    """rig (build_rig の結果) の板の画素の細かさだけを texels にした Rig。部品とボーンは同じ格子なのでそのまま使い、
+    細かい表面の色 (fine) だけを作り直す。build_rig(..., texels=texels) と同じ結果 (作り直しで重い部分を省く)。"""
+    return replace(rig, fine=fine_surface(model, materials, rig.grid, texels))
+
+
 def bone_name(bone: int) -> str:
     """geometry のボーンの名前 (PMX の名前は日本語が多いので、番号で付ける)。"""
     return f"b{bone}"

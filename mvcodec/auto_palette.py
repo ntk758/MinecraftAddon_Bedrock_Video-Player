@@ -23,10 +23,14 @@ MIX_STEPS = 8
 REFINE_COLORS = 800
 REFINE_TRIES = 60
 REFINE_MIN_GAIN = 0.002
+# 自動パレットの計算の重視するもの (convert.py --palette-priority)。size は今までどおり (PyTorch があれば PyTorch の
+# K-Means。データが小さい)。speed は PyTorch を読み込まず numpy の K-Means で選ぶ (ブラウザ版と同じ経路)。
+# 128×72・30 秒で 7.4 → 5.1 秒、frames.js は +21% (docs/superpowers/specs/2026-12-06-gpu-pack-build-design.md の 8 章の 7)
+PALETTE_PRIORITIES = ("size", "speed")
 
 
 def generate_auto_palette(frames_iter, all_blocks, max_colors=110, device=None, sample_stride=10, seed=0, warn=None,
-                          color_space="rgb", flat_areas="off"):
+                          color_space="rgb", flat_areas="off", priority="size"):
     """
     動画のフレーム群から代表色を抽出し、all_blocksの中から最適なMinecraftブロックを選出する。
     device は torch のデバイス (CUDA / ROCm / DirectML)。None なら CPU で計算する。
@@ -37,7 +41,10 @@ def generate_auto_palette(frames_iter, all_blocks, max_colors=110, device=None, 
     flat_areas ("smooth" / "balance"。mvcodec/color.py の FLAT_AREA_SETTINGS) を渡すと、代表色ごとに、平らな面を塗るための
     模様の少ないブロックと、それと混ぜて代表色に合わせる色の近い相手を先に入れる (_flat_blocks_for_color)。
     "off" は今までと同じ結果。
+    priority は PALETTE_PRIORITIES のどれか。"speed" なら PyTorch を読み込まず numpy で計算する (device は使わない)。
     """
+    if priority not in PALETTE_PRIORITIES:
+        raise ValueError(f"priority は {PALETTE_PRIORITIES} のどれか: {priority!r}")
     rng = np.random.default_rng(seed)
     sampled_pixels = []
     # 最初の数十フレームからピクセルをサンプリング
@@ -60,6 +67,8 @@ def generate_auto_palette(frames_iter, all_blocks, max_colors=110, device=None, 
     flat = FLAT_AREA_SETTINGS.get(flat_areas)
     
     try:
+        if priority == "speed":
+            raise ImportError("speed では PyTorch を読み込まない")
         import torch  # noqa: F401
     except ImportError:
         # PyTorch が無いとき (ブラウザ版の Pyodide など) は、同じ K-Means を numpy で計算する。以前は「一番近いブロックを

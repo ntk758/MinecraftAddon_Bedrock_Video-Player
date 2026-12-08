@@ -39,7 +39,8 @@ def default_settings() -> dict:
             "figure": True, "rendered": False, "block": False,
             "render_preset": DEFAULT_RENDER, "clip_start": 0.0, "clip_seconds": DEFAULT_CLIP_SECONDS,
             "edges": True, "shadows": True, "background": DEFAULT_BACKGROUND,
-            "detail": DEFAULT_DETAIL, "mesh_writer": "plates", "expressions": True, "physics": DEFAULT_PHYSICS}
+            "detail": DEFAULT_DETAIL, "mesh_writer": "plates", "expressions": True, "physics": DEFAULT_PHYSICS,
+            "gpu_fast": False}
 
 
 def validate(settings: dict, song_seconds: float | None = None) -> str | None:
@@ -102,7 +103,8 @@ def glass_settings(settings: dict) -> dict:
             "clip_start": float(settings.get("clip_start", 0.0)),
             "clip_seconds": float(settings.get("clip_seconds", DEFAULT_CLIP_SECONDS)),
             "edges": bool(settings.get("edges", True)), "shadows": bool(settings.get("shadows", True)),
-            "background": settings.get("background") or DEFAULT_BACKGROUND}
+            "background": settings.get("background") or DEFAULT_BACKGROUND,
+            "gpu_fast": bool(settings.get("gpu_fast", False))}
 
 
 class MmdDialog(tk.Toplevel):
@@ -140,6 +142,7 @@ class MmdDialog(tk.Toplevel):
         self.background = settings["background"] or DEFAULT_BACKGROUND
         self.estimate_text = tk.StringVar(value="")
         self.expressions = tk.BooleanVar(value=settings["expressions"])
+        self.gpu_fast = tk.BooleanVar(value=bool(settings.get("gpu_fast", False)))
         self.detail_labels = [tr(f"mmd.detail.{key}") for key in DETAILS]
         self.physics_labels = [tr(f"mmd.physics.{key}") for key in PHYSICS]
         self.detail = tk.StringVar(value=self.detail_labels[DETAILS.index(settings["detail"])])
@@ -216,6 +219,11 @@ class MmdDialog(tk.Toplevel):
                      width=28).grid(row=1, column=1, sticky="w", padx=6, pady=(4, 0))
         ttk.Checkbutton(options, text=tr("mmd.expressions"), variable=self.expressions).grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        # GPU で速く作る: 動画に描く (GPU の描き手) と人物 (姿勢のまとめ計算) の両方に効く
+        self.gpu_fast_check = ttk.Checkbutton(options, text=tr("mmd.gpu_fast"), variable=self.gpu_fast)
+        self.gpu_fast_check.grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Label(options, text=tr("mmd.gpu_fast_note"), wraplength=480, foreground="#555").grid(
+            row=6, column=0, columnspan=2, sticky="w", padx=(24, 0))
         # なめらか (三角形) を選んだときだけ出す: poly_mesh のチェックと注意
         self.polymesh_check = ttk.Checkbutton(options, text=tr("mmd.polymesh"), variable=self.polymesh)
         self.polymesh_notice = ttk.Label(options, text=tr("mmd.polymesh_notice"), wraplength=480, foreground="#555")
@@ -338,7 +346,8 @@ class MmdDialog(tk.Toplevel):
                 "detail": DETAILS[self.detail_labels.index(self.detail.get())],
                 "mesh_writer": "polymesh" if self.polymesh.get() else "plates",
                 "expressions": bool(self.expressions.get()),
-                "physics": PHYSICS[self.physics_labels.index(self.physics.get())]}
+                "physics": PHYSICS[self.physics_labels.index(self.physics.get())],
+                "gpu_fast": bool(self.gpu_fast.get())}
 
     def _accept(self):
         settings = self.settings()
