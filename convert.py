@@ -269,8 +269,9 @@ class SceneFeatures(NamedTuple):
 
 def scene_features(frame) -> SceneFeatures:
     pixels = np.asarray(frame).astype(np.float32)
-    # np.histogram(bins=32, range=(0, 256)) と同じ (段の境目は 8 の倍数)
-    hist = np.bincount((pixels // 8).astype(np.int64).ravel(), minlength=32)
+    # np.histogram(bins=32, range=(0, 256)) と同じ (段の境目は 8 の倍数)。段の番号は 0〜31 なので uint8 にする
+    # (int64 だと 32 ビットのブラウザ版 (Pyodide) の bincount が受け取れない)
+    hist = np.bincount((pixels // 8).astype(np.uint8).ravel(), minlength=32)
     if min(pixels.shape[:2]) < 2:
         # 幅か高さが 1 マスでは輪郭 (勾配) を求められないので、その項は 0 にする
         edges = None
