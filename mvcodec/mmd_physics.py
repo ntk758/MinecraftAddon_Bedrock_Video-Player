@@ -108,15 +108,24 @@ def quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
                      aw * bw - ax * bx - ay * by - az * bz], axis=-1)
 
 
+def cross3(a, b) -> np.ndarray:
+    """np.cross(a, b) (最後の軸が 3) と同じ式・同じ項の順の書き下し。結果はバイト単位で同じ。np.cross は呼ぶたびに配列の
+    向きを直す前処理 (moveaxis など) が重く、物理の時間の大半がそこだった (設計書の 3.7 節、Tda 5 秒で −12%)。"""
+    a, b = np.broadcast_arrays(np.asarray(a), np.asarray(b))
+    a0, a1, a2 = a[..., 0], a[..., 1], a[..., 2]
+    b0, b1, b2 = b[..., 0], b[..., 1], b[..., 2]
+    return np.stack([a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0], axis=-1)
+
+
 def rotation_between(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """単位ベクトル a (..., 3) を b へ向ける最小の回転の四元数 (..., 4)。正反対のときは a に垂直な軸で 180 度。"""
     dot = np.clip(np.sum(a * b, axis=-1), -1.0, 1.0)
-    axis = np.cross(a, b)
+    axis = cross3(a, b)
     q = np.concatenate([axis, (1.0 + dot)[..., None]], axis=-1)
     opposite = dot < -1 + 1e-9
     if np.any(opposite):
         other = np.where(np.abs(a[..., :1]) < 0.9, np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
-        perpendicular = np.cross(a, other)
+        perpendicular = cross3(a, other)
         q = np.where(opposite[..., None], np.concatenate([perpendicular, np.zeros(a.shape[:-1] + (1,))], axis=-1), q)
     return q / np.linalg.norm(q, axis=-1, keepdims=True)
 
@@ -363,13 +372,13 @@ class ChainPhysics:
             limit = np.where(self.locked[level], 0.0, self.max_angle[level])
             over = np.arccos(cos_angle) > limit + 1e-9
             if np.any(over):
-                axis = np.cross(want[over], have[over])
+                axis = cross3(want[over], have[over])
                 bad = np.linalg.norm(axis, axis=1) < 1e-9
-                axis[bad] = np.cross(want[over][bad], np.array([1.0, 0.0, 0.0]))
+                axis[bad] = cross3(want[over][bad], np.array([1.0, 0.0, 0.0]))
                 axis = _normalize(axis)
                 a = limit[over]
                 w = want[over]
-                rotated = (w * np.cos(a)[:, None] + np.cross(axis, w) * np.sin(a)[:, None]
+                rotated = (w * np.cos(a)[:, None] + cross3(axis, w) * np.sin(a)[:, None]
                            + axis * np.sum(axis * w, axis=1)[:, None] * (1 - np.cos(a))[:, None])
                 have[over] = rotated
             # 3. 長さ
@@ -448,8 +457,8 @@ def quat_rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
     """四元数 q (..., 4) で v (..., 3) を回す。"""
     u = q[..., :3]
     w = q[..., 3:4]
-    t = 2.0 * np.cross(u, v)
-    return v + w * t + np.cross(u, t)
+    t = 2.0 * cross3(u, v)
+    return v + w * t + cross3(u, t)
 
 
 def quat_from_matrix(m: np.ndarray) -> np.ndarray:
@@ -719,16 +728,16 @@ class RigidPhysics:
         q1, q2 = self.q[i1], self.q[i2]
         r1 = p1 - self.x[i1]
         r2 = p2 - self.x[i2]
-        rn1 = np.cross(r1, n)
-        rn2 = np.cross(r2, n)
+        rn1 = cross3(r1, n)
+        rn2 = cross3(r2, n)
         w1 = self.inv_mass[i1] + np.sum(rn1 * self._apply_inverse_inertia(i1, q1, rn1), axis=1)
         w2 = self.inv_mass[i2] + np.sum(rn2 * self._apply_inverse_inertia(i2, q2, rn2), axis=1)
         lam = c / np.maximum(w1 + w2 + compliance / (h * h), 1e-12)
         p = n * lam[:, None]
         self.x[i1] += p * self.inv_mass[i1, None]
         self.x[i2] -= p * self.inv_mass[i2, None]
-        a1 = self._apply_inverse_inertia(i1, q1, np.cross(r1, p))
-        a2 = self._apply_inverse_inertia(i2, q2, np.cross(r2, p))
+        a1 = self._apply_inverse_inertia(i1, q1, cross3(r1, p))
+        a2 = self._apply_inverse_inertia(i2, q2, cross3(r2, p))
         zero = np.zeros((len(i1), 1))
         self.q[i1] = _normalize_quat(q1 + 0.5 * quat_mul(np.concatenate([a1, zero], axis=1), q1))
         self.q[i2] = _normalize_quat(q2 - 0.5 * quat_mul(np.concatenate([a2, zero], axis=1), q2))
@@ -858,17 +867,41 @@ def Physics(model, poser, preset: Preset | str = DEFAULT_PRESET, frame_rate: flo
     return ChainPhysics(model, poser, preset, frame_rate)
 
 
+# simulate(batched=True) と rig_anim.pose_song(batched=True) がまとめて計算するコマの数 (骨 500 本で 1 回 約 60 MB)
+POSE_CHUNK = 256
+
+
 def simulate(model, poser, tracks, frames, preset: Preset | str | None = DEFAULT_PRESET, morph_bones=None,
-             progress=None, frame_rate: float = FRAME_RATE):
+             progress=None, frame_rate: float = FRAME_RATE, batched: bool = False, on_frame=None):
     """踊りの各フレーム (MMD のフレーム番号の並び。1 秒 frame_rate コマで並んでいること) の姿勢 (F, B, 4, 4) を、物理で
     揺らして求める。preset が None なら物理なし。morph_bones はフレーム → ボーンモーフ (morph_bone_offsets) の関数。
-    物理の剛体が無いモデルでは、物理なしと同じ姿勢。"""
+    物理の剛体が無いモデルでは、物理なしと同じ姿勢。
+    batched なら、物理の前のボーンを POSE_CHUNK コマずつまとめて計算する (Poser.pose_many_before_physics。速い。
+    結果は丸めの差だけ違う)。物理と「物理後」のボーンは今までどおりコマの順に 1 コマずつ。
+    on_frame (コマの番号, 姿勢 (B, 4, 4)) は、各コマの姿勢を出したすぐ後に呼ぶ (描くのを姿勢の計算と重ねる)。"""
     physics = Physics(model, poser, preset, frame_rate) if preset is not None else None
     out = np.empty((len(frames), poser.count, 4, 4), np.float32)
+    if batched:
+        frames = list(frames)
+        for start in range(0, len(frames), POSE_CHUNK):
+            chunk = frames[start:start + POSE_CHUNK]
+            offsets = [morph_bones(frame) for frame in chunk] if morph_bones else None
+            state = poser.pose_many_before_physics(tracks, np.asarray(chunk, np.float64), bone_offsets=offsets)
+            for k in range(len(chunk)):
+                number = start + k
+                callback = physics.callback(settle=number == 0) if physics is not None and physics.enabled else None
+                out[number] = poser.finish_pose(state, k, physics=callback)
+                if on_frame:
+                    on_frame(number, out[number])
+                if progress:
+                    progress(number + 1, len(frames))
+        return out
     for number, frame in enumerate(frames):
         offsets = morph_bones(frame) if morph_bones else None
         callback = physics.callback(settle=number == 0) if physics is not None and physics.enabled else None
         out[number] = poser.pose(tracks, float(frame), bone_offsets=offsets, physics=callback)
+        if on_frame:
+            on_frame(number, out[number])
         if progress:
             progress(number + 1, len(frames))
     return out

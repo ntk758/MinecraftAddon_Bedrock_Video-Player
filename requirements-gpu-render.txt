@@ -1,0 +1,4 @@
+# MMD の描いた動画 (Rendered Mode) を GPU で描くとき (render_mmd.py --renderer gpu) だけ要る、選べる追加の依存。
+# 製品の requirements.txt には入れない (docs/superpowers/specs/2026-12-06-gpu-pack-build-design.md の 8 章の 2)。
+# wgpu-py: WebGPU の Python 版 (BSD-2 条項)。Windows では Vulkan か D3D12 の上で動く。
+wgpu>=0.33,<0.34

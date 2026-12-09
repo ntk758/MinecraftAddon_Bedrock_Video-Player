@@ -681,13 +681,22 @@ class ShadowMap:
     grid: int              # PCF の格子の 1 辺の点の数
 
 
-def build_shadow_map(meshes, camera: Camera, settings: RenderSettings, width: int, height: int) -> ShadowMap | None:
-    """meshes ([(Scene, 頂点, 法線)…]) の、影を落とす材質 (FLAG_SHADOW_CASTER) を、光の向きから見た深さの地図にする。
+@dataclass
+class ShadowFrame:
+    """影の地図の向き・範囲・細かさ (build_shadow_map と GPU の描き手が同じものを使う)。casters は
+    [(meshes の番号, 影を落とす面の番号, 頂点の q (V, 3))…]。"""
+    basis: np.ndarray
+    origin: np.ndarray
+    texel: float
+    nx: int
+    ny: int
+    radius: int
+    grid: int
+    casters: list
 
-    地図はモデル (1 つ目) の影を落とす頂点の範囲に合わせ、細かさは画面の 1 画素の大きさに合わせる
-    (近づいても遠くても、解像度を変えても、影の縁の細かさが同じ)。width・height は描く大きさ (縮める前)。
-    影を落とすものが無ければ None。
-    """
+
+def shadow_frame(meshes, camera: Camera, settings: RenderSettings, height: int) -> ShadowFrame | None:
+    """build_shadow_map の前半: 地図の向き・範囲・細かさを決める。影を落とすものが無ければ None。"""
     factor, grid = _shadow_quality(settings.shadow_quality)
     light = _unit(settings.light_direction)
     right = np.cross([0.0, 1.0, 0.0], light)
@@ -722,6 +731,21 @@ def build_shadow_map(meshes, camera: Camera, settings: RenderSettings, width: in
     origin = np.floor(lo[:2] / texel) * texel - pad * texel
     nx = int(math.ceil((hi[0] - origin[0]) / texel)) + pad + 1
     ny = int(math.ceil((hi[1] - origin[1]) / texel)) + pad + 1
+    return ShadowFrame(basis, origin, texel, nx, ny, radius, grid, casters)
+
+
+def build_shadow_map(meshes, camera: Camera, settings: RenderSettings, width: int, height: int) -> ShadowMap | None:
+    """meshes ([(Scene, 頂点, 法線)…]) の、影を落とす材質 (FLAG_SHADOW_CASTER) を、光の向きから見た深さの地図にする。
+
+    地図はモデル (1 つ目) の影を落とす頂点の範囲に合わせ、細かさは画面の 1 画素の大きさに合わせる
+    (近づいても遠くても、解像度を変えても、影の縁の細かさが同じ)。width・height は描く大きさ (縮める前)。
+    影を落とすものが無ければ None。
+    """
+    frame = shadow_frame(meshes, camera, settings, height)
+    if frame is None:
+        return None
+    basis, origin, texel, nx, ny = frame.basis, frame.origin, frame.texel, frame.nx, frame.ny
+    radius, grid, casters = frame.radius, frame.grid, frame.casters
     zmap = np.full(nx * ny, np.inf, np.float32)
     for index, faces, q in casters:
         scene = meshes[index][0]

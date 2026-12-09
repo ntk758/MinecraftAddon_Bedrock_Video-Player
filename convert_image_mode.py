@@ -9,6 +9,7 @@ import argparse
 import io
 import json
 import math
+import os
 import re
 import sys
 import uuid
@@ -229,6 +230,23 @@ def sheet_file(image: Image.Image, sheet_format: str = "png", png_optimize: bool
     return (SHEET_EXTENSIONS["png"], png) if len(png) <= len(jpeg) else (SHEET_EXTENSIONS["jpeg"], jpeg)
 
 
+# シートの書き出し (PNG・JPEG の圧縮) を並べる数。Pillow の圧縮は GIL を外すので、スレッドで速くなる (出力は同じ)
+SHEET_WORKERS = min(8, os.cpu_count() or 1)
+
+
+def encode_sheets(sheets: list[Image.Image], sheet_format: str = "png", png_optimize: bool = False,
+                  jpeg_quality: int = DEFAULT_JPEG_QUALITY, workers: int | None = None) -> list[tuple[str, bytes]]:
+    """シートを sheet_file で書き出す。workers 本のスレッドで並べ、入力と同じ順で返す (1 本で書いたのと同じバイト列)。"""
+    sheets = list(sheets)
+    workers = SHEET_WORKERS if workers is None else workers
+    if workers <= 1 or len(sheets) <= 1:
+        return [sheet_file(s, sheet_format, png_optimize, jpeg_quality) for s in sheets]
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(sheets))) as pool:
+        return list(pool.map(lambda s: sheet_file(s, sheet_format, png_optimize, jpeg_quality), sheets))
+
+
 def png_bytes(image: Image.Image, optimize: bool = False) -> bytes:
     """シートの PNG。optimize なら Pillow の最適化 (compress_level 9) で 4% ほど小さくなるが、5 倍ほど遅い。"""
     out = io.BytesIO()
@@ -411,8 +429,8 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
     # 4. パックを組む
     sheet_kinds = {}
     for video in videos:
-        for number, sheet in enumerate(sheets_of[video["id"]]):
-            extension, data = sheet_file(sheet, sheet_format, png_optimize, jpeg_quality)
+        encoded = encode_sheets(sheets_of[video["id"]], sheet_format, png_optimize, jpeg_quality)
+        for number, (extension, data) in enumerate(encoded):
             sheet_kinds[extension] = sheet_kinds.get(extension, 0) + 1
             put(f"RP/textures/bvp_image/{video['id']}/sheet_{number}.{extension}", data)
     for relative, content in rp_files(videos, namespace).items():
@@ -609,8 +627,7 @@ def build_glass_files(entries: list[dict], *, namespace: str, pack_name: str, ma
             except ValueError as error:
                 raise ConvertError(f"[{video_id}] {error}") from None
             vid_paths = [f"textures/bvp_image/{video_id}/sheet_{n}" for n in range(layout["sheets"])]
-            for number, sheet in enumerate(sheets):
-                extension, data = sheet_file(sheet, sheet_format, png_optimize, jpeg_quality)
+            for number, (extension, data) in enumerate(encode_sheets(sheets, sheet_format, png_optimize, jpeg_quality)):
                 put(f"RP/{vid_paths[number]}.{extension}", data)
             layouts.append({"sheet_width": layout["sheet_width"], "sheet_height": layout["sheet_height"],
                             "sheets": layout["sheets"]})
@@ -1120,14 +1137,17 @@ def figure_resolution(args: argparse.Namespace, detail: str | None = None) -> tu
 
 def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namespace, temp: Path, log=print, *,
                     motion=None, audio=None, case=None, face_motions=None, physics=None, expressions=None,
-                    detail=None, camera_motion=None, mesh_writer=None) -> dict:
+                    detail=None, camera_motion=None, mesh_writer=None, pose=None) -> dict:
     """MMD のモデル (.pmx) から、骨で動かす人物の build_glass_files の entry を作る。motion は踊り (.vmd)、audio は曲
     (再生の長さになる)、case は glass.CaseOptions か None。細かさなどは args (--figure-detail など) のもの。
     face_motions (表情・口の VMD のリスト)・physics (off・light・standard・full)・expressions (表情を使うか)・
     detail (細かさ。"mesh" はなめらか (三角形))・mesh_writer (plates・polymesh) は、渡せば args の代わりに使う
     (Windows 版の画面で、人物ごとに選ぶ)。detail が "mesh" か --figure-shape mesh なら三角形の人物
-    (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。"""
+    (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。pose (sequential・batched) は姿勢の計算の仕方 (None なら
+    args.pose)。"""
     from image_mode import glass_rp, planes, rig_anim
+
+    batched = (pose or getattr(args, "pose", None) or "sequential") == "batched"
 
     log(MMD_NOTICE)
     seconds = None
@@ -1178,7 +1198,8 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
                 figure_blocks=args.figure_blocks, writer=writer, sheet=sheet, shade=args.lighting == "bright",
                 seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
                 face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
-                expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None)
+                expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
+                batched=batched)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
         return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1194,7 +1215,8 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
             mapping=args.face_mapping or planes.DEFAULT_MAPPING, max_sheet=max_sheet, gutter=args.gutter, log=log,
             texels=texels, face_vmds=face_motions, expressions=expressions,
             physics=None if physics == "off" else physics,
-            expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None)
+            expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
+            batched=batched)
     except (OSError, ValueError) as error:
         raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
     return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1279,7 +1301,8 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
                                     motion=figure.get("motion"), audio=figure.get("audio"), case=case,
                                     face_motions=figure.get("face_motions"), physics=figure.get("physics"),
                                     expressions=figure.get("expressions"), detail=figure.get("detail"),
-                                    camera_motion=figure.get("camera_motion"), mesh_writer=figure.get("mesh_writer"))
+                                    camera_motion=figure.get("camera_motion"), mesh_writer=figure.get("mesh_writer"),
+                                    pose=figure.get("pose"))
             entries.append(entry)
             sheet = entry["figure"]
             reserved += sheet["sheet_width"] * sheet["sheet_height"] * len(sheet["sheets"]) * 4
@@ -1633,6 +1656,9 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
                                   "Microsoft が廃止予定の機能で、PC だけで確かめています)")
     glass_group.add_argument("--figure-mesh-sheet", type=int, choices=MESH_SHEETS, default=DEFAULT_MESH_SHEET,
                              help="なめらか (三角形) のテクスチャの 1 辺の画素 (既定 2048。細かさはこれに入る一番細かい値)")
+    glass_group.add_argument("--pose", choices=("sequential", "batched"), default="sequential",
+                             help="MMD の人物の姿勢の計算: sequential (1 コマずつ。既定)・batched (全コマの姿勢をまとめて"
+                                  "計算する。速い。結果は丸めの差だけ違う)")
     glass_group.add_argument("--face-motion", action="append", default=None, metavar="VMD",
                              help="MMD の人物の表情・口の動き (.vmd)。何個でも。--motion の VMD の表情のキーも使う")
     glass_group.add_argument("--camera-motion", default=None, metavar="VMD",

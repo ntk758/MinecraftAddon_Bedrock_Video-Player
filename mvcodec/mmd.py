@@ -17,6 +17,7 @@
 """
 import math
 import struct
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -752,6 +753,59 @@ def _axis_angle(axis, angle):
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 
 
+# --- コマ方向にまとめた版 (Poser.pose_many)。上の関数と同じ式・同じ項の順で、先頭の軸をコマにする ---
+
+def _quat_mul_many(a, b):
+    ax, ay, az, aw = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    bx, by, bz, bw = b[..., 0], b[..., 1], b[..., 2], b[..., 3]
+    return np.stack([aw * bx + ax * bw + ay * bz - az * by,
+                     aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw,
+                     aw * bw - ax * bx - ay * by - az * bz], axis=-1)
+
+
+def _quat_matrix_many(q):
+    x, y, z, w = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
+    rows = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+    return np.stack([np.stack(row, axis=-1) for row in rows], axis=-2)
+
+
+def _slerp_many(a, b, t):
+    """_slerp の (F, 4) 版 (t は数)。a は (4,) でも (F, 4) でもよい。"""
+    a = np.broadcast_to(a, b.shape)
+    dot = np.einsum("fi,fi->f", a, b)
+    flip = dot < 0
+    b = np.where(flip[:, None], -b, b)
+    dot = np.where(flip, -dot, dot)
+    near = dot > 0.9995
+    out = np.empty_like(b)
+    if near.any():
+        q = a[near] + t * (b[near] - a[near])
+        out[near] = q / np.linalg.norm(q, axis=1, keepdims=True)
+    far = ~near
+    if far.any():
+        theta = np.arccos(dot[far])
+        out[far] = ((np.sin((1 - t) * theta)[:, None] * a[far] + np.sin(t * theta)[:, None] * b[far])
+                    / np.sin(theta)[:, None])
+    return out
+
+
+@dataclass
+class PoseState:
+    """Poser.pose_many_before_physics の結果。どれも先頭の軸がコマ (F, B, …)。stop は self.order の中の、最初の
+    「物理後」のボーンの位置 (そこから後は finish_pose でコマごとに計算する)。"""
+    motion_rot: np.ndarray
+    motion_pos: np.ndarray
+    local_rot: np.ndarray
+    local_pos: np.ndarray
+    g_rot: np.ndarray
+    g_pos: np.ndarray
+    stop: int
+    use_ik: bool = True
+
+
 class Poser:
     """モデルの姿勢を求める。pose(tracks, frame) は各ボーンの、初期姿勢からの変形の行列 (B, 4, 4) を返す。"""
 
@@ -825,19 +879,29 @@ class Poser:
                 physics_done = True
             if i in overridden:
                 continue
-            # 付与: 元のボーンの回転 (付与・IK を含む) を割合だけ足す。変形階層の順に処理するので、IK で曲げた
-            # ボーンを元にする「足D」なども IK の後に計算される
-            source = bone["append_parent"]
-            if 0 <= source < n and bone["flags"] & BONE_APPEND_ROTATE:
-                local_rot[i] = _quat_mul(_slerp(IDENTITY, local_rot[source], bone["append_ratio"]), motion_rot[i])
-            if 0 <= source < n and bone["flags"] & BONE_APPEND_TRANSLATE:
-                local_pos[i] = motion_pos[i] + local_pos[source] * bone["append_ratio"]
-            self._update_global(i, local_rot, local_pos, g_rot, g_pos)
-            if bone["ik"] is not None and use_ik:
-                self._solve_ik(i, bone["ik"], local_rot, local_pos, g_rot, g_pos)
+            self._bone_step(i, motion_rot, motion_pos, local_rot, local_pos, g_rot, g_pos, use_ik)
         if not physics_done:
             self._apply_physics(physics, g_rot, g_pos, local_rot, local_pos)
-        # 初期姿勢からの変形: 点 x (初期姿勢の座標) → R (x - rest) + g_pos
+        return self._skin(g_rot, g_pos)
+
+    def _bone_step(self, i, motion_rot, motion_pos, local_rot, local_pos, g_rot, g_pos, use_ik):
+        """pose の骨 1 本ぶん (1 コマ)。"""
+        bone = self.model.bones[i]
+        n = self.count
+        # 付与: 元のボーンの回転 (付与・IK を含む) を割合だけ足す。変形階層の順に処理するので、IK で曲げた
+        # ボーンを元にする「足D」なども IK の後に計算される
+        source = bone["append_parent"]
+        if 0 <= source < n and bone["flags"] & BONE_APPEND_ROTATE:
+            local_rot[i] = _quat_mul(_slerp(IDENTITY, local_rot[source], bone["append_ratio"]), motion_rot[i])
+        if 0 <= source < n and bone["flags"] & BONE_APPEND_TRANSLATE:
+            local_pos[i] = motion_pos[i] + local_pos[source] * bone["append_ratio"]
+        self._update_global(i, local_rot, local_pos, g_rot, g_pos)
+        if bone["ik"] is not None and use_ik:
+            self._solve_ik(i, bone["ik"], local_rot, local_pos, g_rot, g_pos)
+
+    def _skin(self, g_rot, g_pos):
+        """初期姿勢からの変形: 点 x (初期姿勢の座標) → R (x - rest) + g_pos"""
+        n = self.count
         skin = np.zeros((n, 4, 4))
         for i in range(n):
             rot = _quat_matrix(g_rot[i])
@@ -845,6 +909,168 @@ class Poser:
             skin[i, :3, 3] = g_pos[i] - rot @ self.rest[i]
             skin[i, 3, 3] = 1
         return skin
+
+    def pose_many(self, tracks, frames, bone_offsets=None, use_ik=True):
+        """pose(tracks, f, bone_offsets=bone_offsets[k], use_ik=use_ik) を frames の全コマで計算した (F, B, 4, 4)。
+        骨ごとの計算をコマ方向の配列でまとめて行う (物理なし)。値は pose と丸めの差だけ違う。
+        bone_offsets はコマごとの morph_bone_offsets の結果のリスト (無いコマは None)。"""
+        frames = np.asarray(frames, np.float64).reshape(-1)
+        count = len(frames)
+        motion_rot, motion_pos = self._motion_many(tracks, frames, bone_offsets)
+        local_rot = motion_rot.copy()
+        local_pos = motion_pos.copy()
+        g_rot = np.tile(IDENTITY, (count, self.count, 1))
+        g_pos = np.zeros((count, self.count, 3))
+        state = (local_rot, local_pos, g_rot, g_pos)
+        for i in self.order:
+            self._bone_many(i, motion_rot, motion_pos, state, use_ik)
+        return self._skin_many(g_rot, g_pos)
+
+    def pose_many_before_physics(self, tracks, frames, bone_offsets=None, use_ik=True) -> "PoseState":
+        """pose の前半 (「物理後」の印の無いボーン) を frames の全コマでまとめて計算する。後半は finish_pose でコマごとに。"""
+        frames = np.asarray(frames, np.float64).reshape(-1)
+        count = len(frames)
+        motion_rot, motion_pos = self._motion_many(tracks, frames, bone_offsets)
+        state = PoseState(motion_rot, motion_pos, motion_rot.copy(), motion_pos.copy(),
+                          np.tile(IDENTITY, (count, self.count, 1)), np.zeros((count, self.count, 3)),
+                          self.physics_stop(), use_ik)
+        arrays = (state.local_rot, state.local_pos, state.g_rot, state.g_pos)
+        for i in self.order[:state.stop]:
+            self._bone_many(i, motion_rot, motion_pos, arrays, use_ik)
+        return state
+
+    def physics_stop(self) -> int:
+        """self.order の中の、最初の「物理後」のボーンの位置 (無ければ len(order))。"""
+        bones = self.model.bones
+        return next((k for k, i in enumerate(self.order) if bones[i]["flags"] & BONE_AFTER_PHYSICS), len(self.order))
+
+    def finish_pose(self, state: "PoseState", number: int, physics=None) -> np.ndarray:
+        """pose_many_before_physics の結果のコマ number を、pose の後半 (物理を呼ぶ所から後) まで進めた (B, 4, 4)。"""
+        motion_rot, motion_pos = state.motion_rot[number], state.motion_pos[number]
+        local_rot, local_pos = state.local_rot[number].copy(), state.local_pos[number].copy()
+        g_rot, g_pos = state.g_rot[number].copy(), state.g_pos[number].copy()
+        overridden = self._apply_physics(physics, g_rot, g_pos, local_rot, local_pos) if physics is not None else {}
+        for i in self.order[state.stop:]:
+            if i in overridden:
+                continue
+            self._bone_step(i, motion_rot, motion_pos, local_rot, local_pos, g_rot, g_pos, state.use_ik)
+        return self._skin(g_rot, g_pos)
+
+    def _motion_many(self, tracks, frames, bone_offsets):
+        """踊りの値 (F, B, 4)・(F, B, 3)。キーの補間はコマごとに sample_track (pose と同じ値)。"""
+        count, n = len(frames), self.count
+        motion_rot = np.tile(IDENTITY, (count, n, 1))
+        motion_pos = np.zeros((count, n, 3))
+        for i, name in enumerate(self.names):
+            keys = tracks.get(name)
+            if keys:
+                for k, frame in enumerate(frames):
+                    motion_pos[k, i], motion_rot[k, i] = sample_track(keys, frame)
+        if bone_offsets is not None:
+            for k, offsets in enumerate(bone_offsets):
+                for i, (move, turn) in (offsets or {}).items():
+                    if 0 <= i < n:
+                        motion_pos[k, i] = motion_pos[k, i] + move
+                        motion_rot[k, i] = _quat_mul(motion_rot[k, i], turn)
+        return motion_rot, motion_pos
+
+    def _bone_many(self, i, motion_rot, motion_pos, state, use_ik):
+        """pose の骨 1 本ぶん (付与 → 全体の位置 → IK) を全コマで。"""
+        local_rot, local_pos, _g_rot, _g_pos = state
+        bone = self.model.bones[i]
+        n = self.count
+        source = bone["append_parent"]
+        if 0 <= source < n and bone["flags"] & BONE_APPEND_ROTATE:
+            local_rot[:, i] = _quat_mul_many(_slerp_many(IDENTITY, local_rot[:, source], bone["append_ratio"]),
+                                             motion_rot[:, i])
+        if 0 <= source < n and bone["flags"] & BONE_APPEND_TRANSLATE:
+            local_pos[:, i] = motion_pos[:, i] + local_pos[:, source] * bone["append_ratio"]
+        self._update_global_many(i, state)
+        if bone["ik"] is not None and use_ik:
+            self._solve_ik_many(i, bone["ik"], state)
+
+    def _skin_many(self, g_rot, g_pos):
+        count, n = g_rot.shape[:2]
+        skin = np.zeros((count, n, 4, 4))
+        rot = _quat_matrix_many(g_rot)
+        skin[:, :, :3, :3] = rot
+        skin[:, :, :3, 3] = g_pos - np.einsum("fbij,bj->fbi", rot, self.rest)
+        skin[:, :, 3, 3] = 1
+        return skin
+
+    def _update_global_many(self, i, state, rows=None):
+        """_update_global の全コマ版。rows (コマの番号の配列) があれば、そのコマだけ。"""
+        local_rot, local_pos, g_rot, g_pos = state
+        rows = slice(None) if rows is None else rows
+        p = self.parent[i]
+        offset = self.rest[i] - (self.rest[p] if p >= 0 else 0) + local_pos[rows, i]
+        if p >= 0:
+            parent_rot = g_rot[rows, p]
+            g_rot[rows, i] = _quat_mul_many(parent_rot, local_rot[rows, i])
+            g_pos[rows, i] = g_pos[rows, p] + np.einsum("fij,fj->fi", _quat_matrix_many(parent_rot), offset)
+        else:
+            g_rot[rows, i] = local_rot[rows, i]
+            g_pos[rows, i] = offset
+
+    def _update_subtree_many(self, i, state, rows):
+        stack = [i]
+        while stack:
+            j = stack.pop()
+            self._update_global_many(j, state, rows)
+            stack.extend(self.children[j])
+
+    def _solve_ik_many(self, ik_bone, ik, state):
+        """_solve_ik の全コマ版。continue・break の条件はコマごとの印にし、印の無いコマは値を変えない。"""
+        local_rot, _local_pos, g_rot, g_pos = state
+        target = ik["target"]
+        if not (0 <= target < self.count):
+            return
+        goal = g_pos[:, ik_bone].copy()
+        links = [(link, link["lower"] is not None and bool(np.allclose(link["lower"][1:], 0))
+                  and bool(np.allclose(link["upper"][1:], 0)))
+                 for link in ik["links"] if 0 <= link["bone"] < self.count]
+        limit = ik["limit"] if ik["limit"] > 0 else math.pi
+        active = np.arange(len(goal))
+        for _ in range(max(1, min(ik["loops"], 40))):
+            if not len(active):
+                break
+            for link, x_axis_only in links:
+                j = link["bone"]
+                to_effector = g_pos[active, target] - g_pos[active, j]
+                to_goal = goal[active] - g_pos[active, j]
+                ok = (np.linalg.norm(to_effector, axis=1) >= 1e-6) & (np.linalg.norm(to_goal, axis=1) >= 1e-6)
+                inverse = np.swapaxes(_quat_matrix_many(g_rot[active, j]), -1, -2)
+                a = np.einsum("fij,fj->fi", inverse, to_effector)
+                b = np.einsum("fij,fj->fi", inverse, to_goal)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    a = a / np.linalg.norm(a, axis=1, keepdims=True)
+                    b = b / np.linalg.norm(b, axis=1, keepdims=True)
+                    dot = np.clip(np.einsum("fi,fi->f", a, b), -1, 1)
+                    angle = np.arccos(dot)
+                    ok &= angle >= 1e-5
+                    angle = np.minimum(angle, limit)
+                    axis = np.stack([a[:, 1] * b[:, 2] - a[:, 2] * b[:, 1], a[:, 2] * b[:, 0] - a[:, 0] * b[:, 2],
+                                     a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]], axis=1)
+                    ok &= np.linalg.norm(axis, axis=1) >= 1e-8
+                if not ok.any():
+                    continue
+                rows = active[ok]
+                axis = axis[ok] / np.linalg.norm(axis[ok], axis=1, keepdims=True)
+                angle = angle[ok]
+                if x_axis_only:
+                    lower, upper = link["lower"], link["upper"]
+                    sign = np.where(axis[:, 0] >= 0, 1.0, -1.0)
+                    current = 2 * np.arctan2(local_rot[rows, j, 0], local_rot[rows, j, 3])
+                    wanted = np.clip(current + sign * angle, min(lower[0], upper[0]), max(lower[0], upper[0]))
+                    local_rot[rows, j] = np.stack([np.sin(wanted / 2), np.zeros_like(wanted), np.zeros_like(wanted),
+                                                   np.cos(wanted / 2)], axis=1)
+                else:
+                    s = np.sin(angle / 2)
+                    delta = np.stack([axis[:, 0] * s, axis[:, 1] * s, axis[:, 2] * s, np.cos(angle / 2)], axis=1)
+                    turned = _quat_mul_many(local_rot[rows, j], delta)
+                    local_rot[rows, j] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
+                self._update_subtree_many(j, state, rows)
+            active = active[np.linalg.norm(g_pos[active, target] - goal[active], axis=1) >= 1e-4]
 
     def topological_order(self):
         """親が子より先に来るボーンの順 (物理で置き換えたボーンの子を決め直すのに使う)。"""

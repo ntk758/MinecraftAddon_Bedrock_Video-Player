@@ -773,6 +773,8 @@ class PackBuilderApp(tk.Tk):
         self.palette_ai_var = tk.BooleanVar(value=False)
         # 平らな面のムラを減らす (convert.py の --flat-areas FLAT_AREAS_CHOICE。既定は切る)
         self.flat_areas_var = tk.BooleanVar(value=False)
+        # 自動パレットを速さ重視で計算する (convert.py --palette-priority speed。既定は切る = 大きさ重視の今の出力)
+        self.palette_speed_var = tk.BooleanVar(value=False)
         # 画像モード (テクスチャ再生方式、convert_image_mode.py) のアドオンも隣に作る。ブロックモードのアドオンとは別ファイル
         self.image_mode_var = tk.BooleanVar(value=False)
         self.image_priority_key = DEFAULT_IMAGE_PRIORITY
@@ -1104,6 +1106,8 @@ class PackBuilderApp(tk.Tk):
             row=0, column=0, sticky="w")
         ttk.Checkbutton(color_options, text=tr("settings.flat_areas"), variable=self.flat_areas_var).grid(
             row=1, column=0, pady=(4, 0), sticky="w")
+        ttk.Checkbutton(color_options, text=tr("settings.palette_speed"), variable=self.palette_speed_var).grid(
+            row=2, column=0, pady=(4, 0), sticky="w")
         ttk.Checkbutton(settings, text=tr("settings.image_mode"), variable=self.image_mode_var).grid(
             row=10, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
         # 画像モードで予算を超えるとき、何を守るか (画質・なめらかさ・長さ) と、どの端末の予算に収めるか
@@ -1590,6 +1594,11 @@ class PackBuilderApp(tk.Tk):
         variable = getattr(self, "flat_areas_var", None)
         return ["--flat-areas", FLAT_AREAS_CHOICE] if variable is not None and variable.get() else []
 
+    def _palette_priority_args(self) -> list[str]:
+        """「自動パレットを速く計算する」を選んでいれば convert.py に足す引数 (選んでいなければ何も足さず、今までと同じ出力)。"""
+        variable = getattr(self, "palette_speed_var", None)
+        return ["--palette-priority", "speed"] if variable is not None and variable.get() else []
+
     def _mmd_to_vox(self, model: Path, motion: str | None, output: Path, height: int, fps: float,
                     duration: float | None) -> Path:
         """MMD のモデル (.pmx) と踊り (.vmd) から、立体のアニメ (.vox) を作る (mvcodec/mmd.py)。"""
@@ -1788,7 +1797,8 @@ class PackBuilderApp(tk.Tk):
             source, output, ffmpeg, geom["stageWidth"], geom["wallHeight"], fps, palette, dither_method,
             self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration, self.tr.language,
         )
-        self._run([*converter_command(), *argv, *PackBuilderApp._flat_areas_args(self), "--fit", "cover"])
+        self._run([*converter_command(), *argv, *PackBuilderApp._flat_areas_args(self),
+                   *PackBuilderApp._palette_priority_args(self), "--fit", "cover"])
         return {"id": background_id, "title": source.stem, "frames_js": output.read_text(encoding="utf-8"),
                 "thumbnail": None, "sounds": sounds, "hidden": True}
 
@@ -1918,7 +1928,7 @@ class PackBuilderApp(tk.Tk):
                             self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration,
                             self.tr.language, mode, depth, video_anamorphic,
                         )
-                        argv += PackBuilderApp._flat_areas_args(self)
+                        argv += PackBuilderApp._flat_areas_args(self) + PackBuilderApp._palette_priority_args(self)
                         if background_id:
                             argv += ["--stage-background", background_id]
                         if mask_video:
@@ -1960,7 +1970,8 @@ class PackBuilderApp(tk.Tk):
                                 video, flat_data, ffmpeg, width, height, fps, palette, flat_pair_dither(dither_method),
                                 self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration,
                                 self.tr.language, "screen", depth, False,
-                            ), *PackBuilderApp._flat_areas_args(self)])
+                            ), *PackBuilderApp._flat_areas_args(self),
+                                *PackBuilderApp._palette_priority_args(self)])
                             # 音声は立体版 (だまし絵なら背景の映像) のものを鳴らし、2 回入れない
                             videos.append({
                                 "id": flat_id, "title": PAIR_TITLE_2D.format(title=video.stem),
@@ -2077,7 +2088,8 @@ class PackBuilderApp(tk.Tk):
             start=float(glass.get("clip_start", 0.0)), physics=glass.get("physics", "standard"),
             expressions=bool(glass.get("expressions", True)), edges=bool(glass.get("edges", True)),
             self_shadow=bool(glass.get("shadows", True)), ground_shadow=bool(glass.get("shadows", True)),
-            background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg)
+            background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg,
+            renderer="gpu" if glass.get("gpu_fast") else "cpu", pose="batched" if glass.get("gpu_fast") else "sequential")
         fingerprint = json.loads(json.dumps(mmd_video.job_fingerprint(job)))
         try:
             same = clip.is_file() and json.loads(stamp.read_text(encoding="utf-8")) == fingerprint
@@ -2141,7 +2153,8 @@ class PackBuilderApp(tk.Tk):
                                 "case_image": glass.get("case_image"), "face_motions": glass.get("face_motions"),
                                 "physics": glass.get("physics"), "expressions": glass.get("expressions"),
                                 "detail": glass.get("detail"), "camera_motion": glass.get("camera_motion"),
-                                "mesh_writer": glass.get("mesh_writer")})
+                                "mesh_writer": glass.get("mesh_writer"),
+                                "pose": "batched" if glass.get("gpu_fast") else None})
                 self.messages.put(self.tr("build.image_mmd", id=entry["video_id"]))
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):
                 self.messages.put(self.tr("build.image_skipped", id=entry["video_id"]))
