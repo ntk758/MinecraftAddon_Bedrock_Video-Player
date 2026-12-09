@@ -50,6 +50,52 @@ def test_unavailable_reason_is_a_sentence_or_none():
     assert mmd_render_gpu.unavailable_reason() is reason   # 1 回だけ調べて覚える
 
 
+# --- GPU の無い PC (Windows の「Microsoft Basic Render Driver」は CPU で描くソフトウェアのアダプター) ---
+
+def test_a_software_adapter_is_not_a_gpu():
+    assert mmd_render_gpu.adapter_problem({"adapter_type": "DiscreteGPU", "device": "AMD Radeon"}) is None
+    assert mmd_render_gpu.adapter_problem({"adapter_type": "IntegratedGPU", "device": "Intel UHD"}) is None
+    reason = mmd_render_gpu.adapter_problem({"adapter_type": "CPU", "device": "Microsoft Basic Render Driver"})
+    assert reason and "Microsoft Basic Render Driver" in reason
+
+
+def test_only_a_software_adapter_falls_back_to_the_cpu_with_a_reason(monkeypatch):
+    wgpu = pytest.importorskip("wgpu")
+    software = wgpu.gpu.request_adapter_sync(force_fallback_adapter=True)
+    if software is None or software.info.get("adapter_type") != "CPU":
+        pytest.skip("この PC にはソフトウェアのアダプターが無い")
+    monkeypatch.setattr(mmd_render_gpu, "_reason_cache", [])
+    monkeypatch.setattr(mmd_render_gpu, "_device_cache", [])
+    monkeypatch.setattr(wgpu.gpu, "request_adapter_sync", lambda **_k: software)
+    reason = mmd_render_gpu.unavailable_reason()
+    assert reason and software.info["device"] in reason
+
+
+# --- 自己診断 (EXE の --self-check の動作の報告に出す) ---
+
+@gpu
+def test_self_test_draws_a_frame_on_the_gpu():
+    result = mmd_render_gpu.self_test()
+    assert result["status"] == "ok", result
+    assert result["adapter"] and result["backend"] and result["ms"] >= 0
+
+
+def test_self_test_reports_why_the_gpu_cannot_be_used(monkeypatch):
+    monkeypatch.setattr(mmd_render_gpu, "_reason_cache", ["wgpu-py を読み込めません: test"])
+    assert mmd_render_gpu.self_test() == {"status": "unavailable", "reason": "wgpu-py を読み込めません: test"}
+
+
+def test_self_test_reports_a_failed_draw_instead_of_raising(monkeypatch):
+    monkeypatch.setattr(mmd_render_gpu, "_reason_cache", [None])
+
+    def broken(*_a, **_k):
+        raise RuntimeError("shader boom")
+
+    monkeypatch.setattr(mmd_render_gpu, "GpuRenderer", broken)
+    result = mmd_render_gpu.self_test()
+    assert result["status"] == "failed" and "shader boom" in result["error"]
+
+
 @gpu
 def test_gpu_front_view_shows_the_face_marker_and_the_back_view_hides_it(tmp_path):
     _pmx, _vmd, _model, scene = doll(tmp_path)

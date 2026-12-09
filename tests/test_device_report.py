@@ -105,6 +105,36 @@ def test_collect_survives_every_part_failing(monkeypatch):
     assert info["os"]
 
 
+def test_report_shows_whether_the_gpu_renderer_can_draw():
+    base = {"app": "1", "os": "x", "python": "3", "gpus": [], "providers": None, "directml": {"status": "skipped"}}
+    ok = dr.report_markdown({**base, "gpu_renderer": {"status": "ok", "ms": 12.3, "adapter": "AMD Radeon RX 9070 XT",
+                                                      "backend": "Vulkan"}})
+    assert "| GPU renderer (wgpu) | ok (12.3 ms, AMD Radeon RX 9070 XT, Vulkan) |" in ok
+    off = dr.report_markdown({**base, "gpu_renderer": {"status": "unavailable", "reason": "no wgpu"}})
+    assert "| GPU renderer (wgpu) | unavailable, drawing on the CPU (no wgpu) |" in off
+    failed = dr.report_markdown({**base, "gpu_renderer": {"status": "failed", "error": "boom"}})
+    assert "| GPU renderer (wgpu) | failed, drawing on the CPU (boom) |" in failed
+
+
+def test_collect_asks_the_gpu_renderer(monkeypatch):
+    from mvcodec import mmd_render_gpu
+
+    monkeypatch.setattr(mmd_render_gpu, "self_test", lambda: {"status": "unavailable", "reason": "test"})
+    info = dr.collect("9.9.9", run=fake_run(raises=OSError("no shell")), providers=None, model=None)
+    assert info["gpu_renderer"] == {"status": "unavailable", "reason": "test"}
+
+
+def test_collect_survives_the_gpu_renderer_check_breaking(monkeypatch):
+    from mvcodec import mmd_render_gpu
+
+    def broken():
+        raise OSError("dll")
+
+    monkeypatch.setattr(mmd_render_gpu, "self_test", broken)
+    info = dr.collect("9.9.9", run=fake_run(raises=OSError("no shell")), providers=None, model=None)
+    assert info["gpu_renderer"]["status"] == "failed" and "dll" in info["gpu_renderer"]["error"]
+
+
 def test_self_check_prints_the_report_before_the_last_line(monkeypatch, capsys):
     import video_player_gui
 

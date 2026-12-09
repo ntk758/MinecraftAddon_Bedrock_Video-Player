@@ -104,7 +104,28 @@ def collect(version: str, run=subprocess.run, providers=..., model=...) -> dict:
         model = default_model()
     return {"app": version, "os": f"{platform.system()} {platform.version()}".strip() or "unknown",
             "python": platform.python_version(), "gpus": gpu_info(run=run), "providers": providers,
-            "directml": directml_probe(model, providers)}
+            "directml": directml_probe(model, providers), "gpu_renderer": gpu_renderer_probe()}
+
+
+def gpu_renderer_probe() -> dict:
+    """GPU の描き手 (wgpu-py。MMD の「GPU で速く作る」) で 1 枚描けるか。mmd_render_gpu.self_test の結果。"""
+    try:
+        from mvcodec import mmd_render_gpu
+
+        return mmd_render_gpu.self_test()
+    except Exception as error:  # noqa: BLE001 (報告は付け足し)
+        return {"status": "failed", "error": _scrub(f"{type(error).__name__}: {error}")[:300]}
+
+
+def _gpu_renderer_text(probe: dict) -> str:
+    status = probe.get("status")
+    if status == "ok":
+        return f"ok ({probe['ms']} ms, {probe.get('adapter', '')}, {probe.get('backend', '')})"
+    if status == "unavailable":
+        return f"unavailable, drawing on the CPU ({probe.get('reason', '')})"
+    if status == "failed":
+        return f"failed, drawing on the CPU ({probe.get('error', '')})"
+    return "not checked"
 
 
 def _directml_text(probe: dict) -> str:
@@ -127,6 +148,7 @@ def report_markdown(info: dict) -> str:
     providers = ", ".join(info["providers"]) if info.get("providers") else "(not found)"
     rows = [("App", info.get("app", "")), ("OS", info.get("os", "")), ("Python", info.get("python", "")),
             ("GPU", gpus), ("onnxruntime providers", providers),
-            ("DirectML inference", _directml_text(info.get("directml") or {}))]
+            ("DirectML inference", _directml_text(info.get("directml") or {})),
+            ("GPU renderer (wgpu)", _gpu_renderer_text(info.get("gpu_renderer") or {}))]
     lines = ["| Item | Value |", "|---|---|"] + [f"| {name} | {cell(value)} |" for name, value in rows]
     return "\n".join(lines) + "\n"

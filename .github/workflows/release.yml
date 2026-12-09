@@ -1,7 +1,7 @@
 name: Release
 
 # 版のタグ (vX.Y.Z) を push すると、docs/RELEASING.md の手順のうち機械でできる所を行い、GitHub のリリースを作る:
-#   1. Windows で EXE を作り (build_standalone.py、DirectML 版の PyTorch と onnxruntime、FFmpeg を同梱)、EXE で画像 1 枚と、
+#   1. Windows で EXE を作り (build_standalone.py、DirectML 版の PyTorch と onnxruntime、wgpu、FFmpeg を同梱)、EXE で画像 1 枚と、
 #      同梱の FFmpeg だけで動画 1 本を変換して確かめる
 #   2. 前のリリースのサンプル (sample・sample-3d・showcase) を、データはそのままアドオンの部分だけ今の版にして作り直し
 #      (scripts/repack_addon.py)、モックの Minecraft で全部の動画を最後まで再生する (scripts/play_addon_mock.py)
@@ -65,7 +65,7 @@ jobs:
       - name: Install dependencies (DirectML)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-directml.txt pyinstaller
+          pip install -r requirements-directml.txt -r requirements-gpu-render.txt pyinstaller
 
       - name: Build the EXE
         run: python build_standalone.py
@@ -88,6 +88,15 @@ jobs:
           $p = Start-Process -FilePath dist\BlockVideoPlayer\BlockVideoPlayer.exe -Wait -PassThru -NoNewWindow `
             -ArgumentList '--self-check'
           if ($p.ExitCode -ne 0) { throw "EXE self-check exited with $($p.ExitCode)" }
+
+      # MMD の「GPU で速く作る」の描き手 (wgpu-py) が EXE に入ったこと。ランナーには GPU が無いので描けはしない
+      # (--self-check の動作の報告では「CPU で描く」になる)。DLL が無ければ、EXE ではいつも CPU に戻ってしまう
+      - name: Check the GPU renderer is bundled
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path dist\BlockVideoPlayer -Recurse -Filter wgpu_native-release.dll | Select-Object -First 1
+          if (-not $dll) { throw "wgpu_native-release.dll is not in the EXE (pip install -r requirements-gpu-render.txt)" }
+          $dll | Format-List FullName, Length
 
       # build_standalone.py は FFmpeg (ffmpeg_bundle.py の版) を EXE の隣に置く。PATH をシステムのフォルダだけにして
       # (ランナーに入っている別の FFmpeg を使わないように)、--ffmpeg なしで動画 1 本を変換し、同梱のものを見つけることを確かめる。

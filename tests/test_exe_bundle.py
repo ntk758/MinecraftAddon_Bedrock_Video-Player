@@ -204,3 +204,39 @@ def test_other_build_errors_are_not_blamed_on_ffmpeg(fake_build, monkeypatch, ca
     with pytest.raises(FileNotFoundError):
         build_standalone.main([])
     assert "FFmpeg" not in capsys.readouterr().err
+
+
+# --- GPU の描き手 (wgpu-py。MMD の「GPU で速く作る」) の同梱 ---
+
+def _pyinstaller_command(fake_build, monkeypatch, have_wgpu):
+    """ビルドで PyInstaller に渡すコマンド。wgpu がビルド環境にあるかを have_wgpu にする。"""
+    commands = []
+    monkeypatch.setattr(build_standalone.subprocess, "check_call", commands.append)
+    find_spec = build_standalone.importlib.util.find_spec
+    monkeypatch.setattr(build_standalone.importlib.util, "find_spec",
+                        lambda name, *rest: (object() if have_wgpu else None) if name == "wgpu" else find_spec(name, *rest))
+    assert build_standalone.main(["--no-ffmpeg"]) == 0
+    return commands[0]
+
+
+def test_build_bundles_wgpu_when_it_is_installed(fake_build, monkeypatch, capsys):
+    cmd = _pyinstaller_command(fake_build, monkeypatch, have_wgpu=True)
+    assert "wgpu" in [cmd[i + 1] for i, part in enumerate(cmd) if part == "--hidden-import"]
+    assert cmd[-1].endswith("video_player_gui.py")
+    assert "wgpu" in capsys.readouterr().out
+
+
+def test_build_without_wgpu_says_the_gpu_renderer_falls_back(fake_build, monkeypatch, capsys):
+    cmd = _pyinstaller_command(fake_build, monkeypatch, have_wgpu=False)
+    assert "wgpu" not in cmd
+    assert "requirements-gpu-render.txt" in capsys.readouterr().out
+
+
+def test_the_release_exe_has_the_gpu_renderer():
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    exe_job = text[text.index("  exe:\n"):text.index("  ci:\n")]
+    install = exe_job[exe_job.index("- name: Install dependencies"):exe_job.index("- name: Build the EXE")]
+    assert "requirements-gpu-render.txt" in install
+    # wgpu-native の DLL が EXE に入ったことを、zip にする前に確かめる (ランナーには GPU が無いので描けはしない)
+    assert "wgpu_native-release.dll" in exe_job
+    assert exe_job.index("wgpu_native-release.dll") < exe_job.index("- name: Zip")
