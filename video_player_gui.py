@@ -41,7 +41,7 @@ from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前から
 from mvcodec import truncation
 from mvcodec.fileio import work_dir
 from gui_mmd import normalize_show
-from mvcodec.limits import MAX_ID_LENGTH, shorten_id
+from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, shorten_id
 from mvcodec.stage import stage_geometry
 from pack_metadata import PACK_VERSION, RELEASE_NOTES, version_text  # noqa: F401 (PACK_VERSION はテストが使う)
 
@@ -1561,6 +1561,11 @@ class PackBuilderApp(tk.Tk):
         # コマンドの名前 (/<接頭辞>:setup) に使える文字だけ。ブラウザ版と同じ (- や . では独自のコマンドが登録されない)
         if not re.fullmatch(r"[a-z0-9_]+", namespace) or namespace == "minecraft":
             messagebox.showerror(self.tr("error.namespace_title"), self.tr("error.namespace"))
+            return
+        # 長さは組み立て (check_names) でも見るが、それでは変換を全部終えてから止まる (#186)
+        if len(namespace) > MAX_NAMESPACE_LENGTH:
+            messagebox.showerror(self.tr("error.namespace_title"),
+                                 self.tr("error.namespace_too_long", max=MAX_NAMESPACE_LENGTH))
             return
 
         self.building = True

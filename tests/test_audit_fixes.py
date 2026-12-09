@@ -154,6 +154,18 @@ def test_web_rejects_the_same_reserved_namespaces():
     assert build.index('failed(t("error.namespace"))') < build.index("startWorker()")
 
 
+def test_web_refuses_a_too_long_namespace_before_the_worker_starts():
+    """画像モードだけのとき、ブラウザ版は接頭辞の長さを見ずに 250 文字の名前空間でパックを作っていた (#186)。"""
+    from mvcodec.limits import MAX_NAMESPACE_LENGTH
+    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert f"const MAX_NAMESPACE_LENGTH = {MAX_NAMESPACE_LENGTH};" in app
+    build = app[app.index("async function build()"):]
+    check = build.index("s.namespace.length > MAX_NAMESPACE_LENGTH")
+    assert check < build.index('failed(t("error.namespace_too_long", { max: MAX_NAMESPACE_LENGTH }))') < build.index("startWorker()")
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert f'id="namespace" value="badapple" pattern="[a-z0-9_]+" maxlength="{MAX_NAMESPACE_LENGTH}"' in html
+
+
 def test_web_finish_uses_the_settings_the_build_started_with():
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     finish = app[app.index("function finish(msg)"):app.index("function failed(text)")]

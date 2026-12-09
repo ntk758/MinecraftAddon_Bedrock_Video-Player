@@ -299,6 +299,7 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
     sheet_format はシートの形式 (SHEET_FORMATS)、jpeg_quality は jpeg の品質 (1〜95)。
     dedup は同じ絵のコマを 1 マスにまとめるか (image_mode/dedup.py の MODES。既定 off は今までと同じ出力)。
     """
+    _check_namespace(namespace)
     if lighting not in LIGHTING_MODES:
         raise ConvertError(f"lighting は {', '.join(LIGHTING_MODES)} のどれか: {lighting}")
     used: set[str] = set()
@@ -530,6 +531,7 @@ def build_glass_files(entries: list[dict], *, namespace: str, pack_name: str, ma
     がある。人物が主のときは、figure_fps の時計で seconds 秒 (曲があれば曲の長さ) を数える。"""
     from image_mode import glass, glass_rp, planes
 
+    _check_namespace(namespace)
     mapping = mapping or planes.DEFAULT_MAPPING
     if lighting not in LIGHTING_MODES:
         raise ConvertError(f"lighting は {', '.join(LIGHTING_MODES)} のどれか: {lighting}")
@@ -1473,11 +1475,26 @@ def _face_mapping(text: str):
     return FaceMapping(north_u=north_u, east_u=east_u, up_u=up_u, up_v=up_v)
 
 
-def _namespace(text: str) -> str:
-    if not NAMESPACE_PATTERN.match(text) or text == "minecraft":
-        raise argparse.ArgumentTypeError("名前空間は小文字の英数字と _ だけで、minecraft 以外にしてください")
+def namespace_problem(text: str) -> str | None:
+    """名前空間が使えなければ理由、使えれば None。"""
+    if not NAMESPACE_PATTERN.match(str(text)) or text == "minecraft":
+        return "名前空間は小文字の英数字と _ だけで、minecraft 以外にしてください"
     if len(text) > MAX_IMAGE_NAMESPACE_LENGTH:
-        raise argparse.ArgumentTypeError(f"名前空間は {MAX_IMAGE_NAMESPACE_LENGTH} 文字以内にしてください (#186)")
+        return f"名前空間は {MAX_IMAGE_NAMESPACE_LENGTH} 文字以内にしてください (#186)"
+    return None
+
+
+def _check_namespace(namespace: str) -> None:
+    """組み立ての関数でも名前空間を確かめる (ブラウザ版は --namespace を通らずに build_files を呼ぶ。#186)。"""
+    problem = namespace_problem(namespace)
+    if problem:
+        raise ConvertError(f"{problem}: {namespace!r}")
+
+
+def _namespace(text: str) -> str:
+    problem = namespace_problem(text)
+    if problem:
+        raise argparse.ArgumentTypeError(problem)
     return text
 
 

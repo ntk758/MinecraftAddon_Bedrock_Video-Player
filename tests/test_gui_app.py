@@ -144,6 +144,17 @@ def test_namespaces_that_cannot_be_command_names_are_refused(app, tmp_path, name
     assert app.shown[-1][0] == "showerror"
 
 
+def test_a_too_long_namespace_is_refused_before_the_build_starts(app, tmp_path, monkeypatch):
+    """接頭辞の長さは組み立て (check_names) と画像モードの変換でしか見ておらず、変換を全部終えてから止まっていた (#186)。"""
+    started = []
+    monkeypatch.setattr(gui.threading, "Thread", lambda *args, **kw: started.append(kw) or type("T", (), {"start": lambda self: None})())
+    _ready_to_build(app, tmp_path)
+    app.namespace_var.set("a" * (gui.MAX_NAMESPACE_LENGTH + 1))
+    app._start_build()
+    assert not started and not app.building
+    assert app.shown[-1][0] == "showerror" and str(gui.MAX_NAMESPACE_LENGTH) in app.shown[-1][1]
+
+
 @pytest.mark.parametrize("keyframe", ["", "-5", "abc"])
 def test_a_bad_keyframe_interval_is_refused_before_the_build_starts(app, tmp_path, keyframe):
     _ready_to_build(app, tmp_path)

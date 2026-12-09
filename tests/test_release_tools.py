@@ -99,6 +99,12 @@ def test_release_notes_use_the_changelog_section(tmp_path):
         release_notes.changelog_section("v1.0.0", changelog)
 
 
+def test_release_notes_say_the_windows_zip_includes_ffmpeg():
+    """Windows の zip には FFmpeg を同梱している (v6.45.0 から)。ダウンロードの節が「別に必要」のままだった (#237)。"""
+    line = next(line for line in release_notes.downloads("v9.9.9").splitlines() if "windows-x64.zip" in line)
+    assert "FFmpeg 同梱" in line and "別に必要" not in line
+
+
 def test_current_version_has_a_changelog_section():
     assert release_notes.changelog_section(f"v{version_text()}")
 
