@@ -202,6 +202,24 @@ def test_scene_score_features_match_the_old_scene_score(shape):
     assert [convert.scene_score(frames[i], frames[i - 1]) for i in range(1, 50)] == old
 
 
+def test_scene_features_work_where_bincount_takes_only_32_bit_indexes(monkeypatch):
+    """ブラウザ版 (Pyodide) は 32 ビットなので、np.bincount は int32 に安全に直せる型しか受け取らない。"""
+    import convert
+    real_bincount = np.bincount
+
+    def wasm32_bincount(x, *args, **kwargs):
+        x = np.asarray(x)
+        if not np.can_cast(x.dtype, np.int32, "safe"):
+            raise TypeError(f"Cannot cast array data from dtype('{x.dtype}') to dtype('int32') according to the rule 'safe'")
+        return real_bincount(x, *args, **kwargs)
+
+    monkeypatch.setattr(convert.np, "bincount", wasm32_bincount)
+    frame = np.arange(8 * 8 * 3, dtype=np.uint8).reshape(8, 8, 3)
+    hist = convert.scene_features(frame).hist
+    assert hist.sum() == frame.size
+    assert len(hist) == 32
+
+
 def _old_analyze_gops(frames, palette_for_gop=None):
     import convert
     boundaries, palettes, samples, first_frame, prev, count = [0], [], [], None, None, 0
