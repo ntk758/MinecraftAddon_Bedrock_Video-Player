@@ -41,6 +41,13 @@ def test_play_commands_use_the_namespace_and_video_ids():
     assert commands == ["/mytv:setup", "/mytv:play intro", "/mytv:play song", "/mytv:stop"]
 
 
+def test_play_commands_list_every_video_not_just_the_first_three():
+    """4 本以上作っても、案内に全部の play を出す (前は先頭の 3 本だけで、4 本目からが抜けていた。#235)。"""
+    commands = wizard.play_commands("badapple", ["base", "smoke", "test", "doll"])
+    assert [c for c in commands if ":play " in c] == [
+        "/badapple:play base", "/badapple:play smoke", "/badapple:play test", "/badapple:play doll"]
+
+
 def test_format_size():
     assert wizard.format_size(500) == "1 KB"
     assert wizard.format_size(501_000) == "489 KB"

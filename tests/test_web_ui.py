@@ -275,3 +275,11 @@ def test_page_states_only_what_the_code_does():
     # サイトに置いた Pyodide を先に使う (CDN は、サイトに無いときだけ。#175)
     assert worker.index('importScripts(`${PYODIDE_URL}pyodide.js`)') < worker.index("cdn.jsdelivr.net/pyodide")
     assert 'let PYODIDE_URL = "pyodide/";' in worker
+
+
+def test_a_failed_build_also_hides_the_previous_preview():
+    """作る前の失敗 (予約された接頭辞など) でも、前に作ったときのプレビューを消す。残っていると、失敗したのに
+    出来上がったように見えた (#236)。作っている途中の失敗は、作り始めたときに消してある。"""
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    failed = app[app.index("function failed(text)"):app.index("function endBuild()")]
+    assert "Preview.hide()" in failed
