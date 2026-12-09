@@ -374,3 +374,108 @@ def test_gpu_render_overlaps_with_a_camera_vmd(tmp_path):
     report = mmd_video.render_video(_camera_job(tmp_path, "g", renderer="gpu"), log=lambda *_: None)
     assert report["renderer_used"] == "gpu" and report["render_overlapped"] is True
     assert report["probe"]["frames"] == 10
+
+
+# --- 2 段目: 最後の合成を計算シェーダーで ---
+
+def _reference_mix(layers, settings, s):
+    """1 段目の render が読み戻した後に numpy でしていた合成 (背景・不透明・地面の影・半透明・縮小・アルファを戻す)。"""
+    result = layers["background"].copy()
+    out = layers["colour"]
+    solid = out[:, 3] > 0.5
+    result[solid, :3] = out[solid, :3]
+    result[solid, 3] = 1.0
+    if layers["ground"] is not None:
+        hit = layers["ground"]
+        a = mmd_render.GROUND_SHADOW_OPACITY
+        result[hit, :3] *= 1.0 - a
+        result[hit, 3] = result[hit, 3] + a * (1.0 - result[hit, 3])
+    if layers["accum"] is not None:
+        acc = layers["accum"]
+        t = acc[:, 3:4]
+        result[:, :3] = result[:, :3] * t + acc[:, :3]
+        result[:, 3:4] = result[:, 3:4] * t + (1.0 - t)
+    image = result.reshape(settings.height * s, settings.width * s, 4)
+    if s > 1:
+        image = image.reshape(settings.height, s, settings.width, s, 4).mean(axis=(1, 3))
+    rgb = np.where(image[..., 3:4] > 1e-6, image[..., :3] / np.maximum(image[..., 3:4], 1e-6), 0.0)
+    final = np.concatenate([rgb, image[..., 3:4]], axis=-1)
+    return np.clip(np.round(final * 255), 0, 255).astype(np.uint8)
+
+
+def _mix_renderer(size, supersample, case, half_float=False):
+    """地面の影を落とす半透明の箱と、影を受ける不透明の板。case は背景 (colour・clear・image)。"""
+    scene, v, n = build([(RECEIVER, [PLANE], (0.9, 0.8, 0.7)), (GROUND | CASTER, [CUBE], (0.3, 0.6, 1.0))])
+    scene.diffuse[1, 3] = 0.5
+    scene.may_be_transparent[1] = True
+    options = {}
+    if case == "clear":
+        options["background"] = (0, 0, 0, 0)
+    elif case == "image":
+        gradient = np.zeros((30, 40, 3), np.float32)
+        gradient[..., 0] = np.linspace(0, 1, 40)[None, :]
+        gradient[..., 1] = np.linspace(1, 0, 30)[:, None]
+        options["background"] = shadow_case.BACKGROUND
+        options["background_image"] = gradient
+    else:
+        options["background"] = shadow_case.BACKGROUND
+    settings = mmd_render.RenderSettings(size[0], size[1], supersample=supersample, edges=True, self_shadow=True,
+                                         ground_shadow=True, **options)
+    renderer = mmd_render_gpu.GpuRenderer([scene], settings)
+    if half_float:
+        renderer.accum_format = renderer.wgpu.TextureFormat.rgba16float   # float32-blendable の無い PC と同じ形式
+        renderer._build_pipelines()
+    return renderer, v, n
+
+
+@gpu
+@pytest.mark.parametrize("size,supersample", [((160, 120), 1), ((160, 120), 2), ((150, 90), 3)])
+@pytest.mark.parametrize("case", ["colour", "clear", "image"])
+@pytest.mark.parametrize("half_float", [False, True])
+def test_gpu_mix_matches_the_numpy_mix(size, supersample, case, half_float):
+    renderer, v, n = _mix_renderer(size, supersample, case, half_float)
+    image, layers = renderer._render([(v, n)], shadow_case.CAMERA, read_layers=True)
+    assert layers["ground"] is not None and layers["ground"].any()
+    assert layers["accum"] is not None and (layers["accum"][:, 3] < 0.99).any()
+    expected = _reference_mix(layers, renderer.settings, renderer.s)
+    assert image.shape == expected.shape == (size[1], size[0], 4) and image.dtype == np.uint8
+    assert np.abs(image.astype(int) - expected.astype(int)).max() <= 1
+    if case == "clear":
+        assert (expected[..., 3] == 0).any()   # 何も無い画素は透明のまま
+
+
+@gpu
+def test_gpu_background_image_is_the_same_on_every_frame():
+    renderer, v, n = _mix_renderer((160, 120), 2, "image")
+    first = renderer.render([(v, n)], shadow_case.CAMERA)
+    second = renderer.render([(v, n)], shadow_case.CAMERA)
+    assert first.tobytes() == second.tobytes()
+
+
+@gpu
+def test_gpu_fits_checks_the_output_buffer_limit():
+    renderer, _v, _n = _mix_renderer((160, 120), 2, "colour")
+    real = renderer.adapter
+
+    class Limited:
+        def __init__(self, storage):
+            self.limits = dict(real.limits)
+            self.limits["max-storage-buffer-binding-size"] = storage
+
+    renderer.adapter = Limited(160 * 120 * 4 - 4)
+    assert not renderer.fits()
+    renderer.adapter = Limited(160 * 120 * 4)
+    assert renderer.fits()
+
+
+@gpu
+def test_gpu_reuses_its_working_textures_between_frames(monkeypatch):
+    """同じ大きさのコマを続けて描くとき、2 コマ目からは中間のテクスチャ (剥がしの層・深さ・影の地図) を作り直さない。"""
+    renderer, v, n = _mix_renderer((160, 120), 2, "colour")
+    first = renderer.render([(v, n)], shadow_case.CAMERA)
+    made = []
+    real = renderer.device.create_texture
+    monkeypatch.setattr(renderer.device, "create_texture", lambda **kw: made.append(kw) or real(**kw))
+    second = renderer.render([(v, n)], shadow_case.CAMERA)
+    assert made == []
+    assert first.tobytes() == second.tobytes()
