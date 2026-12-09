@@ -428,6 +428,69 @@ def _shader_code() -> str:
     return code
 
 
+# 最後の合成: 背景・不透明の色・地面の影・半透明の合計を s×s の点ごとに混ぜ、平均してアルファを戻し、
+# 0〜255 に丸めて 1 画素 4 バイト (r | g<<8 | b<<16 | a<<24) で書く。1 段目の render が numpy でしていたのと同じ式。
+_MIX_SHADER = """
+struct Mix {
+    size: vec4u,          // 出力の幅, 高さ, s, 印 (1 = 地面の影, 2 = 半透明, 4 = 背景の画像)
+    background: vec4f,    // アルファを掛けた背景の色と、そのアルファ
+    extra: vec4f,         // x = 地面の影の濃さ
+};
+
+@group(0) @binding(0) var<uniform> mix: Mix;
+@group(0) @binding(1) var colour_tex: texture_2d<f32>;
+@group(0) @binding(2) var ground_tex: texture_2d<f32>;
+@group(0) @binding(3) var accum_tex: texture_2d<f32>;
+@group(0) @binding(4) var background_tex: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read_write> out_pixels: array<u32>;
+
+fn byte(x: f32) -> u32 {
+    return u32(round(clamp(x * 255.0, 0.0, 255.0)));
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_mix(@builtin(global_invocation_id) gid: vec3u) {
+    let width = mix.size.x;
+    let height = mix.size.y;
+    if (gid.x >= width || gid.y >= height) {
+        return;
+    }
+    let s = mix.size.z;
+    let flags = mix.size.w;
+    let opacity = mix.extra.x;
+    var total = vec4f(0.0);
+    for (var dy = 0u; dy < s; dy++) {
+        for (var dx = 0u; dx < s; dx++) {
+            let p = vec2i(vec2u(gid.x * s + dx, gid.y * s + dy));
+            var c = mix.background;
+            if ((flags & 4u) != 0u) {
+                c = textureLoad(background_tex, p, 0);
+            }
+            let o = textureLoad(colour_tex, p, 0);
+            if (o.w > 0.5) {
+                c = vec4f(o.xyz, 1.0);
+            }
+            if ((flags & 1u) != 0u && textureLoad(ground_tex, p, 0).x > 0.0) {
+                c = vec4f(c.xyz * (1.0 - opacity), c.w + opacity * (1.0 - c.w));
+            }
+            if ((flags & 2u) != 0u) {
+                let acc = textureLoad(accum_tex, p, 0);
+                let t = acc.w;
+                c = vec4f(c.xyz * t + acc.xyz, c.w * t + (1.0 - t));
+            }
+            total += c;
+        }
+    }
+    let mean = total / f32(s * s);
+    var rgb = vec3f(0.0);
+    if (mean.w > 1e-6) {
+        rgb = mean.xyz / max(mean.w, 1e-6);
+    }
+    out_pixels[gid.y * width + gid.x] = byte(rgb.x) | (byte(rgb.y) << 8u) | (byte(rgb.z) << 16u) | (byte(mean.w) << 24u);
+}
+"""
+
+
 # --- 頂点の並び ---
 
 _VERTEX = np.dtype([("screen", np.float32, 3), ("position", np.float32, 3), ("normal", np.float32, 3),
@@ -537,14 +600,18 @@ class GpuRenderer:
         self._build_pipelines()
         self.blank = self.texture_from(np.ones((1, 1, 4), np.float32))
         self.blank_float = self.texture_from(np.ones((1, 1, 4), np.float32), exact=True)
+        self._pool = {}
         self.dummy_r32 = self._target((1, 1), wgpu.TextureFormat.r32float).create_view()
         self.scenes = [_SceneGpu(self, scene) for scene in scenes]
         self._background = None
+        self._out = None
 
     def fits(self) -> bool:
-        """縦横 N 倍の大きさが、GPU のテクスチャの大きさの上限に入るか。"""
-        limit = self.adapter.limits["max-texture-dimension-2d"]
-        return max(self.width, self.height) <= limit
+        """縦横 N 倍の大きさが GPU のテクスチャの大きさの上限に入り、合成の出力 (最終の大きさ × 4 バイト) が
+        storage buffer の上限に入るか。"""
+        limits = self.adapter.limits
+        return (max(self.width, self.height) <= limits["max-texture-dimension-2d"]
+                and self.settings.width * self.settings.height * 4 <= limits["max-storage-buffer-binding-size"])
 
     # --- 準備 ---
 
@@ -605,6 +672,15 @@ class GpuRenderer:
             primitive={"topology": wgpu.PrimitiveTopology.triangle_list},
             fragment={"module": module, "entry_point": "fs_accumulate",
                       "targets": [target(self.accum_format, accumulate)]})
+        compute = wgpu.ShaderStage.COMPUTE
+        self.layout_mix = d.create_bind_group_layout(entries=[
+            {"binding": 0, "visibility": compute, "buffer": {"type": wgpu.BufferBindingType.uniform}},
+            *[{"binding": k, "visibility": compute, "texture": unfilterable} for k in range(1, 5)],
+            {"binding": 5, "visibility": compute, "buffer": {"type": wgpu.BufferBindingType.storage}},
+        ])
+        self.p_mix = d.create_compute_pipeline(
+            layout=d.create_pipeline_layout(bind_group_layouts=[self.layout_mix]),
+            compute={"module": d.create_shader_module(code=_MIX_SHADER), "entry_point": "cs_mix"})
 
     def texture_from(self, image: np.ndarray, exact: bool = False):
         """(H, W, 4) の 0〜1 の画像を、GPU のテクスチャの view にする。exact なら float32 のまま (トゥーンの列)、
@@ -623,10 +699,18 @@ class GpuRenderer:
                                         (w, h, 1))
         return texture.create_view()
 
-    def _target(self, size, fmt, extra=0):
+    def _target(self, size, fmt, extra=0, key=None):
+        """描き先のテクスチャ。key があれば、同じ key・大きさ・形式の間は前のコマのものを使い回す (コマは順に
+        submit するので、次のコマが書くのは前のコマの読み書きが済んだ後)。"""
         wgpu = self.wgpu
         usage = wgpu.TextureUsage.RENDER_ATTACHMENT | wgpu.TextureUsage.TEXTURE_BINDING | extra
-        return self.device.create_texture(size=(size[0], size[1], 1), format=fmt, usage=usage)
+        shape = (size[0], size[1], fmt, usage)
+        if key is not None and key in self._pool and self._pool[key][0] == shape:
+            return self._pool[key][1]
+        texture = self.device.create_texture(size=(size[0], size[1], 1), format=fmt, usage=usage)
+        if key is not None:
+            self._pool[key] = (shape, texture)
+        return texture
 
     def _buffer(self, data: np.ndarray, usage):
         data = np.ascontiguousarray(data)
@@ -641,6 +725,11 @@ class GpuRenderer:
     def render(self, posed: list[tuple[np.ndarray, np.ndarray]], camera: mr.Camera) -> np.ndarray:
         """posed (scenes と同じ順の (頂点 (V, 3), 法線 (V, 3))) を camera から描いた RGBA (H, W, 4) の uint8
         (mmd_render.render と同じ形)。材質モーフ・UV モーフは、呼ぶ前の Scene.posed が作り直した値を使う。"""
+        return self._render(posed, camera)[0]
+
+    def _render(self, posed, camera, read_layers: bool = False) -> tuple[np.ndarray, dict | None]:
+        """render の中身。read_layers なら、合成の前の値 (colour・ground・accum・background、どれも縦横 s 倍の
+        画素の並び) も読んで返す (テストで、1 段目の numpy の合成と比べるため)。"""
         wgpu = self.wgpu
         settings = self.settings
         width, height = self.width, self.height
@@ -675,9 +764,9 @@ class GpuRenderer:
                 {"binding": 4, "resource": peel or self.dummy_r32}])
 
         size = (width, height)
-        colour = self._target(size, wgpu.TextureFormat.rgba32float, wgpu.TextureUsage.COPY_SRC)
-        zbuf = self._target(size, wgpu.TextureFormat.r32float)
-        depth = self._target(size, wgpu.TextureFormat.depth32float)
+        colour = self._target(size, wgpu.TextureFormat.rgba32float, wgpu.TextureUsage.COPY_SRC, key="colour")
+        zbuf = self._target(size, wgpu.TextureFormat.r32float, key="zbuf")
+        depth = self._target(size, wgpu.TextureFormat.depth32float, key="depth")
         zbuf_view = zbuf.create_view()
         vertex_buffers = [None if d is None else self._buffer(d["vertices"], wgpu.BufferUsage.VERTEX) for d in draws]
 
@@ -705,7 +794,7 @@ class GpuRenderer:
         ground = None
         ground_draw = self._ground_draw(meshes, camera, width, height, focal) if settings.ground_shadow else None
         if ground_draw is not None:
-            ground = self._target(size, wgpu.TextureFormat.r8unorm, wgpu.TextureUsage.COPY_SRC)
+            ground = self._target(size, wgpu.TextureFormat.r8unorm, wgpu.TextureUsage.COPY_SRC, key="ground")
             buffer = self._buffer(ground_draw["vertices"], wgpu.BufferUsage.VERTEX)
             p = encoder.begin_render_pass(color_attachments=[
                 {"view": ground.create_view(), "clear_value": (0, 0, 0, 0), "load_op": wgpu.LoadOp.clear,
@@ -724,45 +813,70 @@ class GpuRenderer:
         if any(d is not None for d in clear_draws):
             accum = self._peel(encoder, clear_draws, vertex_buffers, group0, zbuf_view, size)
 
-        self.device.queue.submit([encoder.finish()])
-        out = self._read(colour, 4, np.float32)
-        result = np.zeros((height * width, 4), np.float32)
+        # 4. 最後の合成 (背景・地面の影・半透明・縮小・アルファを戻す・丸め) を計算シェーダーで
+        out_w, out_h = settings.width, settings.height
+        storage, readback = self._output_buffers(out_w * out_h * 4)
+        flags = (1 if ground is not None else 0) | (2 if accum is not None else 0)
+        background = self.blank_float
+        params = np.zeros(8, np.float32)   # background (4), extra (4)。前に size (vec4u) を付けて送る
         if settings.background_image is not None:
-            result[:] = self._background_pixels(width, height)
+            flags |= 4
+            background = self._background_texture(width, height)[1]
         else:
             bg = np.asarray(settings.background, np.float32) / 255.0
-            result[:, 3] = bg[3]
-            result[:, :3] = bg[:3] * bg[3]
-        solid = out[:, 3] > 0.5
-        result[solid, :3] = out[solid, :3]
-        result[solid, 3] = 1.0
-        if ground is not None:
-            hit = self._read(ground, 1, np.uint8)[:, 0] > 0
-            a = mr.GROUND_SHADOW_OPACITY
-            result[hit, :3] *= 1.0 - a
-            result[hit, 3] = result[hit, 3] + a * (1.0 - result[hit, 3])
-        if accum is not None:
-            acc = self._read(accum, 4, np.float32 if self.accum_format == wgpu.TextureFormat.rgba32float
-                             else np.float16).astype(np.float32)
-            t = acc[:, 3:4]
-            result[:, :3] = result[:, :3] * t + acc[:, :3]
-            result[:, 3:4] = result[:, 3:4] * t + (1.0 - t)
-        image = result.reshape(height, width, 4)
-        s = self.s
-        if s > 1:
-            image = image.reshape(settings.height, s, settings.width, s, 4).mean(axis=(1, 3))
-        rgb = np.where(image[..., 3:4] > 1e-6, image[..., :3] / np.maximum(image[..., 3:4], 1e-6), 0.0)
-        final = np.concatenate([rgb, image[..., 3:4]], axis=-1)
-        return np.clip(np.round(final * 255), 0, 255).astype(np.uint8)
+            params[0:3] = bg[:3] * bg[3]
+            params[3] = bg[3]
+        params[4] = mr.GROUND_SHADOW_OPACITY
+        uniform_bytes = np.concatenate([np.array([out_w, out_h, self.s, flags], np.uint32).view(np.uint8),
+                                        params.view(np.uint8)])
+        group = self.device.create_bind_group(layout=self.layout_mix, entries=[
+            {"binding": 0, "resource": {"buffer": self._buffer(uniform_bytes, wgpu.BufferUsage.UNIFORM)}},
+            {"binding": 1, "resource": colour.create_view()},
+            {"binding": 2, "resource": ground.create_view() if ground is not None else self.blank_float},
+            {"binding": 3, "resource": accum.create_view() if accum is not None else self.blank_float},
+            {"binding": 4, "resource": background},
+            {"binding": 5, "resource": {"buffer": storage}}])
+        p = encoder.begin_compute_pass()
+        p.set_pipeline(self.p_mix)
+        p.set_bind_group(0, group)
+        p.dispatch_workgroups((out_w + 7) // 8, (out_h + 7) // 8, 1)
+        p.end()
+        encoder.copy_buffer_to_buffer(storage, 0, readback, 0, out_w * out_h * 4)
+        self.device.queue.submit([encoder.finish()])
+        readback.map_sync(wgpu.MapMode.READ)
+        image = np.frombuffer(readback.read_mapped(), np.uint8).reshape(out_h, out_w, 4).copy()
+        readback.unmap()
+        if not read_layers:
+            return image, None
+        layers = {"colour": self._read(colour, 4, np.float32),
+                  "ground": None if ground is None else self._read(ground, 1, np.uint8)[:, 0] > 0,
+                  "accum": None if accum is None else self._read(
+                      accum, 4, np.float32 if self.accum_format == wgpu.TextureFormat.rgba32float
+                      else np.float16).astype(np.float32)}
+        if settings.background_image is not None:
+            layers["background"] = self._background_texture(width, height)[0].copy()
+        else:
+            layers["background"] = np.tile(params[0:4], (width * height, 1))
+        return image, layers
 
-    def _background_pixels(self, width, height) -> np.ndarray:
-        if self._background is None or self._background.shape[0] != width * height:
+    def _output_buffers(self, nbytes: int):
+        """合成の出力 (storage) と読み戻し (map) の buffer。大きさが同じ間は使い回す。"""
+        if self._out is None or self._out[0] != nbytes:
+            usage = self.wgpu.BufferUsage
+            self._out = (nbytes,
+                         self.device.create_buffer(size=nbytes, usage=usage.STORAGE | usage.COPY_SRC),
+                         self.device.create_buffer(size=nbytes, usage=usage.MAP_READ | usage.COPY_DST))
+        return self._out[1], self._out[2]
+
+    def _background_texture(self, width, height):
+        """背景の画像を縦横 s 倍に縮めた値 (W*H, 4) と、その rgba32float のテクスチャ。大きさが同じ間は使い回す。"""
+        if self._background is None or self._background[0].shape[0] != width * height:
             image = np.asarray(Image.fromarray(
                 (np.clip(self.settings.background_image, 0, 1) * 255).astype(np.uint8)).resize(
                 (width, height), Image.Resampling.BILINEAR), np.float32) / 255.0
             pixels = np.ones((width * height, 4), np.float32)
             pixels[:, :3] = image.reshape(-1, 3)
-            self._background = pixels
+            self._background = (pixels, self.texture_from(pixels.reshape(height, width, 4), exact=True))
         return self._background
 
     def _camera_draw(self, index, mesh) -> dict | None:
@@ -850,8 +964,8 @@ class GpuRenderer:
         """影の地図を GPU で描く (build_shadow_map と同じ範囲・向き・画素)。r32float の view を返す。"""
         wgpu = self.wgpu
         ny, nx = shadow.depth_shape
-        target = self._target((nx, ny), wgpu.TextureFormat.r32float)
-        depth = self._target((nx, ny), wgpu.TextureFormat.depth32float)
+        target = self._target((nx, ny), wgpu.TextureFormat.r32float, key="shadow")
+        depth = self._target((nx, ny), wgpu.TextureFormat.depth32float, key="shadow_depth")
         params = np.zeros(4 * 7 + 4 * MAX_PCF_TAPS, np.float32)
         params[0:2] = (nx, ny)
         params[26] = shadow.zmin
@@ -883,21 +997,23 @@ class GpuRenderer:
 
     def _peel(self, encoder, draws, vertex_buffers, group0, zbuf_view, size):
         wgpu = self.wgpu
-        accum = self._target(size, self.accum_format, wgpu.TextureUsage.COPY_SRC)
+        accum = self._target(size, self.accum_format, wgpu.TextureUsage.COPY_SRC, key="accum")
         accum_view = accum.create_view()
         p = encoder.begin_render_pass(color_attachments=[
             {"view": accum_view, "clear_value": (0, 0, 0, 1), "load_op": wgpu.LoadOp.clear,
              "store_op": wgpu.StoreOp.store}])
         p.end()
-        previous = self._target(size, wgpu.TextureFormat.r32float)
+        previous = self._target(size, wgpu.TextureFormat.r32float, key="peel_start")
         p = encoder.begin_render_pass(color_attachments=[
             {"view": previous.create_view(), "clear_value": (-_FAR_INF, 0, 0, 0), "load_op": wgpu.LoadOp.clear,
              "store_op": wgpu.StoreOp.store}])
         p.end()
-        for _layer in range(MAX_PEEL_LAYERS):
-            layer = self._target(size, wgpu.TextureFormat.rgba32float)
-            layer_z = self._target(size, wgpu.TextureFormat.r32float)
-            depth = self._target(size, wgpu.TextureFormat.depth32float)
+        # 層の色と深さのテクスチャは層ごとに描き直すので 1 枚ずつ (深さは不透明のパスのものを使い回す)。
+        # 層の z は次の層が「前の z」として読むので 2 枚を交互に使う。
+        for index in range(MAX_PEEL_LAYERS):
+            layer = self._target(size, wgpu.TextureFormat.rgba32float, key="layer")
+            layer_z = self._target(size, wgpu.TextureFormat.r32float, key=f"layer_z{index % 2}")
+            depth = self._target(size, wgpu.TextureFormat.depth32float, key="depth")
             p = encoder.begin_render_pass(
                 color_attachments=[
                     {"view": layer.create_view(), "clear_value": (0, 0, 0, 0), "load_op": wgpu.LoadOp.clear,
