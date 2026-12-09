@@ -147,6 +147,26 @@ def test_self_check_prints_the_report_before_the_last_line(monkeypatch, capsys):
     assert any("Windows test" in line for line in lines[:-1])
 
 
+def test_self_check_survives_a_console_that_cannot_show_japanese(monkeypatch):
+    """英語の Windows のコンソール (cp1252) では日本語を書けない。GPU の描き手が使えない理由は日本語なので、
+    それが報告に入っても自己診断は落ちない (GitHub の windows のランナーで落ちた)。"""
+    import io
+    import sys
+    import video_player_gui
+
+    monkeypatch.setattr(dr, "collect", lambda version, **_k: {
+        "app": version, "os": "Windows test", "python": "3", "gpus": [], "providers": None,
+        "directml": {"status": "skipped"},
+        "gpu_renderer": {"status": "unavailable", "reason": "wgpu-py を読み込めません"}})
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict"))
+    assert video_player_gui.self_check([]) == 0
+    sys.stdout.flush()
+    lines = raw.getvalue().decode("cp1252").strip().splitlines()
+    assert lines[-1].startswith("self-check ok (v")
+    assert any("GPU renderer (wgpu)" in line and "unavailable" in line for line in lines)
+
+
 def test_self_check_still_passes_when_the_report_breaks(monkeypatch, capsys):
     import video_player_gui
 
