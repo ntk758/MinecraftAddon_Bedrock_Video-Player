@@ -350,3 +350,13 @@ def test_every_choice_fits_in_its_box(app, language):
         room = int(box.cget("width")) * font.measure("0")
         for value in box.cget("values"):
             assert font.measure(str(value)) <= room, (language, value)
+
+
+def test_palette_speed_checkbox_adds_the_option_only_when_checked(app):
+    """「自動パレットを速く計算する」: 切っているときは何も足さない (大きさ重視の今の出力)、入れると --palette-priority speed。"""
+    assert gui.PackBuilderApp._palette_priority_args(app) == []
+    app.palette_speed_var.set(True)
+    try:
+        assert gui.PackBuilderApp._palette_priority_args(app) == ["--palette-priority", "speed"]
+    finally:
+        app.palette_speed_var.set(False)

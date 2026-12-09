@@ -154,14 +154,43 @@ def song_frames(tracks: dict, rate: float = ANIMATION_RATE, seconds: float | Non
     return np.minimum(np.arange(count) * (30 / rate), last if seconds is None else np.inf)
 
 
-def pose_song(poser, tracks: dict, frames: np.ndarray, progress=None) -> np.ndarray:
-    """各フレームの姿勢 (F, B, 4, 4)。メモリを抑えるため float32 (188 秒・224 ボーンで約 80 MB)。"""
+def pose_song(poser, tracks: dict, frames: np.ndarray, progress=None, batched: bool = False, on_frame=None) -> np.ndarray:
+    """各フレームの姿勢 (F, B, 4, 4)。メモリを抑えるため float32 (188 秒・224 ボーンで約 80 MB)。
+    batched なら mmd_physics.POSE_CHUNK コマずつまとめて計算する (Poser.pose_many。速い。結果は丸めの差だけ違う)。
+    on_frame (コマの番号, 姿勢) は、各コマの姿勢を出したすぐ後に呼ぶ。"""
     out = np.empty((len(frames), poser.count, 4, 4), np.float32)
+    if batched:
+        from mvcodec.mmd_physics import POSE_CHUNK
+
+        frames = np.asarray(frames, np.float64)
+        for start in range(0, len(frames), POSE_CHUNK):
+            chunk = frames[start:start + POSE_CHUNK]
+            out[start:start + len(chunk)] = poser.pose_many(tracks, chunk)
+            for number in range(start, start + len(chunk)):
+                if on_frame:
+                    on_frame(number, out[number])
+                if progress:
+                    progress(number + 1, len(frames))
+        return out
     for number, frame in enumerate(frames):
         out[number] = poser.pose(tracks, float(frame))
+        if on_frame:
+            on_frame(number, out[number])
         if progress:
             progress(number + 1, len(frames))
     return out
+
+
+def camera_keys_for(vmd_path=None, face_vmds=(), camera_vmd=None) -> tuple[list, str | None]:
+    """カメラのキーと、それを読んだファイル: カメラの VMD があればそれ、無ければダンス・表情の VMD のどれかに入っているもの。"""
+    from mvcodec import mmd
+
+    for path in ([camera_vmd] if camera_vmd else [vmd_path, *face_vmds]):
+        if path:
+            keys = mmd.read_vmd_camera(path)
+            if keys:
+                return keys, path
+    return [], None
 
 
 class Motion:
@@ -482,10 +511,13 @@ class PosedDance:
     """MMD のモデルと、踊りの全部の姿勢 (1 回だけ計算して、重ね代などを変えた人物で使い回す)。
 
     face_vmds は表情・口の VMD (ダンスの VMD の表情のキーと合わせる)。expressions が偽なら表情を使わない。
-    physics は物理のプリセットの名前 (mvcodec.mmd_physics.PRESETS) か None (物理なし。髪とスカートは体に付いて動く)。"""
+    physics は物理のプリセットの名前 (mvcodec.mmd_physics.PRESETS) か None (物理なし。髪とスカートは体に付いて動く)。
+    on_frame (この PosedDance, コマの番号, 姿勢) は、各コマの姿勢を出したすぐ後に呼ぶ (frames・morph_tracks・camera_keys は
+    もう入っている。skins はまだ無い)。"""
 
     def __init__(self, pmx_path, vmd_path=None, *, seconds: float | None = None, rate: float = ANIMATION_RATE,
-                 log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None):
+                 log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None,
+                 batched: bool = False, on_frame=None):
         from image_mode import rig_face
         from mvcodec import mmd, mmd_physics
 
@@ -497,13 +529,9 @@ class PosedDance:
         self.rate = rate
         self.morph_tracks = rig_face.merged_morph_tracks(vmd_path, *face_vmds) if expressions else {}
         # カメラ: カメラの VMD があればそれ、無ければダンス・表情の VMD のどれかに入っているもの
-        self.camera_keys = []
-        for path in ([camera_vmd] if camera_vmd else [vmd_path, *face_vmds]):
-            if path:
-                self.camera_keys = mmd.read_vmd_camera(path)
-                if self.camera_keys:
-                    log(f"カメラ: {len(self.camera_keys)} 個のキー ({Path(path).name})")
-                    break
+        self.camera_keys, camera_path = camera_keys_for(vmd_path, face_vmds, camera_vmd)
+        if self.camera_keys:
+            log(f"カメラ: {len(self.camera_keys)} 個のキー ({Path(camera_path).name})")
         dynamic = any(b["mode"] != mmd.RIGID_FOLLOW_BONE for b in self.model.rigid_bodies)
         self.physics = physics if physics and dynamic else None
         frames = song_frames(self.tracks, rate, seconds)
@@ -524,27 +552,29 @@ class PosedDance:
             def morph_bones(frame):
                 weights = {name: mmd.sample_morph(keys, float(frame)) for name, keys in self.morph_tracks.items()}
                 return mmd.morph_bone_offsets(self.model, weights)
+        each = (lambda number, skin: on_frame(self, number, skin)) if on_frame else None
         if self.physics or morph_bones:
             self.skins = mmd_physics.simulate(self.model, self.poser, self.tracks, frames, self.physics,
-                                              morph_bones=morph_bones, progress=progress, frame_rate=rate)
+                                              morph_bones=morph_bones, progress=progress, frame_rate=rate,
+                                              batched=batched, on_frame=each)
         else:
-            self.skins = pose_song(self.poser, self.tracks, frames, progress=progress)
+            self.skins = pose_song(self.poser, self.tracks, frames, progress=progress, batched=batched, on_frame=each)
 
 
 def figure_from_dance(dance: PosedDance, *, identifier: str, figure_blocks: float,
                       voxels: int = rigmod.DEFAULT_VOXELS, overlap: int = rigmod.DEFAULT_OVERLAP, loop: bool = False,
                       in_place: bool = True, split: str = planes.DEFAULT_PLANE_SPLIT, shade: bool = True,
                       mapping: planes.FaceMapping = planes.DEFAULT_MAPPING, max_sheet: int = 2048, gutter: int = 1,
-                      texels: int = 1, expression_states: int | None = None, log=print) -> dict:
+                      texels: int = 1, expression_states: int | None = None, log=print,
+                      built: rigmod.Rig | None = None) -> dict:
     """計算済みの踊りから、骨で動かす人物 (convert_image_mode.build_glass_files の figure)。
     figure["rig"] に、アニメーションの JSON の文字列 ("animation")・長さ ("seconds")・数を入れる。
-    texels は板の画素の細かさ (rig.build_rig)、expression_states は表情の顔の場所ごとの状態の数 (既定は rig_face の値)。"""
+    texels は板の画素の細かさ (rig.build_rig)、expression_states は表情の顔の場所ごとの状態の数 (既定は rig_face の値)。
+    built は前に作った部品とボーン (dance_rig。表情を入れる前)。ボクセル数が同じなら板の画素の表面だけ作り直して使う。"""
     from image_mode import rig_face
     from mvcodec import mmd_physics
 
-    moving = bool(dance.tracks) or dance.physics is not None
-    built = rigmod.build_rig(dance.model, dance.materials, [dance.tracks] if moving else [], voxels=voxels,
-                             overlap=overlap, posed=[dance.skins] if moving else None, texels=texels)
+    built = dance_rig(dance, voxels=voxels, overlap=overlap, texels=texels, built=built)
     if dance.morph_tracks:
         built = rig_face.build_patches(built, dance.model, dance.materials, dance.morph_tracks, dance.frames,
                                        states=expression_states or rig_face.DEFAULT_STATES, log=log)
@@ -593,22 +623,39 @@ def camera_track(dance, grid, placing, mapping, in_place: bool, seconds: float, 
     return {"rate": rate, "points": points}
 
 
+def dance_rig(dance: PosedDance, *, voxels: int, overlap: int, texels: int, built: rigmod.Rig | None = None) -> rigmod.Rig:
+    """踊りの部品とボーン (表情を入れる前)。built (同じ dance と overlap で作った Rig) のボクセル数が同じなら、
+    部品とボーンは使い回し、板の画素の細かさが違うときだけ表面を作り直す (rig.with_texels)。"""
+    if built is not None and built.grid.height == float(voxels):
+        current = built.fine.texels if built.fine is not None else 1
+        if current == max(1, texels):
+            return built
+        return rigmod.with_texels(built, dance.model, dance.materials, texels)
+    moving = bool(dance.tracks) or dance.physics is not None
+    return rigmod.build_rig(dance.model, dance.materials, [dance.tracks] if moving else [], voxels=voxels,
+                            overlap=overlap, posed=[dance.skins] if moving else None, texels=texels)
+
+
 def mmd_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: float, seconds: float | None = None,
                rate: float = ANIMATION_RATE, log=print, face_vmds=(), expressions: bool = True,
-               physics: str | None = None, camera_vmd=None, **options) -> dict:
+               physics: str | None = None, camera_vmd=None, batched: bool = False, **options) -> dict:
     """PMX と VMD から、骨で動かす人物。VMD が無ければ動かない人物。seconds は再生の長さ (曲があれば曲の長さ)。
     踊りが短ければ最後の姿勢で止まり、長ければそこで切る。options は figure_from_dance のもの。"""
     dance = PosedDance(pmx_path, vmd_path, seconds=seconds, rate=rate, log=log, face_vmds=face_vmds,
-                       expressions=expressions, physics=physics, camera_vmd=camera_vmd)
+                       expressions=expressions, physics=physics, camera_vmd=camera_vmd, batched=batched)
     # 表面の多いモデルを細かくすると、板が 1 枚のシート (4096 まで) に入らない (v6.42.0 の Windows 版で「最高」が
     # 作れなかった)。姿勢と物理は 1 回だけ計算し、板の画素 → ボクセルの順に下げて、入る細かさで作り直す
     voxels = options.pop("voxels", rigmod.DEFAULT_VOXELS)
     texels = options.pop("texels", 1)
     tries = fallback_resolutions(voxels, texels)
+    overlap = options.pop("overlap", rigmod.DEFAULT_OVERLAP)
+    built = None
     for number, (try_voxels, try_texels) in enumerate(tries):
         try:
+            # ボクセル数が前の試行と同じなら、部品とボーンは使い回す (板の画素の表面だけ作り直す)
+            built = dance_rig(dance, voxels=try_voxels, overlap=overlap, texels=try_texels, built=built)
             figure = figure_from_dance(dance, identifier=identifier, figure_blocks=figure_blocks, log=log,
-                                       voxels=try_voxels, texels=try_texels, **options)
+                                       voxels=try_voxels, texels=try_texels, overlap=overlap, built=built, **options)
         except planes.SheetOverflow:
             if number == len(tries) - 1:
                 raise
@@ -627,7 +674,7 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
                 sheet: int = 2048, shade: bool = True, seconds: float | None = None, rate: float = ANIMATION_RATE,
                 log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None,
                 loop: bool = False, in_place: bool = True, mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
-                expression_states: int | None = None) -> dict:
+                expression_states: int | None = None, batched: bool = False) -> dict:
     """PMX と VMD から、三角形の人物 (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。mmd_figure と同じ形の
     dict (figure["rig"] にアニメーション) に、"resolution": {"shape": "mesh", "writer", "sheet", "density"} を入れる。
     writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)。"""
@@ -635,7 +682,7 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
     from mvcodec import mmd_physics
 
     dance = PosedDance(pmx_path, vmd_path, seconds=seconds, rate=rate, log=log, face_vmds=face_vmds,
-                       expressions=expressions, physics=physics, camera_vmd=camera_vmd)
+                       expressions=expressions, physics=physics, camera_vmd=camera_vmd, batched=batched)
     moving = bool(dance.tracks) or dance.physics is not None
     mesh = rig_mesh.build_mesh_rig(dance.model, [dance.tracks] if moving else [],
                                    posed=[dance.skins] if moving else None)

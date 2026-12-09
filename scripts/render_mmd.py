@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from mvcodec.mmd_video import ENCODERS, RENDER_PRESETS, RenderError, VideoJob, render_video  # noqa: E402
+from mvcodec.mmd_video import ENCODERS, POSES, RENDER_PRESETS, RENDERERS, RenderError, VideoJob, render_video  # noqa: E402
 
 PHYSICS = ("off", "light", "standard", "full")
 
@@ -61,6 +61,10 @@ def parse_args(argv=None):
     parser.add_argument("--background", type=_colour, default=(32, 36, 48), help="背景の色 #RRGGBB")
     parser.add_argument("--background-image", default=None)
     parser.add_argument("--jobs", type=int, default=None, help="並べて描くプロセスの数 (既定は CPU とメモリから)")
+    parser.add_argument("--renderer", default="cpu", choices=RENDERERS,
+                        help="描き手 (既定 cpu。gpu は GPU で速く描く。使えなければ CPU で描く。結果はわずかに違うことがある)")
+    parser.add_argument("--pose", default="sequential", choices=POSES,
+                        help="姿勢の計算 (既定 sequential。batched はまとめて計算して速い。結果は丸めの差だけ違う)")
     parser.add_argument("--encoder", default="auto", choices=ENCODERS)
     parser.add_argument("--crf", type=int, default=18, help="画質 (小さいほどきれい)")
     parser.add_argument("--work-dir", default=None, help="コマの作業フォルダー (既定は <出力>.frames)")
@@ -89,7 +93,7 @@ def main(argv=None) -> int:
                    supersample=args.supersample, physics=args.physics, expressions=not args.no_expressions,
                    edges=not args.no_edges, self_shadow=args.self_shadow, ground_shadow=args.ground_shadow,
                    shadow_quality=args.shadow_quality, background=args.background, background_image=args.background_image,
-                   jobs=args.jobs, encoder=args.encoder, crf=args.crf, work_dir=args.work_dir,
+                   jobs=args.jobs, renderer=args.renderer, pose=args.pose, encoder=args.encoder, crf=args.crf, work_dir=args.work_dir,
                    keep_frames=args.keep_frames)
     try:
         report = render_video(job)
