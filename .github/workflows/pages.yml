@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -66,5 +66,16 @@ jobs:
         with:
           path: web_dist
 
+      # 公開は GitHub 側の都合で「成果物が見つからない」と一度だけ落ちることがある (v6.46.0 のとき、サイトが
+      # v6.45.0 のまま残った。#241)。落ちたら少し待ってもう一度だけ公開し、2 回目も落ちたら job を失敗にする
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

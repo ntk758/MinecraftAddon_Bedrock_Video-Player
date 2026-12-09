@@ -279,3 +279,16 @@ def test_model_texture_that_pillow_refuses_falls_back_to_the_material_colour(tmp
     model.materials[0]["texture"] = 0
     materials = mmd._Materials(model, tmp_path)
     assert materials.ranges[0][2] is None
+
+
+# --- #186: 画像モードの名前空間の長さは、引数 (--namespace) だけでなく組み立ての関数でも見る ---
+
+@pytest.mark.parametrize("namespace", ["a" * (cim.MAX_IMAGE_NAMESPACE_LENGTH + 1), "Bad-NS", "minecraft"])
+def test_image_builders_refuse_a_bad_namespace(namespace):
+    """ブラウザ版は cim.build_files を直接呼ぶので、--namespace の検査を通らず 250 文字の名前空間で作れていた (#186)。"""
+    frames = [np.zeros((36, 64, 3), np.uint8)]
+    with pytest.raises(cim.ConvertError, match="名前空間"):
+        cim.build_files([{"id": "v", "title": "v", "fps": 10, "frames": iter(frames)}], width=64, height=36,
+                        methods=["a"], namespace=namespace, pack_name="p", log=lambda _t: None)
+    with pytest.raises(cim.ConvertError, match="名前空間"):
+        cim.build_glass_files([], namespace=namespace, pack_name="p", log=lambda _t: None)

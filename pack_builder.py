@@ -233,7 +233,7 @@ def projector_block_textures() -> dict[str, bytes]:
 
 
 def projector_block_recipe(block_id: str) -> dict:
-    """プロジェクターの作業台のレシピ (鉄インゴット 6・ガラス 1・レッドストーン 1)。スクリーンブロックと並びを変える。"""
+    """プロジェクターの作業台のレシピ (鉄インゴット 7・ガラス 1・レッドストーン 1)。スクリーンブロックと並びを変える。"""
     return {
         "format_version": RECIPE_FORMAT,
         "minecraft:recipe_shaped": {
@@ -395,8 +395,9 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     for video in videos:
         video_id = video["id"]
         dims = frame_data_dims(video["frames_js"])
-        # だまし絵の背景の映像の ID は、同じアドオンの動画でなければならない (無い ID をそのまま入れていた。#193)
-        background = STAGE_BACKGROUND.search(video["frames_js"][:4096])
+        # だまし絵の背景の映像の ID は、同じアドオンの動画でなければならない (無い ID をそのまま入れていた。#193)。
+        # 変換の出力では stage_background は chunks の後の最後のキーなので、先頭だけでなく全体を探す
+        background = STAGE_BACKGROUND.search(video["frames_js"])
         if background and background.group(1) not in ids:
             raise ValueError(f"だまし絵の背景の映像の動画がありません / the stage background video is not in the pack: "
                              f"{video_id} -> {background.group(1)}")

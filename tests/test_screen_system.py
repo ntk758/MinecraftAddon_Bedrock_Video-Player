@@ -228,3 +228,17 @@ def test_the_legacy_target_has_no_projector():
               lang_transform=legacy_target.lang_text)
     assert "BP/blocks/projector.json" not in z.namelist()
     assert "PROJECTOR_BLOCK_ID" not in z.read("BP/scripts/main.js").decode("utf-8")
+
+
+@pytest.mark.parametrize("make", [pack_builder.projector_block_recipe, pack_builder.screen_block_recipe])
+def test_recipe_docstring_counts_match_the_pattern(make):
+    """docstring の材料の数がレシピの並びと合う (プロジェクターは鉄 7 なのに 6 と書いてあった。#242)。"""
+    shaped = make("bvp:x")["minecraft:recipe_shaped"]
+    grid = "".join(shaped["pattern"])
+    names = {"minecraft:iron_ingot": "鉄インゴット", "minecraft:glass": "ガラス", "minecraft:glass_pane": "板ガラス",
+             "minecraft:redstone": "レッドストーン"}
+    for symbol, item in shaped["key"].items():
+        name = names[item["item"]]
+        match = re.search(rf"(?<!板){name} (\d+)", make.__doc__)
+        assert match, (name, make.__doc__)
+        assert int(match.group(1)) == grid.count(symbol), (name, make.__doc__)

@@ -28,7 +28,7 @@ def changelog_section(version, changelog=None):
 def downloads(version):
     return "\n".join([
         "## ダウンロード / Downloads",
-        f"- `BlockVideoPlayer-{version}-windows-x64.zip`: Windows 用の変換ツール (Python 不要、FFmpeg は別に必要)",
+        f"- `BlockVideoPlayer-{version}-windows-x64.zip`: Windows 用の変換ツール (Python 不要、FFmpeg 同梱で別に入れなくてよい)",
         f"- `BlockVideoPlayer-sample-{version}.mcaddon` / `BlockVideoPlayer-sample-3d-{version}.mcaddon`: すぐ試せるサンプル",
         f"- `BlockVideoPlayer-{version}-showcase.mcaddon`: ショーケース",
         "- `SHA256SUMS.txt`: チェックサム",

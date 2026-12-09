@@ -175,6 +175,7 @@
   "error.pack_name": "Enter a pack name.",
   "error.namespace_title": "Command prefix",
   "error.namespace": "`minecraft` is reserved. Enter your own name such as badapple or movie, using only lowercase letters, digits and _",
+  "error.namespace_too_long": "The command prefix must be at most {max} characters",
   "error.duplicate_id": "The video ID “{id}” is already in the list. Use a different ID.",
   "build.cmd_failed": "The command failed with exit code {code}.",
   "build.ffmpeg_missing": "ffmpeg was not found. Put ffmpeg.exe next to the app or add it to PATH.",

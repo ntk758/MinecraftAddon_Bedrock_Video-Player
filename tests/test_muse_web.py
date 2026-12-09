@@ -71,3 +71,17 @@ def test_app_limits_match_the_converter():
     app = (WEB / "app.js").read_text(encoding="utf-8")
     assert f"const MAX_ID_LENGTH = {limits.MAX_ID_LENGTH};" in app
     assert f"const DEFAULT_ID_LENGTH = {limits.DEFAULT_ID_LENGTH};" in app
+
+
+def test_a_failed_pages_deploy_is_tried_again():
+    """v6.46.0 の公開で deploy-pages が「成果物が見つからない」で一度だけ落ち、サイトが v6.45.0 のまま残った (#241)。
+    1 回目が落ちたら少し待ってもう一度だけ公開し、2 回目も落ちたら job を失敗にする。"""
+    pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    first = pages[pages.index("- id: deployment\n"):]
+    first = first[:first.index("\n\n") if "\n\n" in first else len(first)]
+    assert "uses: actions/deploy-pages@v4" in first and "continue-on-error: true" in first
+    retry = pages[pages.index("- id: deployment_retry"):]
+    assert "if: steps.deployment.outcome == 'failure'" in retry
+    assert "uses: actions/deploy-pages@v4" in retry and "continue-on-error" not in retry
+    assert "sleep" in pages[pages.index("- id: deployment\n"):pages.index("- id: deployment_retry")]
+    assert "steps.deployment_retry.outputs.page_url" in pages

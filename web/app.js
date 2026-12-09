@@ -797,6 +797,9 @@ async function extractBackground(s) {
 
 // コマンドの名前空間として予約されている接頭辞 (Windows 版・pack_builder.RESERVED_NAMESPACES と同じ)。/minecraft:setup は登録できない
 const RESERVED_NAMESPACES = ["minecraft"];
+// コマンドの接頭辞の長さの上限 (mvcodec/limits.py の MAX_NAMESPACE_LENGTH と同じ)。画像モードだけのときは組み立てで
+// 見ておらず、250 文字の名前空間でパックを作っていた (#186)
+const MAX_NAMESPACE_LENGTH = 32;
 // 作り始めたときの設定。完成の表示 (ファイル名・コマンドの接頭辞) は、作っている途中に書き換えた入力欄ではなくこれを使う
 let buildSettings = null;
 
@@ -804,6 +807,10 @@ async function build() {
   const s = settings();
   if (RESERVED_NAMESPACES.includes(s.namespace)) {
     failed(t("error.namespace"));
+    return;
+  }
+  if (s.namespace.length > MAX_NAMESPACE_LENGTH) {
+    failed(t("error.namespace_too_long", { max: MAX_NAMESPACE_LENGTH }));
     return;
   }
   // 範囲の外の値は、コマを取り出す前に断る (取り出した後の Python で止まるか、そのまま使われていた。#173)

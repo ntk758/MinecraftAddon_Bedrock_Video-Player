@@ -294,6 +294,16 @@ def test_a_missing_stage_background_is_refused():
     pack_builder.build_addon_bytes([_video(frames_js=figure), background], "P", "ns")
 
 
+def test_a_missing_stage_background_is_refused_after_long_frame_data():
+    """変換の出力では stage_background は最後のキー (chunks の後) なので、先頭 4096 文字だけを見る検査をすり抜け、
+    無い背景の ID がそのままアドオンに入っていた (#193)。"""
+    data = {"frame_count": 1, "width": 1, "height": 1, "chunks": ["A" * 10000], "view": "anamorphic",
+            "stage_background": "nope"}
+    figure = f"export const FRAME_DATA = {json.dumps(data)};\n"
+    with pytest.raises(ValueError, match="nope"):
+        pack_builder.build_addon_bytes([_video(frames_js=figure)], "P", "ns")
+
+
 # --- 止まった変換の後片付け (#180) ---
 
 def _dead_pid():
