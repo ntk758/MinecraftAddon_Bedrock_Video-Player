@@ -105,6 +105,36 @@ def test_collect_survives_every_part_failing(monkeypatch):
     assert info["os"]
 
 
+def test_report_shows_whether_the_gpu_renderer_can_draw():
+    base = {"app": "1", "os": "x", "python": "3", "gpus": [], "providers": None, "directml": {"status": "skipped"}}
+    ok = dr.report_markdown({**base, "gpu_renderer": {"status": "ok", "ms": 12.3, "adapter": "AMD Radeon RX 9070 XT",
+                                                      "backend": "Vulkan"}})
+    assert "| GPU renderer (wgpu) | ok (12.3 ms, AMD Radeon RX 9070 XT, Vulkan) |" in ok
+    off = dr.report_markdown({**base, "gpu_renderer": {"status": "unavailable", "reason": "no wgpu"}})
+    assert "| GPU renderer (wgpu) | unavailable, drawing on the CPU (no wgpu) |" in off
+    failed = dr.report_markdown({**base, "gpu_renderer": {"status": "failed", "error": "boom"}})
+    assert "| GPU renderer (wgpu) | failed, drawing on the CPU (boom) |" in failed
+
+
+def test_collect_asks_the_gpu_renderer(monkeypatch):
+    from mvcodec import mmd_render_gpu
+
+    monkeypatch.setattr(mmd_render_gpu, "self_test", lambda: {"status": "unavailable", "reason": "test"})
+    info = dr.collect("9.9.9", run=fake_run(raises=OSError("no shell")), providers=None, model=None)
+    assert info["gpu_renderer"] == {"status": "unavailable", "reason": "test"}
+
+
+def test_collect_survives_the_gpu_renderer_check_breaking(monkeypatch):
+    from mvcodec import mmd_render_gpu
+
+    def broken():
+        raise OSError("dll")
+
+    monkeypatch.setattr(mmd_render_gpu, "self_test", broken)
+    info = dr.collect("9.9.9", run=fake_run(raises=OSError("no shell")), providers=None, model=None)
+    assert info["gpu_renderer"]["status"] == "failed" and "dll" in info["gpu_renderer"]["error"]
+
+
 def test_self_check_prints_the_report_before_the_last_line(monkeypatch, capsys):
     import video_player_gui
 
@@ -115,6 +145,26 @@ def test_self_check_prints_the_report_before_the_last_line(monkeypatch, capsys):
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines[-1].startswith("self-check ok (v")
     assert any("Windows test" in line for line in lines[:-1])
+
+
+def test_self_check_survives_a_console_that_cannot_show_japanese(monkeypatch):
+    """英語の Windows のコンソール (cp1252) では日本語を書けない。GPU の描き手が使えない理由は日本語なので、
+    それが報告に入っても自己診断は落ちない (GitHub の windows のランナーで落ちた)。"""
+    import io
+    import sys
+    import video_player_gui
+
+    monkeypatch.setattr(dr, "collect", lambda version, **_k: {
+        "app": version, "os": "Windows test", "python": "3", "gpus": [], "providers": None,
+        "directml": {"status": "skipped"},
+        "gpu_renderer": {"status": "unavailable", "reason": "wgpu-py を読み込めません"}})
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict"))
+    assert video_player_gui.self_check([]) == 0
+    sys.stdout.flush()
+    lines = raw.getvalue().decode("cp1252").strip().splitlines()
+    assert lines[-1].startswith("self-check ok (v")
+    assert any("GPU renderer (wgpu)" in line and "unavailable" in line for line in lines)
 
 
 def test_self_check_still_passes_when_the_report_breaks(monkeypatch, capsys):

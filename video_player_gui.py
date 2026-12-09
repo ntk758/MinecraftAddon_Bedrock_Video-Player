@@ -2557,7 +2557,11 @@ def self_check(argv: list[str]) -> int:
         raise FileNotFoundError("locales")
     # 動作の報告 (OS・GPU・DirectML、TODO.md の P2-5)。リリースのワークフローは終了コードだけを見るが、最後の行は
     # 今まで通り「self-check ok」にする。報告が作れなくても、自己診断の結果は変えない
-    print(device_report_text(), end="")
+    # 報告には日本語 (GPU の描き手が使えない理由など) が入ることがある。英語の Windows のコンソール (cp1252) では
+    # そのまま書くと UnicodeEncodeError で落ちるので、書けない文字は ? にして書く
+    report = device_report_text()
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(report.encode(encoding, "replace").decode(encoding), end="")
     print(f"self-check ok (v{version_text()})")
     return 0
 

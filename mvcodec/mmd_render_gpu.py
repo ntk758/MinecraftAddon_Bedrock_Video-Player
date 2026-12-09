@@ -50,6 +50,43 @@ def _probe() -> str | None:
     return None
 
 
+def adapter_problem(info) -> str | None:
+    """アダプターが GPU でなければ、その理由 (日本語 1 行)。GPU なら None。
+
+    GPU の無い PC では、Windows に必ずある「Microsoft Basic Render Driver」(D3D12 の WARP。種類は CPU) が選ばれる。
+    これで描くと CPU のソフトウェアのラスタライズになり、速くならないので CPU の描き手 (プロセスを並べる) に戻す。"""
+    if str(info.get("adapter_type", "")).lower() == "cpu":
+        return f"GPU が見つかりません (CPU で描くソフトウェアのアダプター {info.get('device', '')} しかありません)"
+    return None
+
+
+def self_test() -> dict:
+    """GPU の描き手で小さなコマを 1 枚描いてみる (EXE の --self-check の動作の報告)。例外は出さない。
+
+    返すのは {"status": "ok", "ms", "adapter", "backend"} か {"status": "unavailable", "reason"} か
+    {"status": "failed", "error"}。モデルも影も描かず背景だけだが、DLL・シェーダー (全部のパイプラインを作る)・描く
+    パス・読み戻しを通る。"""
+    import time
+
+    reason = unavailable_reason()
+    if reason is not None:
+        return {"status": "unavailable", "reason": reason}
+    try:
+        background = (40, 80, 120, 255)
+        start = time.perf_counter()
+        renderer = GpuRenderer([], mr.RenderSettings(32, 18, background=background, self_shadow=False,
+                                                     ground_shadow=False))
+        image = renderer.render([], mr.Camera(eye=np.array([0.0, 10.0, -40.0]), target=np.array([0.0, 10.0, 0.0])))
+        ms = (time.perf_counter() - start) * 1000
+        if image.shape != (18, 32, 4) or not np.all(image[..., :3] == background[:3]):
+            raise RuntimeError("描いたコマが背景の色になりませんでした")
+        info = renderer.adapter.info
+        return {"status": "ok", "ms": round(ms, 1), "adapter": str(info.get("device", "")),
+                "backend": str(info.get("backend_type", ""))}
+    except Exception as error:  # noqa: BLE001 (失敗も報告の中身。呼ぶ側は CPU の描き手に戻る)
+        return {"status": "failed", "error": f"{type(error).__name__}: {error}"[:300]}
+
+
 _device_cache: list = []
 
 
@@ -61,6 +98,9 @@ def _device():
         adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
         if adapter is None:
             raise RuntimeError("アダプターがありません")
+        problem = adapter_problem(adapter.info)
+        if problem is not None:
+            raise RuntimeError(problem)
         features = []
         if "float32-blendable" in adapter.features:
             features.append("float32-blendable")

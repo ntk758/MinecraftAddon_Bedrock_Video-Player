@@ -111,6 +111,15 @@ def build_standalone_exe(bundle_ffmpeg: bool = True, ffmpeg_zip: Path | None = N
     except ImportError:
         pass
 
+    # MMD の「GPU で速く作る」の描き手 (mvcodec/mmd_render_gpu.py) に使う wgpu-py。wgpu の PyInstaller フックが
+    # wgpu-native の DLL と backends を入れる。wgpu は関数の中で import するので、名前でも渡しておく
+    if importlib.util.find_spec("wgpu") is not None:
+        cmd[-1:-1] = ["--hidden-import", "wgpu"]
+        print("      wgpu (GPU の描き手) を同梱します")
+    else:
+        print("      wgpu が無いので、GPU の描き手は入りません (EXE では CPU で描きます。"
+              "pip install -r requirements-gpu-render.txt で入ります)")
+
     print("[2/3] 単体 EXE のビルドを開始します...")
     subprocess.check_call(cmd)
 
