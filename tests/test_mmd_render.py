@@ -379,7 +379,7 @@ def test_a_new_renderer_version_does_not_reuse_old_frames(tmp_path, monkeypatch)
     """描き方を変えた版 (材質モーフ・影など) では、前の版が描いたコマを使い回さない (2026-11-23 の監査)。"""
     job = _job(tmp_path)
     before = mmd_video.job_fingerprint(job)
-    assert before["renderer"] == mmd_render.RENDERER_VERSION
+    assert before["renderer"] == f"cpu:{mmd_render.RENDERER_VERSION}"
     monkeypatch.setattr(mmd_render, "RENDERER_VERSION", mmd_render.RENDERER_VERSION + 1)
     assert mmd_video.job_fingerprint(job) != before
 
@@ -505,3 +505,120 @@ def test_bake_colours_with_shade_darkens_the_side_away_from_the_light(tmp_path):
     flat, _ = mmd_render.bake_colours(scene, np.zeros(2, np.int64), bary, normals, shade=False)
     assert np.allclose(lit[0], flat[0])
     assert np.allclose(lit[1], flat[1] * np.asarray(mmd_render.SHARED_TOON_SHADOW), atol=1e-5)
+
+
+# --- 描き手 (CPU・GPU) と姿勢のまとめ計算、姿勢の計算と描くのを重ねる (H5) ---
+
+from mvcodec import mmd_render_gpu  # noqa: E402
+
+CAMERA_KEYS = [(0, -30.0, (0, 1, 0), (0, 0, 0), 30), (30, -30.0, (0, 1, 0), (0, 0.6, 0), 30)]
+
+
+def test_video_job_defaults_keep_the_cpu_renderer():
+    job = mmd_video.VideoJob(pmx="m.pmx")
+    assert (job.renderer, job.pose) == ("cpu", "sequential")
+    assert mmd_video.RENDERERS == ("cpu", "gpu") and mmd_video.POSES == ("sequential", "batched")
+
+
+def test_renderer_is_part_of_the_fingerprint(tmp_path):
+    a = mmd_video.job_fingerprint(_job(tmp_path))
+    b = mmd_video.job_fingerprint(_job(tmp_path, renderer="gpu"))
+    c = mmd_video.job_fingerprint(_job(tmp_path, pose="batched"))
+    assert a != b and a != c
+    assert a["renderer"] == f"cpu:{mmd_render.RENDERER_VERSION}"
+    assert b["renderer"] == f"gpu:{mmd_render_gpu.RENDERER_VERSION}"
+    assert a["version"] == 2 and (a["pose"], c["pose"]) == ("sequential", "batched")
+
+
+def test_unknown_renderer_or_pose_is_an_error(tmp_path):
+    with pytest.raises(mmd_video.RenderError):
+        mmd_video.render_video(_job(tmp_path, renderer="vulkan"), log=lambda *_: None)
+    with pytest.raises(mmd_video.RenderError):
+        mmd_video.render_video(_job(tmp_path, pose="fast"), log=lambda *_: None)
+
+
+@needs_ffmpeg
+def test_gpu_renderer_falls_back_when_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(mmd_render_gpu, "unavailable_reason", lambda: "テストで GPU を無くした")
+    logs = []
+    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=logs.append)
+    assert report["renderer_used"] == "cpu" and "テストで GPU を無くした" in report["renderer_fallback"]
+    assert any("CPU で描きます" in str(line) for line in logs)
+    assert report["probe"]["frames"] == report["frames"] == 5
+
+
+@needs_ffmpeg
+@pytest.mark.skipif(mmd_render_gpu.unavailable_reason() is not None, reason="GPU の描き手が使えない")
+def test_gpu_renderer_falls_back_when_too_large(tmp_path, monkeypatch):
+    monkeypatch.setattr(mmd_render_gpu.GpuRenderer, "fits", lambda self: False)
+    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=lambda *_: None)
+    assert report["renderer_used"] == "cpu" and report["renderer_fallback"]
+
+
+@needs_ffmpeg
+def test_cpu_report_says_which_renderer_drew(tmp_path):
+    report = mmd_video.render_video(_job(tmp_path, seconds=0.5), log=lambda *_: None)
+    assert report["renderer_used"] == "cpu" and "renderer_fallback" not in report
+
+
+def test_render_mmd_cli_takes_renderer_and_pose():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import render_mmd
+    args = render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4"])
+    assert (args.renderer, args.pose) == ("cpu", "sequential")
+    args = render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4", "--renderer", "gpu", "--pose", "batched"])
+    assert (args.renderer, args.pose) == ("gpu", "batched")
+    with pytest.raises(SystemExit):
+        render_mmd.parse_args(["--pmx", "a.pmx", "-o", "a.mp4", "--renderer", "metal"])
+
+
+def _camera_job(tmp_path, name, **options):
+    folder = tmp_path / name
+    folder.mkdir()
+    pmx, vmd = fixture.write_doll(folder, STILL, extras=True, cameras=CAMERA_KEYS)
+    values = {"pmx": str(pmx), "motion": str(vmd), "output": str(folder / "doll.mp4"), "width": 96, "height": 64,
+              "fps": 10, "physics": "standard", "jobs": 2, "encoder": "libx264", "supersample": 1, "seconds": 1.0,
+              "keep_frames": True}
+    values.update(options)
+    return mmd_video.VideoJob(**values)
+
+
+def _frames(job):
+    return [p.read_bytes() for p in sorted(Path(job.output).with_name("doll.frames").glob("frame_*.png"))]
+
+
+@needs_ffmpeg
+def test_overlapped_render_makes_the_same_frames(tmp_path, monkeypatch):
+    """カメラの VMD があるとき、姿勢の計算と描くのを重ねても、重ねないときと同じコマ (PNG のバイト列) になる。"""
+    overlapped = _camera_job(tmp_path, "a")
+    report = mmd_video.render_video(overlapped, log=lambda *_: None)
+    assert report["render_overlapped"] is True
+    monkeypatch.setattr(mmd_video, "OVERLAP_POSE_AND_RENDER", False)
+    sequential = _camera_job(tmp_path, "b")
+    plain = mmd_video.render_video(sequential, log=lambda *_: None)
+    assert plain["render_overlapped"] is False
+    assert report["frames"] == plain["frames"] == 10
+    assert _frames(overlapped) == _frames(sequential) and len(_frames(overlapped)) == 10
+
+
+@needs_ffmpeg
+def test_overlap_is_not_used_without_a_camera_vmd(tmp_path):
+    report = mmd_video.render_video(_job(tmp_path, seconds=1.0, jobs=2), log=lambda *_: None)
+    assert report["render_overlapped"] is False
+
+
+@needs_ffmpeg
+def test_overlap_is_not_used_when_frames_are_reused(tmp_path):
+    job = _camera_job(tmp_path, "a")
+    mmd_video.render_video(job, log=lambda *_: None)
+    again = mmd_video.render_video(job, log=lambda *_: None)
+    assert again["frames_reused"] == 10 and again["render_overlapped"] is False
+
+
+@needs_ffmpeg
+def test_cancel_while_posing_with_overlap_stops_cleanly(tmp_path):
+    calls = iter([False] * 3)
+    job = _camera_job(tmp_path, "a")
+    with pytest.raises(mmd_video.RenderCancelled):
+        mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
+    assert not Path(job.output).exists()

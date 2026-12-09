@@ -1,7 +1,9 @@
 """PMX・VMD・音声から、MMD を動画 (MP4) に描く (Rendered Mode。docs/research/mmd_dual_path_design_2026-11.md の 3.2)。
 
 1. 姿勢を全部のコマぶん計算する (image_mode.rig_anim.PosedDance。物理は時間の順に 1 回だけ)
-2. コマを PNG に描く (mvcodec.mmd_render。プロセスを分けて並べて描く)。作業フォルダーの frame_000000.png …
+2. コマを PNG に描く (mvcodec.mmd_render。プロセスを分けて並べて描く。renderer="gpu" なら mvcodec.mmd_render_gpu で
+   このプロセスから GPU で描き、使えなければ CPU に戻る)。カメラの VMD があれば、1 の姿勢ができたコマから描き始める
+   (姿勢の計算と描くのを重ねる)。作業フォルダーの frame_000000.png …
    書き終えてから名前を付けるので、途中で止めても書きかけのコマは残らない。もう一度動かすと、
    設定が同じなら、できているコマ (開いて大きさを確かめる) を飛ばして続きから描く
 3. FFmpeg で MP4 にする (音声があれば入れて、長さを音声に合わせる)。一時ファイルに書き、長さ・コマ数・音声を
@@ -16,7 +18,7 @@ import os
 import re
 import subprocess
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -37,6 +39,11 @@ SETTINGS_FILE = "render.json"
 # 縦横 N 倍で描くときの 1 画素あたりのメモリの目安 (バイト。深さ・持ち主・重心座標・色の作業用)。並べるプロセスの数を決める
 BYTES_PER_PIXEL = 64
 MODEL_BYTES = 400 * 1024 * 1024
+RENDERERS = ("cpu", "gpu")
+POSES = ("sequential", "batched")
+# カメラの VMD があるとき、姿勢の計算と描くのを重ねる (テストで重ねない版と比べるために切れる)
+OVERLAP_POSE_AND_RENDER = True
+GPU_WRITERS = 4
 ENCODERS = ("auto", "h264_amf", "libx264")
 
 
@@ -79,6 +86,8 @@ class VideoJob:
     keep_frames: bool = False
     ffmpeg: str = "ffmpeg"
     ffprobe: str = "ffprobe"
+    renderer: str = "cpu"             # cpu | gpu (GPU が使えなければ CPU で描く)
+    pose: str = "sequential"          # sequential | batched (姿勢をまとめて計算する。速い。丸めの差だけ違う)
 
     def size(self) -> tuple[int, int, float]:
         width, height, fps = RENDER_PRESETS[self.preset]
@@ -104,10 +113,11 @@ def _file_identity(path) -> dict | None:
 
 def job_fingerprint(job: VideoJob) -> dict:
     """作業フォルダーのコマを使い回してよいかを決める、描き方の設定 (出力先・並べる数・エンコードは入れない)。"""
-    from mvcodec import mmd_render
+    from mvcodec import mmd_render, mmd_render_gpu
     width, height, fps = job.size()
+    version = mmd_render_gpu.RENDERER_VERSION if job.renderer == "gpu" else mmd_render.RENDERER_VERSION
     return {
-        "version": 1, "renderer": mmd_render.RENDERER_VERSION, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
+        "version": 2, "renderer": f"{job.renderer}:{version}", "pose": job.pose, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
         "faces": [_file_identity(f) for f in job.face_motions], "camera": _file_identity(job.camera_motion),
         "stage": _file_identity(job.stage), "audio": _file_identity(job.audio), "width": width, "height": height,
         "fps": fps, "seconds": job.seconds, "start": job.start, "supersample": job.resolved_supersample(), "physics": job.physics,
@@ -243,6 +253,64 @@ def _render_one(task) -> tuple[int, float, int]:
     return index, time.perf_counter() - start, peak
 
 
+class _GpuDrawer:
+    """このプロセスで GPU の描き手を使って描く (子プロセスの _worker_init・_render_one と同じ場面・同じ PNG)。"""
+
+    def __init__(self, job: "VideoJob", settings: dict, log):
+        from mvcodec import mmd, mmd_render, mmd_render_gpu
+
+        self.scene = mmd_render.Scene(mmd.read_pmx(job.pmx), Path(job.pmx).parent, log=log)
+        scenes, self.static = [self.scene], None
+        if job.stage:
+            stage_model = mmd.read_pmx(job.stage)
+            stage_scene = mmd_render.Scene(stage_model, Path(job.stage).parent)
+            self.static = stage_scene.posed(mmd.Poser(stage_model).pose({}, 0))
+            scenes.append(stage_scene)
+        image = None
+        if job.background_image:
+            with Image.open(job.background_image) as source:
+                image = np.asarray(source.convert("RGB"), np.float32) / 255.0
+        self.renderer = mmd_render_gpu.GpuRenderer(scenes, mmd_render.RenderSettings(**settings, background_image=image))
+
+    def fits(self) -> bool:
+        return self.renderer.fits()
+
+    def render_one(self, task, writer):
+        """1 コマを描き、PNG の書き出しを writer (スレッド) に渡す。(番号, 秒, 0, 書き出しの future) を返す。"""
+        from mvcodec import mmd_render
+
+        index, path, skin, weights, camera = task
+        start = time.perf_counter()
+        posed = [self.scene.posed(skin, weights)]
+        if self.static is not None:
+            posed.append(self.static)
+        eye, target, up, fov = camera
+        image = self.renderer.render(posed, mmd_render.Camera(np.array(eye), np.array(target), np.array(up), fov))
+        return index, time.perf_counter() - start, 0, writer.submit(_write_png, image, path)
+
+
+def _write_png(image: np.ndarray, path) -> None:
+    temp = Path(str(path) + ".tmp")
+    Image.fromarray(image[..., :3], "RGB").save(temp, "PNG", compress_level=1)
+    os.replace(temp, path)
+
+
+def _gpu_drawer(job: "VideoJob", settings: dict, log) -> tuple["_GpuDrawer | None", str | None]:
+    """GPU の描き手と、使えないときの理由 (どちらかが None)。"""
+    from mvcodec import mmd_render_gpu
+
+    reason = mmd_render_gpu.unavailable_reason()
+    if reason is not None:
+        return None, reason
+    try:
+        drawer = _GpuDrawer(job, settings, log)
+    except Exception as error:   # wgpu の準備の失敗 (シェーダー・デバイス) は CPU で描けば済む
+        return None, f"GPU の準備に失敗しました ({type(error).__name__}: {error})"
+    if not drawer.fits():
+        return None, "描く大きさ (縦横 N 倍) が GPU のテクスチャの上限を超えます"
+    return drawer, None
+
+
 # --- 親 ---
 
 def default_jobs(width: int, height: int, supersample: int) -> int:
@@ -257,19 +325,24 @@ def default_jobs(width: int, height: int, supersample: int) -> int:
     return max(1, min(cpus - 1 if cpus > 2 else cpus, int(available * 0.6 // per)))
 
 
+def _vmd_camera(keys, index: int, fps: float) -> tuple:
+    from mvcodec import mmd_render
+
+    c = mmd_render.camera_from_vmd(keys, index / fps * 30)
+    return c.eye.tolist(), c.target.tolist(), c.up.tolist(), float(c.fov)
+
+
 def _cameras(dance, count: int, fps: float, aspect: float, scene_for_framing, log) -> list[tuple]:
     from mvcodec import mmd_render
 
     if dance.camera_keys:
-        cams = [mmd_render.camera_from_vmd(dance.camera_keys, i / fps * 30) for i in range(count)]
-    else:
-        # カメラの VMD が無ければ、踊りの全部の姿勢が入る正面の固定のカメラ
-        step = max(1, len(dance.skins) // 24)
-        points = np.concatenate([scene_for_framing.posed(dance.skins[k])[0] for k in range(0, len(dance.skins), step)])
-        camera = mmd_render.framing_camera(points, aspect)
-        log("カメラ: VMD のカメラが無いので、踊り全体が入る正面の固定のカメラにします")
-        cams = [camera] * count
-    return [(c.eye.tolist(), c.target.tolist(), c.up.tolist(), float(c.fov)) for c in cams]
+        return [_vmd_camera(dance.camera_keys, i, fps) for i in range(count)]
+    # カメラの VMD が無ければ、踊りの全部の姿勢が入る正面の固定のカメラ
+    step = max(1, len(dance.skins) // 24)
+    points = np.concatenate([scene_for_framing.posed(dance.skins[k])[0] for k in range(0, len(dance.skins), step)])
+    c = mmd_render.framing_camera(points, aspect)
+    log("カメラ: VMD のカメラが無いので、踊り全体が入る正面の固定のカメラにします")
+    return [(c.eye.tolist(), c.target.tolist(), c.up.tolist(), float(c.fov))] * count
 
 
 def _choose_encoder(job: VideoJob) -> list[str]:
@@ -343,6 +416,10 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
         raise RenderError(f"段は {', '.join(RENDER_PRESETS)} のどれか: {job.preset}")
     if job.shadow_quality not in mmd_render.SHADOW_QUALITIES:
         raise RenderError(f"影の品質は {', '.join(mmd_render.SHADOW_QUALITIES)} のどれか: {job.shadow_quality}")
+    if job.renderer not in RENDERERS:
+        raise RenderError(f"描き手は {', '.join(RENDERERS)} のどれか: {job.renderer}")
+    if job.pose not in POSES:
+        raise RenderError(f"姿勢の計算は {', '.join(POSES)} のどれか: {job.pose}")
     width, height, fps = job.size()
     supersample = job.resolved_supersample()
     output = Path(job.output)
@@ -367,24 +444,12 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
         if seconds and seconds > left:
             log(f"区間が曲の終わりを超えるので、曲の終わりまで ({left:.2f} 秒) を描きます")
         seconds = min(seconds, left) if seconds else left
-    start = time.perf_counter()
     motion = job.motion
     temp_motion = None
     if motion and Path(motion).suffix.lower() == ".bvh":
         from mvcodec import bvh
         temp_motion = work / "motion_from_bvh.vmd"
         motion = str(bvh.ensure_vmd(motion, job.pmx, work, log=log))
-    dance = rig_anim.PosedDance(job.pmx, motion, seconds=None if seconds is None else job.start + seconds, rate=fps, log=log, face_vmds=job.face_motions,
-                                expressions=job.expressions, physics=None if job.physics == "off" else job.physics,
-                                camera_vmd=job.camera_motion)
-    timings["pose_s"] = round(time.perf_counter() - start, 2)
-    offset = int(round(job.start * fps))
-    if seconds is None:
-        seconds = (len(dance.frames) - 1) / fps - job.start
-        if seconds <= 0:
-            raise RenderError(f"始まり ({job.start:g} 秒) が踊りの長さを超えています")
-    count = max(1, int(math.ceil(seconds * fps - 1e-9)))
-    report.update(seconds=round(seconds, 4), frames=count)
 
     fingerprint = job_fingerprint(job)
     settings_path = work / SETTINGS_FILE
@@ -404,59 +469,139 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
     for leftover in work.glob("frame_*.png.tmp"):
         leftover.unlink()
 
-    frames = [work / (FRAME_PATTERN % i) for i in range(count)]
-    todo = [i for i, path in enumerate(frames) if not (path.exists() and frame_is_valid(path, width, height))]
-    reused = count - len(todo)
-    if reused:
-        log(f"できているコマ {reused} 枚を使い、残り {len(todo)} 枚を描きます")
-    report["frames_reused"] = reused
-    model_scene = mmd_render.Scene(dance.model, Path(job.pmx).parent, log=log)
-    report["warnings"] = list(model_scene.warnings)
-    cameras = _cameras(dance, offset + count, fps, width / height, model_scene, log)[offset:]
-    morph_names = list(dance.morph_tracks)
-
-    def weights_at(i):
-        frame = float(dance.frames[min(offset + i, len(dance.frames) - 1)])
-        return {name: mmd.sample_morph(dance.morph_tracks[name], frame) for name in morph_names}
-
-    def task(i):
-        return (i, str(frames[i]), dance.skins[min(offset + i, len(dance.skins) - 1)], weights_at(i), cameras[i])
-
     settings = {"width": width, "height": height, "supersample": supersample,
                 "background": (*job.background[:3], 255), "edges": job.edges, "self_shadow": job.self_shadow,
                 "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality}
-    jobs = job.jobs or default_jobs(width, height, supersample)
+    gpu = None
+    if job.renderer == "gpu":
+        gpu, reason = _gpu_drawer(job, settings, log)
+        if gpu is None:
+            log(f"GPU の描き手を使えないので CPU で描きます: {reason}")
+            report["renderer_fallback"] = reason
+    report["renderer_used"] = "gpu" if gpu is not None else "cpu"
+    jobs = 1 if gpu is not None else (job.jobs or default_jobs(width, height, supersample))
     report["jobs"] = jobs
-    frame_times = []
-    peaks = []
-    cpu = None
-    start = time.perf_counter()
-    if todo:
-        try:
-            import psutil
-            psutil.cpu_percent(None)
-        except ImportError:
-            psutil = None
-        log(f"コマを描きます: {len(todo)} 枚、{width}x{height} (縦横 {supersample} 倍で描いて縮める)、{jobs} プロセス")
-        step = max(1, len(todo) // 20)
-        done = 0
-        check_cancel()
-        if jobs == 1:
-            _worker_init(job.pmx, job.stage, settings, job.background_image)
-            results = (_render_one(task(i)) for i in todo)
-            executor = None
-        else:
+    offset = int(round(job.start * fps))
+
+    def frame_paths(count):
+        return [work / (FRAME_PATTERN % i) for i in range(count)]
+
+    def missing_frames(frames):
+        return [i for i, path in enumerate(frames) if not (path.exists() and frame_is_valid(path, width, height))]
+
+    def weights_at(dance, i):
+        frame = float(dance.frames[min(offset + i, len(dance.frames) - 1)])
+        return {name: mmd.sample_morph(keys, frame) for name, keys in dance.morph_tracks.items()}
+
+    # カメラの VMD があり、長さが先に分かり、使い回すコマが無く、別に描く者 (子プロセスか GPU のスレッド) がいるなら、
+    # 姿勢ができたコマから描き始める (固定のカメラは全部の姿勢から決めるので重ねられない)
+    count = max(1, int(math.ceil(seconds * fps - 1e-9))) if seconds is not None else None
+    frames = frame_paths(count) if count is not None else None
+    overlap = bool(OVERLAP_POSE_AND_RENDER and count is not None and (gpu is not None or jobs > 1)
+                   and rig_anim.camera_keys_for(motion, job.face_motions, job.camera_motion)[0]
+                   and len(missing_frames(frames)) == count)
+    report["render_overlapped"] = overlap
+
+    executor = writer = None
+    futures = {}
+
+    def start_drawing(todo_count):
+        nonlocal executor, writer
+        log(f"コマを描きます: {todo_count} 枚、{width}x{height} (縦横 {supersample} 倍で描いて縮める)、"
+            + ("GPU" if gpu is not None else f"{jobs} プロセス") + ("、姿勢の計算と重ねる" if overlap else ""))
+        if gpu is not None:
+            executor, writer = ThreadPoolExecutor(max_workers=1), ThreadPoolExecutor(max_workers=GPU_WRITERS)
+        elif jobs > 1:
             # 子プロセスの numpy が CPU の数だけスレッドを作ると、プロセスを並べたときに取り合って遅くなる
             for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
                 os.environ.setdefault(name, "1")
             executor = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
                                            initargs=(job.pmx, job.stage, settings, job.background_image))
-            # map ではなく submit: 中止のとき、まだ始まっていないコマを捨てられるように
-            futures = [executor.submit(_render_one, task(i)) for i in todo]
-            results = (future.result() for future in futures)
-        cancelled = False
-        try:
-            for _, took, peak in results:
+        else:
+            _worker_init(job.pmx, job.stage, settings, job.background_image)
+
+    def submit(i, task):
+        # map ではなく submit: 中止のとき、まだ始まっていないコマを捨てられるように
+        if gpu is not None:
+            futures[i] = executor.submit(gpu.render_one, task, writer)
+        elif executor is not None:
+            futures[i] = executor.submit(_render_one, task)
+        else:
+            futures[i] = task      # 1 プロセス: 結果を読むときにこのプロセスで描く
+
+    def results(todo):
+        for i in todo:
+            item = futures[i]
+            if executor is None:
+                yield _render_one(item)
+                continue
+            result = item.result()
+            if len(result) == 4:
+                result[3].result()   # PNG を書き終えるまで待つ
+            yield result[:3]
+
+    frame_times, peaks = [], []
+    cpu = None
+    cancelled = False
+    callback_s = 0.0
+    try:
+        render_start = time.perf_counter()
+        if overlap:
+            check_cancel()
+            start_drawing(count)
+
+        def on_frame(dance, number, skin):
+            nonlocal callback_s
+            began = time.perf_counter()
+            i = number - offset
+            if 0 <= i < count:
+                check_cancel()
+                submit(i, (i, str(frames[i]), skin.copy(), weights_at(dance, i), _vmd_camera(dance.camera_keys, offset + i, fps)))
+            callback_s += time.perf_counter() - began
+
+        start = time.perf_counter()
+        dance = rig_anim.PosedDance(job.pmx, motion, seconds=None if seconds is None else job.start + seconds, rate=fps,
+                                    log=log, face_vmds=job.face_motions, expressions=job.expressions,
+                                    physics=None if job.physics == "off" else job.physics,
+                                    camera_vmd=job.camera_motion, batched=job.pose == "batched",
+                                    on_frame=on_frame if overlap else None)
+        timings["pose_s"] = round(time.perf_counter() - start - callback_s, 2)
+        if seconds is None:
+            seconds = (len(dance.frames) - 1) / fps - job.start
+            if seconds <= 0:
+                raise RenderError(f"始まり ({job.start:g} 秒) が踊りの長さを超えています")
+            count = max(1, int(math.ceil(seconds * fps - 1e-9)))
+            frames = frame_paths(count)
+        report.update(seconds=round(seconds, 4), frames=count)
+
+        todo = list(range(count)) if overlap else missing_frames(frames)
+        reused = count - len(todo)
+        if reused:
+            log(f"できているコマ {reused} 枚を使い、残り {len(todo)} 枚を描きます")
+        report["frames_reused"] = reused
+        model_scene = gpu.scene if gpu is not None else mmd_render.Scene(dance.model, Path(job.pmx).parent, log=log)
+        report["warnings"] = list(model_scene.warnings)
+        cameras = _cameras(dance, offset + count, fps, width / height, model_scene, log)[offset:]
+
+        def task(i):
+            return (i, str(frames[i]), dance.skins[min(offset + i, len(dance.skins) - 1)], weights_at(dance, i), cameras[i])
+
+        if todo:
+            try:
+                import psutil
+                psutil.cpu_percent(None)
+            except ImportError:
+                psutil = None
+            if not overlap:
+                render_start = time.perf_counter()
+                check_cancel()
+                start_drawing(len(todo))
+            for i in todo:
+                if i not in futures:   # 重ねたとき: 踊りより後のコマ (最後の姿勢のまま) はここで
+                    submit(i, task(i))
+            step = max(1, len(todo) // 20)
+            done = 0
+            for _, took, peak in results(todo):
                 frame_times.append(took)
                 peaks.append(peak)
                 done += 1
@@ -464,15 +609,16 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
                     log(f"  {done}/{len(todo)} 枚")
                 if done < len(todo):
                     check_cancel()
-        except RenderCancelled:
-            cancelled = True
-            raise
-        finally:
-            if executor is not None:
-                executor.shutdown(wait=not cancelled, cancel_futures=True)
-        if psutil:
-            cpu = psutil.cpu_percent(None)
-    timings["render_s"] = round(time.perf_counter() - start, 2)
+            if psutil:
+                cpu = psutil.cpu_percent(None)
+        timings["render_s"] = round(time.perf_counter() - render_start, 2)
+    except RenderCancelled:
+        cancelled = True
+        raise
+    finally:
+        for pool in (executor, writer):
+            if pool is not None:
+                pool.shutdown(wait=not cancelled, cancel_futures=True)
     if frame_times:
         timings["frame_s_mean"] = round(float(np.mean(frame_times)), 3)
         timings["frame_s_max"] = round(float(np.max(frame_times)), 3)

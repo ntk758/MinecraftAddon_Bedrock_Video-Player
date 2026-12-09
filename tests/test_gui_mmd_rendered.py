@@ -257,3 +257,36 @@ def test_a_failed_render_alone_reports_its_reason(tmp_path, monkeypatch):
     monkeypatch.setattr(mmd_video, "render_video", broken)
     (kind, text), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True)], tmp_path / "out.mcaddon")
     assert kind == "error" and "past the song" in text, log
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("gpu_fast, expected", [(True, ("gpu", "batched")), (False, ("cpu", "sequential"))])
+def test_gpu_fast_reaches_the_render_job(tmp_path, monkeypatch, gpu_fast, expected):
+    jobs = []
+    original = mmd_video.render_video
+
+    def recording(job, *args, **kwargs):
+        jobs.append((job.renderer, job.pose))
+        return original(job, *args, **kwargs)
+    monkeypatch.setattr(mmd_video, "render_video", recording)
+    (kind, _), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True, gpu_fast=gpu_fast)],
+                           tmp_path / "out.mcaddon")
+    assert kind == "success", log
+    assert jobs == [expected]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("gpu_fast, expected", [(True, "batched"), (False, None)])
+def test_gpu_fast_reaches_the_figure(tmp_path, monkeypatch, gpu_fast, expected):
+    import convert_image_mode
+    poses = []
+    original = convert_image_mode.mmd_glass_entry
+
+    def recording(*args, **kwargs):
+        poses.append(kwargs.get("pose"))
+        return original(*args, **kwargs)
+    monkeypatch.setattr(convert_image_mode, "mmd_glass_entry", recording)
+    (kind, _), log = build(Headless(), [entry(tmp_path, figure=True, rendered=False, gpu_fast=gpu_fast)],
+                           tmp_path / "out.mcaddon")
+    assert kind == "success", log
+    assert poses == [expected]

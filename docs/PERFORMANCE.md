@@ -135,3 +135,42 @@ GUI の **再生負荷の目安** は「画面全体が毎フレーム変わる�
 | 動きの多い映像 | fps を上げるより解像度を下げる |
 
 迷ったら既定のまま作り、再生後に `stats` を見て、遅れたフレームが多ければ 1 段軽い設定にしてください。
+
+## 7. MMD の姿勢・人物・描いた動画の速さ (GPU で速く作る)
+
+2026-12-09 に測りました。PC は Windows 11、CPU は Intel の 32 スレッド (Family 6 Model 183)、GPU は AMD Radeon RX 9070 XT (wgpu の Vulkan)。モデルは Tda式初音ミク V4X、踊りは [A]ddiction (Tda式) の VMD、長さは 5 秒です。どれも 1 回ずつ測った値で、出来た動画とコマは測った後に消しました。
+
+### 7.1 描いた動画 (`scripts/render_mmd.py`、720p・30 fps・縦横 2 倍・物理 standard・150 コマ)
+
+```
+python scripts/render_mmd.py --pmx <Tda> --motion <Addiction> --seconds 5 --preset standard --renderer cpu --pose sequential -o <temp>.mp4 --report cpu.json
+python scripts/render_mmd.py ... --renderer gpu --pose batched --report gpu.json
+```
+
+| | 姿勢 | 描く | 書き出し (h264_amf) | 合計 | 1 コマ (平均) |
+|---|---|---|---|---|---|
+| CPU・1 コマずつの姿勢 (既定) | 22.1 秒 | 77.1 秒 (16 プロセス) | 0.6 秒 | 99.8 秒 | 7.87 秒 (16 プロセスで取り合い) |
+| GPU・まとめた姿勢 | 15.1 秒 | 63.0 秒 (GPU 1 つ) | 0.7 秒 | 78.7 秒 | 0.42 秒 |
+
+GPU の report は `renderer_used: "gpu"` でした。この踊りの VMD にはカメラが無いので、姿勢と描くのは重ねていません (`render_overlapped: false`)。
+
+同じ 150 コマを CPU と GPU で比べると、SSIM は最小 0.9645・平均 0.9738、PSNR は最小 28.80 dB・平均 31.18 dB でした (`mvcodec.image_metrics`。GPU の側は姿勢もまとめて計算しているので、その丸めの差も入っています)。
+
+GPU で 1 コマに 0.4 秒かかる内訳を cProfile で見ると、GPU で描く所より、読み戻した後の numpy での重ね合わせ (背景・地面の影・半透明の層を混ぜる) と縦横 2 倍からの縮小が大半 (1 コマ約 0.3 秒) でした。これを GPU に移せば、描くのはもっと速くなるはずです (推測。まだ試していません)。
+
+### 7.2 姿勢と人物 (`benchmark/mmd_speed.py`)
+
+```
+python benchmark/mmd_speed.py --pmx <Tda> --motion <Addiction> --seconds 5 --pose sequential --renderer cpu
+python benchmark/mmd_speed.py --pmx <Tda> --motion <Addiction> --seconds 5 --pose batched --renderer gpu
+```
+
+| | 1 コマずつ (sequential) | まとめて (batched) |
+|---|---|---|
+| 姿勢 (物理なし、30 fps) | 9.36 秒 | 1.32 秒 |
+| 姿勢 (物理 standard、30 fps) | 24.40 秒 | 20.02 秒 |
+| 人物 (ボクセル 256・板の画素 2×2、物理 standard) | 48.22 秒 | 32.79 秒 |
+| 人物 (なめらか・三角形、物理 standard) | 43.27 秒 | 32.00 秒 |
+| 描く 1 コマ (720p・縦横 2 倍、1 プロセス) | 2.106 秒 (CPU) | 0.490 秒 (GPU) |
+
+物理ありでは、物理そのもの (剛体とジョイント) は今までどおり 1 コマずつ計算するので、まとめて速くなるのは物理の前のボーン (IK など) の分だけです。
