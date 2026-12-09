@@ -123,14 +123,21 @@ def test_simulate_batched_reports_progress_like_sequential(tmp_path):
 
 
 def test_sequential_pose_is_unchanged(tmp_path):
-    """既定の経路 (コマごとの Poser.pose と simulate) は、書き直す前とバイト単位で同じ (参照はこのテストを書いたときに保存)。"""
+    """既定の経路 (コマごとの Poser.pose と simulate) は、書き直す前と同じ (参照はこのテストを書いたときに保存)。
+    参照はこの PC で保存したもので、CPU や BLAS の計算の道すじが違うと最後の桁がずれる
+    (例: OPENBLAS_CORETYPE=Sandybridge で 3.6e-15)。そのずれだけを許し、計算が変わったことは見逃さない幅で比べる。"""
     from mvcodec import mmd_physics
     model, tracks, frames, offsets = physics_doll(tmp_path)
     reference = np.load(REFERENCE)
-    assert np.array_equal(per_frame(mmd.Poser(model), tracks, frames, offsets), reference["plain"])
+    plain = per_frame(mmd.Poser(model), tracks, frames, offsets)
+    assert plain.dtype == reference["plain"].dtype
+    plain_diff = np.abs(plain - reference["plain"]).max()
+    assert plain_diff < 1e-9, plain_diff
     physics = mmd_physics.simulate(model, mmd.Poser(model), tracks, frames, "standard",
                                    morph_bones=lambda f: offsets[int(f)])
-    assert np.array_equal(physics, reference["physics"])
+    assert physics.dtype == reference["physics"].dtype
+    physics_diff = np.abs(physics - reference["physics"]).max()
+    assert physics_diff < 1e-4, physics_diff
     # 物理が実際に効いている (参照が物理なしと同じなら、この確かめは意味が無い)
     assert np.abs(reference["physics"] - reference["plain"].astype(np.float32)).max() > 1e-3
 
