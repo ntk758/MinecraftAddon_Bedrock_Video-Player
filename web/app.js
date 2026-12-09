@@ -726,6 +726,8 @@ function failed(text) {
   if (summary !== String(text)) log(String(text));
   log(t("web.error", { error: summary }));
   UI.buildFailed(summary);
+  // 作る前の失敗でも、前に作ったときのプレビューを残さない (出来上がったように見えた。#236)
+  Preview.hide();
   endBuild();
   if (lastBuild) Usage.event("build-error");
   lastBuild = null;
