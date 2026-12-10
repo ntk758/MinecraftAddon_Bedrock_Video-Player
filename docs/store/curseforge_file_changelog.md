@@ -1,29 +1,29 @@
-<!-- CurseForge の Files にファイルを上げるときの Changelog 欄 (Markdown)。前に上げたファイル (v6.41.2) からの変更を、
+<!-- CurseForge の Files にファイルを上げるときの Changelog 欄 (Markdown)。前に上げたファイル (v6.44.0) からの変更を、
      ショーケースを遊ぶ人に関係する順に書く。次に上げるときは、この版からの変更に書き換える。 -->
-## v6.44.0 (since v6.41.2)
+## v6.47.0 (since v6.44.0)
 
-Needs Minecraft Bedrock 1.26.10 or newer (same as before). The `.mcaddon` now holds two Behavior Packs: turn on both, _Block Video Player_ and _Block Video Player (Image)_.
+Needs Minecraft Bedrock 1.26.10 or newer (same as before). Turn on both Behavior Packs, _Block Video Player_ and _Block Video Player (Image)_, as before.
 
 ### New in the showcase
-- **An MMD dance, shown three ways.** A 56-block-tall figure of real blocks with music (`/badapple:setup`, then `/badapple:play mmd`), a smooth figure in a glass case with an orbit camera (`/badapple_img:setup mmd`, `/badapple_img:play mmd`, `/badapple_img:mmdcamera`), and the dance rendered as a video (`/badapple_img:setup mmd_video`, `/badapple_img:play mmd_video`). Model: Alicia Solid; dance: CMU motion capture; credits are in `credits.txt` inside the packs.
-
-### New
-- **Check before placing.** `/badapple:setup` shows where the screen will go with a particle frame and asks before placing; you can turn it 90 degrees or cancel.
-- **A guide book** with the commands, given on your first setup (10 languages).
-- **Ceiling screens:** `/badapple:setup ceiling`.
-- **Subtitles** from `.srt`/`.vtt` files shown on the action bar; `/badapple:subtitles off` hides them for you.
-- **A film camera** (`/badapple:film`) that circles the nearest screen for recording videos.
-- **Video Screen commands and playlists** for command blocks and maps (`/badapple:screen`, `screennear`, `screenall`, `screenset`; up to 32 videos per screen).
+- **Projector.** Take it from the creative inventory's _Items_ tab, place it facing a wall up to 64 blocks away, use it and pick a video. A particle outline shows where the screen goes; choose _Project here_ and the screen is built in front of the wall, from the projector's height upward. In survival, craft it from 7 iron ingots, 1 glass and 1 redstone.
+- **A Video Screen block for image mode.** The image pack now has its own _Video Screen_ (same name in the inventory). Place it, use it and pick `mmd_video` to play the rendered dance on it. The glass-case figure (`mmd`) can't go on a Video Screen; it tells you so.
+- **Video Screen sound fades with distance:** full volume up to 8 blocks from the screen, silent at 48. **`/badapple:myvolume <0-100>`** sets how loud block-mode videos are for you (anyone can use it; it takes effect from the next sound chunk).
+- **Survival recipe for the Video Screen:** 4 iron ingots, 4 glass panes and 1 redstone at a crafting table.
+- `/badapple_img:stats` now shows the recent TPS.
 
 ### Fixed
-- **Switching videos left the previous 3D video behind** when you were far from the screen, and always after reopening the world. The previous video is now cleared first.
-- After a film shot the view could stay stuck; numbers in commands (`film 1 3`, `seek 10`, `volume 50`) gave a syntax error.
+- **A big Video Screen (for example 144 blocks tall) could stay silent** when you stood next to the block, because the distance was measured from the middle of the screen. It is now measured from the nearest part of the screen.
 
-### Updating from an older version
-- Import the new `.mcaddon` over the old one, and turn on the second Behavior Pack (_Block Video Player (Image)_). Pieces left by an older version can be removed with `/badapple:stop` while that video is selected.
+### For your own add-ons (converters)
+- **Add a video from a URL** that points straight at a video file (web converter and Windows app). Pages of video sites don't work.
+- **Audio-only packs** in the web converter: an audio file becomes a title card with sound.
+- **Smooth triangle MMD figures** for the glass case, and **faster MMD video rendering on the GPU** (Windows app; the GPU option is experimental and off by default).
+- The Windows app includes FFmpeg, fits its window on 1080p screens and opens its dialogs over the main window.
 
 ### Known issues
 - Video IDs don't appear as suggestions after `/badapple:play` (seems to be a Minecraft limitation). Use `/badapple:list` and `/badapple_img:list`.
-- Tested in game on a Windows 11 PC only. Phones, consoles and sound with two players are not tested yet.
+- The projector's lens texture faces you, not the wall it projects on.
+- Image mode has no `myvolume`.
+- Tested in game on a Windows 11 PC (Minecraft 1.26.65): the projector, the image-mode Video Screen, 4 image screens playing at once and `myvolume`. How loud the sound is at a distance, two players, phones and consoles are not tested yet, and the Projector recipe has not been tried in game (the Video Screen recipe has).
 
 Full details: [CHANGELOG](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/main/CHANGELOG.md)
