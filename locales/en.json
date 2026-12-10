@@ -423,7 +423,7 @@
   "web.target_latest": "1.26.10 or newer (no cheats needed)",
   "web.target_legacy": "1.21.80 to 1.26.0 (cheats needed)",
   "web.howto_setup": "On flat ground, run {setup} and then {start}. Use a compass to open the remote control.",
-  "web.howto_note": "The first time, the page loads Python for the converter (about 20 MB), which takes a while. The browser version converts on the CPU only, so for long videos or large screens the Windows app (with GPU support) is faster.",
+  "web.howto_note": "The first time, the page loads Python for the converter (about 30 MB), which takes a while. The browser version converts on the CPU only, so for long videos or large screens the Windows app (with GPU support) is faster.",
   "web.video_id": "Video ID",
   "web.load_estimate": "Playback load estimate: {blocks} blocks/s when the whole picture changes ({level})",
   "web.cannot_open": "{name}: the browser cannot open this video",

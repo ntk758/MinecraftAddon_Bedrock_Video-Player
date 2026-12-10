@@ -726,6 +726,55 @@ def has_audio_stream(ffmpeg: str, video) -> bool | None:
     return any(" Audio:" in line for line in streams)
 
 
+# 窓の高さは「画面の高さ − これ」まで (タスクバーと題名の帯の分)。内容がもっと高いときは、上の設定をスクロールで見る
+SCREEN_MARGIN = 100
+# 選択肢・数の欄は、ホイールで値を変えない (設定の欄をスクロールしているつもりで値が変わらないように)
+WHEEL_FREE_CLASSES = ("TCombobox", "TSpinbox")
+
+
+class ScrollArea(ttk.Frame):
+    """縦にスクロールできる欄。中身は body に置く。canvas の高さは中身の高さか max_height の低い方。"""
+
+    def __init__(self, master) -> None:
+        super().__init__(master)
+        self.max_height: int | None = None
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        background = ttk.Style(self).lookup("TFrame", "background")
+        if background:
+            # 欄の地の色を、まわりの ttk の枠と同じにする
+            self.canvas.configure(background=background)
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.scrollbar.grid(row=0, column=1, sticky="ns")
+        self.body = ttk.Frame(self.canvas)
+        self.body.columnconfigure(0, weight=1)
+        self._window = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
+        self.body.bind("<Configure>", lambda _event: self.refresh())
+        # 中身の幅は canvas の幅に合わせる (横に広げた窓で、欄が左に寄ったままにならないように)
+        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(self._window, width=event.width))
+
+    def refresh(self) -> None:
+        width, height = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
+        shown = height if self.max_height is None else min(height, self.max_height)
+        self.canvas.configure(scrollregion=(0, 0, width, height), width=width, height=shown)
+
+    def contains(self, widget) -> bool:
+        path, own = str(widget), str(self)
+        return path == own or path.startswith(own + ".")
+
+    def scroll(self, event) -> None:
+        if self.body.winfo_reqheight() <= self.canvas.winfo_height():
+            return
+        if getattr(event, "num", None) in (4, 5):
+            steps = -1 if event.num == 4 else 1
+        else:
+            steps = -max(1, abs(event.delta) // 120) if event.delta > 0 else max(1, abs(event.delta) // 120)
+        self.canvas.yview_scroll(steps, "units")
+
+
 class PackBuilderApp(tk.Tk):
     def __init__(self, language: str | None = None) -> None:
         super().__init__()
@@ -734,8 +783,15 @@ class PackBuilderApp(tk.Tk):
         # 動画ごとに選んだ字幕 (動画のパスの文字列 → ファイル、None は外した)。無ければ同じ名前の .srt・.vtt を使う
         self.subtitle_choices: dict = {}
         self.title(self.tr("app.title"))
-        self.minsize(780, 700)
+        self.minsize(780, 480)
         self.columnconfigure(0, weight=1)
+        # ホイールは、ポインターの下の設定の欄をスクロールする。選択肢・数の欄の上で回しても値は変えない
+        # (値はクリックとキーで変える。X11 の Tk 8.6 はホイールを Button-4・5 で送る)
+        x11 = self.tk.call("tk", "windowingsystem") == "x11"
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>") if x11 else ("<MouseWheel>",):
+            for name in WHEEL_FREE_CLASSES:
+                self.unbind_class(name, sequence)
+            self.bind_all(sequence, self._on_wheel)
         self.messages = queue.Queue()
         self.building = False
         # 作っている途中の中止 (中止のボタン・ウィンドウを閉じる)。動いている子プロセス (ffmpeg・変換器・人物の切り抜き)
@@ -931,8 +987,15 @@ class PackBuilderApp(tk.Tk):
         language_box.bind("<<ComboboxSelected>>", lambda _event: self._on_language_selected())
         self.language_box = language_box
 
+        # --- ここから説明の文までは、スクロールできる欄に入れる。窓が画面より低くても (高さ 1080 の画面など)、下の作る
+        # ボタン・進み具合・ログはいつも窓の中に見える (前は窓が内容の高さのまま開き、作るボタンが画面の外に出ていた) ---
+        self.scroll_area = ScrollArea(self)
+        self.scroll_area.grid(row=1, column=0, sticky="nsew")
+        self.rowconfigure(1, weight=1)
+        body = self.scroll_area.body
+
         # --- 動画リストセクション ---
-        video_frame = ttk.LabelFrame(self, text=tr("videos.frame"))
+        video_frame = ttk.LabelFrame(body, text=tr("videos.frame"))
         video_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(6, 4))
         video_frame.columnconfigure(0, weight=1)
         video_frame.rowconfigure(0, weight=1)
@@ -979,7 +1042,7 @@ class PackBuilderApp(tk.Tk):
         self.video_tree.bind("<<TreeviewSelect>>", lambda _event: self._show_subtitle())
 
         # --- 出力先 ---
-        out_frame = ttk.Frame(self)
+        out_frame = ttk.Frame(body)
         out_frame.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
         out_frame.columnconfigure(1, weight=1)
         ttk.Label(out_frame, text=tr("output.label")).grid(row=0, column=0, sticky="w", padx=(0, 6))
@@ -987,7 +1050,7 @@ class PackBuilderApp(tk.Tk):
         ttk.Button(out_frame, text=tr("output.browse"), command=self._select_output).grid(row=0, column=2)
 
         # --- パック基本設定 ---
-        pack_settings = ttk.LabelFrame(self, text=tr("pack.frame"))
+        pack_settings = ttk.LabelFrame(body, text=tr("pack.frame"))
         pack_settings.grid(row=3, column=0, sticky="ew", padx=10, pady=4)
         pack_settings.columnconfigure(1, weight=1)
         ttk.Label(pack_settings, text=tr("pack.name")).grid(row=0, column=0, padx=(10, 4), pady=6, sticky="w")
@@ -1008,7 +1071,7 @@ class PackBuilderApp(tk.Tk):
         addon_lang_box.bind("<<ComboboxSelected>>", lambda _event: self._addon_language())
 
         # --- 変換・再生設定 ---
-        settings = ttk.LabelFrame(self, text=tr("settings.frame"))
+        settings = ttk.LabelFrame(body, text=tr("settings.frame"))
         settings.grid(row=4, column=0, sticky="ew", padx=10, pady=4)
         for index, (key, variable, maximum) in enumerate((
             ("settings.width", self.width_var, 512),
@@ -1146,13 +1209,13 @@ class PackBuilderApp(tk.Tk):
         self._update_load_hint()
 
         # --- 説明文 ---
-        ttk.Label(self, text=tr("info.description"), wraplength=740).grid(row=5, column=0, sticky="w", **pad)
+        ttk.Label(body, text=tr("info.description"), wraplength=740).grid(row=5, column=0, sticky="w", **pad)
 
         version_info = tr("info.version", version=version_text())
         if tr.language == "ja":
             # リリースノートは日本語のみ
             version_info += "  |  " + " / ".join(RELEASE_NOTES[:2])
-        ttk.Label(self, text=version_info, wraplength=740, foreground="#555555").grid(row=6, column=0, sticky="w", **pad)
+        ttk.Label(body, text=version_info, wraplength=740, foreground="#555555").grid(row=6, column=0, sticky="w", **pad)
 
         build_bar = ttk.Frame(self)
         build_bar.grid(row=7, column=0, pady=6)
@@ -1181,13 +1244,36 @@ class PackBuilderApp(tk.Tk):
         ttk.Label(self, text=tr("log.label")).grid(row=9, column=0, sticky="w", padx=10, pady=(4, 0))
         self.log = tk.Text(self, height=12, state="disabled", wrap="word")
         self.log.grid(row=10, column=0, sticky="nsew", padx=10, pady=(0, 10))
-        self.rowconfigure(10, weight=1)
+        # 窓を低くしても、ログは数行見えるまでは縮めない (縮めるのは上の設定の欄から)
+        self.rowconfigure(10, weight=1, minsize=120)
         # 選択肢の文字が切れない幅に (全角の文字や長い翻訳で、文字数で決めた幅では切れていた)
         fit_comboboxes(self)
+        self._fit_to_screen()
 
         if self.building:
             self.build_button.configure(state="disabled")
             language_box.configure(state="disabled")
+
+    def _fit_to_screen(self) -> None:
+        """設定の欄の高さを、窓が画面に収まるまでに抑える (残りはスクロールで見る)。"""
+        self.update_idletasks()
+        area = self.scroll_area
+        others = self.winfo_reqheight() - area.winfo_reqheight()
+        area.max_height = max(160, self.winfo_screenheight() - SCREEN_MARGIN - others)
+        area.refresh()
+
+    def _on_wheel(self, event) -> None:
+        area = getattr(self, "scroll_area", None)
+        # ほかの窓 (MMD の画面など) の上では何もしない。動画の一覧とログは自分でスクロールする
+        if area is None or not area.winfo_exists() or not area.contains(event.widget):
+            return
+        if isinstance(event.widget, (ttk.Treeview, tk.Text)):
+            return
+        # tkinter の知らない部品 (開いた Combobox の一覧など、Tk が中で作るもの) は名前の文字列で来る。
+        # 一覧が自分でスクロールするので、後ろの設定の欄は動かさない
+        if not isinstance(event.widget, tk.Misc):
+            return
+        area.scroll(event)
 
     # --- 動画リスト操作 ---
     # 追加のボタンの種類 → (ファイルを選ぶ画面の題名のキー, 種類の名前のキー, 拡張子)
@@ -1309,13 +1395,22 @@ class PackBuilderApp(tk.Tk):
             self.video_tree.selection_set(self.video_tree.get_children()[0])
         return video_id
 
-    def _selected_video_path(self) -> Path | None:
+    def _selected_row_path(self) -> Path | None:
+        """字幕を付ける、選んでいる行のパス。何も選んでいない・MMD の行なら None。
+
+        MMD の行の字幕は、作るときに読まない (作った一時的な .vox のパスで探すので、選んだ字幕に届かない) ので付けない。
+        .vox の行は、作るときにその .vox のパスで字幕を読むので付けられる。
+        前は下の _selected_video_path (選んでいなければ一覧の先頭) と同じ名前で、後ろの定義に隠れていたので、
+        何も選ばずに「字幕を選ぶ」を押すと、一覧の先頭の動画に黙って付いていた。"""
         selected = self.video_tree.selection()
-        return Path(self._row(selected[0])[1]) if selected else None
+        if not selected:
+            return None
+        path = Path(self._row(selected[0])[1])
+        return None if path.suffix.lower() == PMX_SUFFIX else path
 
     def _show_subtitle(self) -> None:
         """選んだ動画の字幕を、動画の一覧の下に出す。"""
-        video = self._selected_video_path()
+        video = self._selected_row_path()
         if video is None:
             self.subtitle_var.set("")
             return
@@ -1329,7 +1424,7 @@ class PackBuilderApp(tk.Tk):
             self.subtitle_var.set(self.tr("videos.subtitle_auto", name=path.name))
 
     def _choose_subtitle(self) -> None:
-        video = self._selected_video_path()
+        video = self._selected_row_path()
         if video is None:
             messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
             return
@@ -1342,7 +1437,7 @@ class PackBuilderApp(tk.Tk):
         self._show_subtitle()
 
     def _remove_subtitle(self) -> None:
-        video = self._selected_video_path()
+        video = self._selected_row_path()
         if video is None:
             messagebox.showwarning(self.tr("warn.select_title"), self.tr("warn.select_subtitle"))
             return
@@ -2019,7 +2114,6 @@ class PackBuilderApp(tk.Tk):
                     glass = entry.get("glass")
                     if Path(entry["file_path"]).suffix.lower() != PMX_SUFFIX or not normalize_show(glass)["rendered"]:
                         continue
-                    total_videos += 1
                     clip_id = rendered_video_id(str(entry["video_id"]))
                     try:
                         clip = self._render_mmd_clip(entry, output, ffmpeg)
@@ -2043,7 +2137,12 @@ class PackBuilderApp(tk.Tk):
                     image_output.replace(output)
                     report = image_output.with_suffix(".report.json")
                     if report.exists():
-                        report.replace(output.with_suffix(".report.json"))
+                        # 中の output も新しい名前に (前は名前を変える前の「<出力>_image.mcaddon」のままだった)
+                        data = json.loads(report.read_text(encoding="utf-8"))
+                        data["output"] = str(output)
+                        output.with_suffix(".report.json").write_text(
+                            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                        report.unlink()
                     self.messages.put(self.tr("build.image_only", output=output))
                     video_index_entries = [{"id": entry["video_id"]} for entry in image_entries
                                            if _in_image_pack(entry, image_mode)]
@@ -2055,12 +2154,12 @@ class PackBuilderApp(tk.Tk):
                         raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
             # できたときの文と「再生のしかた」の案内は、実際にアドオンに入れた分で作る。画像モードだけなら
-            # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)
+            # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)。
+            # 数も並べた動画の数にする (前は一覧の行の数で、2D 版・動画に描いた MMD・一覧に出さない背景の映像とずれていた)
             guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
-            self.building_guide = {"namespace": guide_namespace,
-                                   "ids": [e["id"] for e in video_index_entries if not e.get("hidden")]}
-            video_names = ", ".join(e["id"] for e in video_index_entries)
-            text = self.tr("build.success", output=output, videos=video_names, count=total_videos - len(failures),
+            shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
+            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids}
+            text = self.tr("build.success", output=output, videos=", ".join(shown_ids), count=len(shown_ids),
                            ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),

@@ -68,6 +68,14 @@ def test_howto_keeps_both_commands(language):
     assert "{setup}" in text and "{start}" in text
 
 
+@pytest.mark.parametrize("language", sorted(LOCALES))
+def test_page_gives_one_size_for_the_python_download(language):
+    # 同じページの「使い方」の注意と「端末に残るもの」が、変換用の Python (Pyodide と numpy・Pillow、約 29 MB) の
+    # 大きさを違う数で書いていた (使い方は約 20 MB、プライバシーは約 30 MB)
+    sizes = {key: re.findall(r"(\d+)\s*(?:MB|Mo|МБ)", LOCALES[language][key]) for key in ("web.howto_note", "web.privacy_loads_2")}
+    assert sizes["web.howto_note"] == sizes["web.privacy_loads_2"] == ["30"], sizes
+
+
 def test_build_writes_goatcounter_code(tmp_path):
     out = build_web.build(tmp_path / "site", "my-site")
     assert 'self.BVP_CONFIG = {"goatcounter": "my-site"};' in (out / "config.js").read_text(encoding="utf-8")

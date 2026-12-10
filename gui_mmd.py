@@ -11,6 +11,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from gui_i18n import fit_comboboxes
+from gui_window import place_over
 
 DETAILS = ("standard", "high", "max", "mesh")   # mesh はなめらか (三角形)
 DEFAULT_DETAIL = "high"
@@ -241,6 +242,7 @@ class MmdDialog(tk.Toplevel):
         fit_comboboxes(self)
         self._show_changed()
         self._detail_changed()
+        place_over(self, parent)
         self.grab_set()
 
     def _file_row(self, row, key, variable, types, clearable=False):

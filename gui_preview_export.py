@@ -12,6 +12,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
+from gui_window import place_over
 from mvcodec import preview_video
 
 ASPECT_CHOICES = ("9:16", "16:9")  # 縦 (Shorts・TikTok) を先に
@@ -84,6 +85,7 @@ class ExportDialog(tk.Toplevel):
         buttons.grid(row=5, column=0, columnspan=2, sticky="e", **pad)
         ttk.Button(buttons, text=tr("export.ok"), command=self._accept).grid(row=0, column=0, padx=4)
         ttk.Button(buttons, text=tr("export.cancel"), command=self.destroy).grid(row=0, column=1)
+        place_over(self, parent)
 
     def _accept(self) -> None:
         if self.source.get() not in self.labels:

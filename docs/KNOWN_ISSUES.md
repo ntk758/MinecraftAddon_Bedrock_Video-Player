@@ -56,6 +56,7 @@
 | PowerShell から `BlockVideoPlayer.exe --run-converter ...` を起動すると、プロンプトが先に戻り、変換の出力がその後に出る | EXE はウィンドウのアプリ (Windows 版の画面) なので、PowerShell やコマンドプロンプトは終わるのを待たない。出力は親のコンソールにつないで全部出す (v6.40.0 までは何も出なかった) | 終わるまで待つには `Start-Process -Wait -NoNewWindow -FilePath .\BlockVideoPlayer.exe -ArgumentList '--run-converter', ...` で起動する。終了コードも `-PassThru` で受け取れる |
 | GPU があるのに CPU で変換される | PyTorch (または torch-directml) が無い、GPU のテスト変換に失敗した、CPU 専用のディザ (Floyd-Steinberg など) を選んだ | 処理ログの `Conversion device:` の行を確かめる。DirectML は Python 3.12 まで |
 | GPU で変換しても速くならない | GPU 経路は OkLab での色合わせ・RDO などの処理が多く、変換全体は CPU と同じくらいのことがある | 時間が気になるときは CPU (`--device cpu`) も試す ([PERFORMANCE.md](PERFORMANCE.md) の変換速度) |
+| MMD の「GPU で速く作る (試験的)」をオンにしても CPU で描かれる | GPU が無い・CPU で描くソフトウェアのアダプター (Microsoft Basic Render Driver など) しか無い、描く大きさ (縦横 2 倍などで大きくした絵) が GPU のテクスチャの上限を超える、Python で動かしていて wgpu-py が入っていない | 処理ログの「GPU の描き手を使えないので CPU で描きます: 理由」の行を見る。Windows 版は `BlockVideoPlayer.exe --self-check` の「GPU renderer (wgpu)」の行で、GPU で 1 枚描けるかを確かめられる。Python は `pip install -r requirements-gpu-render.txt`。CPU で描いても結果は作れる (遅いだけ) |
 | 長い動画の変換に時間がかかる | 動き探索とタイル辞書 (4 と 8 の両方を試す) で 1 フレームずつ符号化している | ログの「残り約 m:ss」を目安に待つ。急ぐときは `--tile-size 8` (3〜4 割速く、データは 0〜1% 増える) |
 | 16:9 の動画で上下に黒い帯ができる | 指定した幅・高さの中に縦横比を保って収めている | GUI の「動画の縦横比に合わせる」を押す (例: 128×128 → 128×72) |
 | 羊毛・木材のブロックが燃える / ネザーラック・ソウルソイルの火が消えない | 全ブロック・自動パレットは燃えるブロック (羊毛・木材) も使う。ネザーラックとソウルソイルの上の火は消えない (スクリーンは空に面しているので雷でも着火しうる) | 火や溶岩の近くに置かない。燃やしたくないときはパレットを「39 色」以下にする |

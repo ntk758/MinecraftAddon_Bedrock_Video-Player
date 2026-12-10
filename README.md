@@ -73,7 +73,7 @@
 
 The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (flat) and `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (3D holograms). They have one behavior pack and one resource pack; turn both on.
 
-You can also place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
+You can also place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
 
 **B. Convert your own video in the browser (no install, beta)**
 - Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. It works on Windows, Mac, Linux, Chromebook and phones, and your videos never leave the browser.
@@ -90,10 +90,10 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 Each file on the release page shows its SHA-256, and the value must match the one you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.46.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.47.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.46.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.47.0-windows-x64.zip
 ```
 
 ## 🕺 MMD dance

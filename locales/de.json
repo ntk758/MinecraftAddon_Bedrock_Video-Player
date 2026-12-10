@@ -423,7 +423,7 @@
   "web.target_latest": "1.26.10 oder neuer (ohne Cheats)",
   "web.target_legacy": "1.21.80 bis 1.26.0 (Cheats nötig)",
   "web.howto_setup": "Führe auf ebenem Boden {setup} und dann {start} aus. Benutze einen Kompass, um die Fernbedienung zu öffnen.",
-  "web.howto_note": "Beim ersten Mal lädt die Seite Python für den Konverter (etwa 20 MB), das dauert eine Weile. Die Browser-Version wandelt nur mit der CPU um, daher ist die Windows-App (mit GPU-Unterstützung) für lange Videos oder große Bildschirme schneller.",
+  "web.howto_note": "Beim ersten Mal lädt die Seite Python für den Konverter (etwa 30 MB), das dauert eine Weile. Die Browser-Version wandelt nur mit der CPU um, daher ist die Windows-App (mit GPU-Unterstützung) für lange Videos oder große Bildschirme schneller.",
   "web.video_id": "Video-ID",
   "web.load_estimate": "Geschätzte Wiedergabelast: {blocks} Blöcke/s, wenn sich das ganze Bild ändert ({level})",
   "web.cannot_open": "{name}: Der Browser kann dieses Video nicht öffnen",

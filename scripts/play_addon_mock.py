@@ -88,6 +88,10 @@ def check(path):
     """アドオン 1 つを確かめ、[(動画 ID, 問題の一覧)] を返す。"""
     results = []
     with zipfile.ZipFile(path) as archive:
+        if "BP/scripts/main.js" not in archive.namelist():
+            # 画像モードのパックは image_main.js で動き、このモック (main.js 用) では再生できない
+            return [("-", ["ブロックモードのパック (BP/scripts/main.js) がありません。画像モードのアドオンは "
+                           "python -m image_mode.pack_check で確かめてください"])]
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp) / "base"
             base.mkdir()

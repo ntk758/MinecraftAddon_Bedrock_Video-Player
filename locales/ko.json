@@ -423,7 +423,7 @@
   "web.target_latest": "1.26.10 이상 (치트 불필요)",
   "web.target_legacy": "1.21.80~1.26.0 (치트 필요)",
   "web.howto_setup": "평평한 곳에서 {setup}, {start} 순서로 실행합니다. 나침반을 사용하면 리모컨이 열립니다.",
-  "web.howto_note": "처음에는 변환용 Python(약 20 MB)을 불러오므로 시간이 걸립니다. 브라우저 버전은 CPU로만 변환하므로, 긴 동영상이나 큰 화면은 Windows 버전(GPU 지원)이 더 빠르게 변환합니다.",
+  "web.howto_note": "처음에는 변환용 Python(약 30 MB)을 불러오므로 시간이 걸립니다. 브라우저 버전은 CPU로만 변환하므로, 긴 동영상이나 큰 화면은 Windows 버전(GPU 지원)이 더 빠르게 변환합니다.",
   "web.video_id": "동영상 ID",
   "web.load_estimate": "재생 부하 예상: 화면 전체가 바뀔 때 초당 {blocks} 블록 ({level})",
   "web.cannot_open": "{name}: 브라우저에서 이 동영상을 열 수 없습니다",

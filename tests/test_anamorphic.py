@@ -261,6 +261,10 @@ def test_background_video_plays_on_the_back_wall(tmp_path, palette):
         def _convert_stage_background(self, *args):
             return gui.PackBuilderApp._convert_stage_background(self, *args)
 
+        def _write_previews(self, *args):
+            # これが無いと、アドオンを書いた後のプレビューで止まり、できたときの文まで進まなかった
+            return gui.PackBuilderApp._write_previews(self, *args)
+
     app = Headless()
     output = tmp_path / "stage.mcaddon"
     gui.PackBuilderApp._build_pack(app, [{"file_path": str(vox), "video_id": "walk", "thumb_sec": 0}], output,
@@ -270,6 +274,8 @@ def test_background_video_plays_on_the_back_wall(tmp_path, palette):
     while not app.messages.empty():
         log.append(str(app.messages.get()))
     assert output.is_file(), "\n".join(log)
+    # できたときの文に、一覧に出さない背景の映像 (walk_bg) は並べない (前は「walk, walk_bg (1本)」と出ていた)
+    assert "収録動画: walk (1本)" in "\n".join(log), "\n".join(log)
 
     scripts = tmp_path / "addon"
     with zipfile.ZipFile(output) as z:
