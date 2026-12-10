@@ -423,7 +423,7 @@
   "web.target_latest": "1.26.10 以降 (チート不要)",
   "web.target_legacy": "1.21.80〜1.26.0 (チートが必要)",
   "web.howto_setup": "平らな場所で {setup} → {start} を実行します。コンパスを使うとリモコンが開きます。",
-  "web.howto_note": "初回は変換用の Python (約 20 MB) を読み込むので時間がかかります。ブラウザ版は CPU だけで変換するので、長い動画や大きな画面では Windows 版 (GPU 対応) の方が速く変換できます。",
+  "web.howto_note": "初回は変換用の Python (約 30 MB) を読み込むので時間がかかります。ブラウザ版は CPU だけで変換するので、長い動画や大きな画面では Windows 版 (GPU 対応) の方が速く変換できます。",
   "web.video_id": "動画 ID",
   "web.load_estimate": "再生負荷の目安: 画面全体が変わるとき 1 秒に {blocks} ブロック ({level})",
   "web.cannot_open": "{name}: この動画はブラウザで開けません",

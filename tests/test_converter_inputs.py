@@ -48,8 +48,10 @@ def test_a_damaged_video_fails_quickly_instead_of_hanging(tmp_path):
         "n = sum(1 for _ in convert.ffmpeg_frame_generator(sys.argv[2], 32, 18, 30))\n"
         "print(n)\n"
     )
+    # 子の Python は PYTHONIOENCODING (-X utf8 も) で UTF-8 の日本語を書くことがある。読めない文字で stderr が None に
+    # ならないよう、置き換えて読む (前は PYTHONIOENCODING=utf-8 で全部のテストを回すと、ここだけ落ちていた)
     result = subprocess.run([sys.executable, "-c", code, str(Path(convert.__file__).parent), str(video)],
-                            capture_output=True, text=True, timeout=60)
+                            capture_output=True, text=True, errors="replace", timeout=60)
     # 壊れ方によっては ffmpeg が失敗で終わる。どちらでも、止まらずに 60 秒以内に終わればよい
     assert result.returncode == 0 or "ffmpeg" in result.stderr
 

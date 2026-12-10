@@ -371,3 +371,137 @@ def test_palette_speed_checkbox_adds_the_option_only_when_checked(app):
         assert gui.PackBuilderApp._palette_priority_args(app) == ["--palette-priority", "speed"]
     finally:
         app.palette_speed_var.set(False)
+
+
+# --- 窓の高さ (1080 の画面でも作るボタンとログが見える) ---
+
+@pytest.mark.parametrize("language", ["en", "ja"])
+def test_the_window_opens_no_taller_than_the_screen(app, language):
+    """窓は画面の高さを超えて開かない (開くときの高さ = 求める高さ)。前は内容の高さ (日本語で約 1510) のまま開き、
+    高さ 1440 の画面でも下のログが、1080 の画面では作るボタンまでが画面の外に出ていた。"""
+    app.change_language(language)
+    app.update_idletasks()
+    assert app.winfo_reqheight() <= app.winfo_screenheight() - gui.SCREEN_MARGIN
+
+
+def test_the_build_button_and_the_log_stay_in_a_short_window(app):
+    """窓が内容より低くても、作るボタンと処理ログは窓の中に見える (上の設定はスクロールで見る)。前は作るボタンが窓の外に
+    出て、ログは高さ 0 になっていた。"""
+    before = app.wm_geometry()
+    app.deiconify()
+    try:
+        app.geometry("1000x800")
+        app.update()
+        bar = app.build_button.master
+        assert bar.winfo_y() + bar.winfo_height() <= app.winfo_height()
+        assert app.log.winfo_height() >= 80
+    finally:
+        app.withdraw()
+        app.geometry(before)
+
+
+def test_the_wheel_scrolls_the_settings_and_leaves_the_choices_alone(app):
+    """設定の上でホイールを回すと設定の欄がスクロールし、通った選択肢 (Combobox) の値は変わらない (前は窓がスクロール
+    できず、選択肢の上でホイールを回すと値が変わった。スクロールのつもりで設定が変わらないように)。"""
+    before = app.wm_geometry()
+    app.deiconify()
+    try:
+        app.geometry("1000x700")
+        app.update()
+        box = next(_comboboxes(app.scroll_area.body))
+        value = box.get()
+        top = app.scroll_area.canvas.yview()[0]
+        box.event_generate("<MouseWheel>", delta=-120)
+        app.update()
+        assert box.get() == value
+        assert app.scroll_area.canvas.yview()[0] > top
+    finally:
+        app.withdraw()
+        app.geometry(before)
+
+
+def test_the_wheel_in_an_open_choice_list_leaves_the_settings_still(app):
+    """開いた選択肢の一覧 (Combobox の下に出る一覧) の上でホイールを回しても、設定の欄は動かない (一覧と欄がずれないように)。"""
+    before = app.wm_geometry()
+    app.deiconify()
+    try:
+        app.geometry("1000x700")
+        app.update()
+        box = next(_comboboxes(app.scroll_area.body))
+        # 一覧を開く (開いていない一覧は地図に無く、ホイールの出来事が届かないので確かめにならない)
+        app.tk.call("ttk::combobox::Post", box)
+        try:
+            app.update()
+            listbox = str(app.tk.call("ttk::combobox::PopdownWindow", box)) + ".f.l"
+            top = app.scroll_area.canvas.yview()[0]
+            app.tk.call("event", "generate", listbox, "<MouseWheel>", "-delta", -120)
+            app.update()
+            assert app.scroll_area.canvas.yview()[0] == top
+        finally:
+            app.tk.call("ttk::combobox::Unpost", box)
+            app.update()
+    finally:
+        app.withdraw()
+        app.geometry(before)
+
+
+def test_the_wheel_over_the_video_list_scrolls_only_the_list(app):
+    """動画の一覧の上でホイールを回すと一覧だけが動き、設定の欄は動かない。"""
+    before = app.wm_geometry()
+    app.deiconify()
+    try:
+        app.geometry("1000x700")
+        app.update()
+        top = app.scroll_area.canvas.yview()[0]
+        app.video_tree.event_generate("<MouseWheel>", delta=-120)
+        app.update()
+        assert app.scroll_area.canvas.yview()[0] == top
+    finally:
+        app.withdraw()
+        app.geometry(before)
+
+
+# --- ダイアログの置き場所 ---
+def _url_dialog(app, tmp_path):
+    from gui_url import UrlImportDialog
+    return UrlImportDialog(app, app.tr, tmp_path, probe=lambda p: (64, 36))
+
+
+def _mmd_dialog(app, tmp_path):
+    from gui_mmd import MmdDialog
+    return MmdDialog(app, app.tr, None, tier=2, priority="quality")
+
+
+def _export_dialog(app, tmp_path):
+    from gui_preview_export import ExportDialog
+    return ExportDialog(app, app.tr, [{"kind": "preview", "id": "demo"}])
+
+
+def _guide(app, tmp_path):
+    app._open_wizard()
+    return app.wizard.window
+
+
+@pytest.mark.parametrize("open_dialog", [_url_dialog, _mmd_dialog, _export_dialog, _guide],
+                         ids=["url", "mmd", "export", "guide"])
+def test_a_dialog_opens_over_the_main_window(app, tmp_path, open_dialog):
+    """ダイアログはメインの窓の上 (真ん中) に開く。前は Windows の決めた場所 (画面の左上など) に出たので、
+    メインの窓を別の画面に置いていると、ダイアログは別の画面に出ていた。"""
+    before = app.wm_geometry()
+    app.deiconify()
+    try:
+        # Windows が決める場所 (左上から少しずつずらす) と重ならないよう、右下に置く
+        app.geometry("1000x700+1300+500")
+        app.update()
+        dialog = open_dialog(app, tmp_path)
+        try:
+            dialog.update()
+            middle_x = dialog.winfo_rootx() + dialog.winfo_width() // 2
+            middle_y = dialog.winfo_rooty() + dialog.winfo_height() // 2
+            assert app.winfo_rootx() <= middle_x <= app.winfo_rootx() + app.winfo_width()
+            assert app.winfo_rooty() <= middle_y <= app.winfo_rooty() + app.winfo_height()
+        finally:
+            dialog.destroy()
+    finally:
+        app.withdraw()
+        app.geometry(before)

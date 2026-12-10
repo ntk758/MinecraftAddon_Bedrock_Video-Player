@@ -128,6 +128,9 @@ def test_windows_app_adds_the_flat_version(tmp_path):
     while not app.messages.empty():
         log.append(app.messages.get())
     assert not any(isinstance(m, tuple) and m[0] == "error" for m in log), log
+    # できたときの文は、2D 版も数える (前は「clip, clip_flat (1)」と出ていた)
+    done = [m[1] for m in log if isinstance(m, tuple) and m[0] == "success"][-1]
+    assert "Videos: clip, clip_flat (2)\n" in done, done
     names, entries = addon_contents(output.read_bytes())
     assert entries["clip"]["title"] == "clip (3D)" and entries["clip_flat"]["title"] == "clip (2D)"
     assert entries["clip_flat"]["audio_from"] == "clip"

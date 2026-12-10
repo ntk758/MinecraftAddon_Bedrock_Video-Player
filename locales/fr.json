@@ -423,7 +423,7 @@
   "web.target_latest": "1.26.10 ou plus récente (sans triches)",
   "web.target_legacy": "1.21.80 à 1.26.0 (triches requises)",
   "web.howto_setup": "Sur un terrain plat, exécutez {setup} puis {start}. Utilisez une boussole pour ouvrir la télécommande.",
-  "web.howto_note": "La première fois, la page charge Python pour le convertisseur (environ 20 Mo), ce qui prend un moment. La version web convertit uniquement avec le CPU : pour les vidéos longues ou les grands écrans, l'application Windows (avec GPU) convertit plus vite.",
+  "web.howto_note": "La première fois, la page charge Python pour le convertisseur (environ 30 Mo), ce qui prend un moment. La version web convertit uniquement avec le CPU : pour les vidéos longues ou les grands écrans, l'application Windows (avec GPU) convertit plus vite.",
   "web.video_id": "ID de la vidéo",
   "web.load_estimate": "Charge de lecture estimée : {blocks} blocs/s quand toute l'image change ({level})",
   "web.cannot_open": "{name} : le navigateur ne peut pas ouvrir cette vidéo",

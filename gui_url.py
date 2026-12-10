@@ -13,6 +13,7 @@ from pathlib import Path
 from tkinter import ttk
 
 import url_import
+from gui_window import place_over
 
 POLL_MS = 100
 
@@ -60,6 +61,7 @@ class UrlImportDialog(tk.Toplevel):
         self.rights_var.trace_add("write", lambda *_: self._update_button())
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self._update_button()
+        place_over(self, master)
         self.url_entry.focus_set()
 
     def _update_button(self) -> None:

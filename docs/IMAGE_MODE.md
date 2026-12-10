@@ -105,10 +105,12 @@ python scripts/render_mmd.py --pmx model.pmx --motion dance.vmd --face-motion fa
 
 - 描き手は numpy だけのソフトウェアラスタライザー (`mvcodec/mmd_render.py`)。Blender・MMD Tools・OpenGL は使いません (この開発の PC に無く、確かめられないため)。
   姿勢・IK・物理・表情・カメラは骨で動かす人物と同じ計算です。
+  `--renderer gpu` (試験的) は同じ場面を GPU で描きます (`mvcodec/mmd_render_gpu.py`。wgpu-py の WebGPU で、Windows では Vulkan か D3D12。`pip install -r requirements-gpu-render.txt`、Windows 版の EXE には入っています)。`--pose batched` と合わせると、測った PC では 720p の 5 秒が 99.8 秒から 35.2 秒になりました ([PERFORMANCE.md](PERFORMANCE.md) の 7 章)。GPU が無い・CPU で描くソフトウェアのアダプターしか無い・描く大きさが GPU の上限を超えるときは、理由をログに出して CPU で描きます。GPU の絵は CPU の絵と細かい所が少し違います (同じ 150 コマで SSIM の平均 0.97)。
 - 描くもの: 頂点の変形 (BDEF1・2・4。SDEF は BDEF2 として)、頂点モーフ・ボーンモーフ、材質の色とテクスチャ、透明 (はっきりした透明は捨て、半透明は奥から重ねる)、
   両面の印、トゥーン (モデルの画像。共有トゥーン toon01〜10 は MMD 本体の画像なので灰色の 2 段の陰で近づける)、スフィア (乗算・加算)、鏡面、輪郭線、
-  背景 (色か画像)、ステージのモデル (`--stage`、動かさない)、アンチエイリアス (`--supersample`、既定 2。1440p より大きいと 1)。
-- **描かないもの**: セルフシャドウと地面の影、UV モーフ・材質モーフ (頬の赤みなどを材質で出すモデルでは出ない)、MME のエフェクト、追加 UV、サブテクスチャのスフィア、
+  背景 (色か画像)、ステージのモデル (`--stage`、動かさない)、アンチエイリアス (`--supersample`、既定 2。1440p より大きいと 1)、
+  セルフシャドウと地面の影 (既定で描く。`--no-self-shadow`・`--no-ground-shadow`、細かさは `--shadow-quality low|standard|high`)。
+- **描かないもの**: UV モーフ・材質モーフ (頬の赤みなどを材質で出すモデルでは出ない)、MME のエフェクト、追加 UV、サブテクスチャのスフィア、
   SDEF の正確な変形、カメラより手前を横切る三角形の切り取り (その三角形は描かない)、カメラの VMD のパース オフ。
 - カメラ: `--camera-motion` か、踊り・表情の VMD のカメラ。無ければ、踊り全体が入る正面の固定のカメラ。
 - 長さ: 曲があれば曲の長さ (映像の最後のコマまで描き、MP4 は曲の長さで切る)。無ければ踊りの長さ。`--seconds` で短くできます。

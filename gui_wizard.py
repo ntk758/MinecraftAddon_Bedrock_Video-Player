@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from gui_window import place_over
+
 # アドオンの大きさの見込み: 1 マス 1 フレームあたりのデータ (base64 の文字数)。評価用の実写・ジャンル 40 本 (Blue Noise、
 # 自動パレット) の 2 割点・中央・9 割点。立体 (2.5D) は色と高さの 2 枚分
 SIZE_BYTES_PER_CELL_FRAME = (0.06, 0.15, 0.30)
@@ -332,6 +334,7 @@ class SetupWizard:
         self._set_text(self.guide_text, tr("wizard.play_wait"))
 
         ttk.Button(self.window, text=tr("wizard.close"), command=self.window.destroy).grid(row=5, column=0, pady=8)
+        place_over(self.window, app)
         self.run_checks()
 
     # --- 1. 環境の確認 ---

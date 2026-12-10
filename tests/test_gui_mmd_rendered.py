@@ -226,6 +226,18 @@ def test_the_rendered_clip_keeps_its_rendered_size(tmp_path):
     assert (report["videos"][0]["width"], report["videos"][0]["height"]) == (96, 64)
 
 
+@needs_ffmpeg
+def test_an_image_only_report_names_the_addon_it_describes(tmp_path):
+    """画像モードだけのときは、アドオンとレポートを選んだ名前に変える。レポートの中の output も同じ名前にする。"""
+    # 前は「<出力>_image.mcaddon」(名前を変えたので無いファイル) のままだった
+    output = tmp_path / "out.mcaddon"
+    (kind, _), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True)], output)
+    assert kind == "success", log
+    report = json.loads(output.with_suffix(".report.json").read_text(encoding="utf-8"))
+    assert report["output"] == str(output)
+    assert report["size_bytes"] == output.stat().st_size
+
+
 def test_rendered_ids_are_checked_before_building(tmp_path):
     glass = gui_mmd.glass_settings({**gui_mmd.default_settings(), "rendered": True})
     entries = [{"file_path": "a/alicia.pmx", "video_id": "alicia", "glass": glass},
@@ -290,3 +302,13 @@ def test_gpu_fast_reaches_the_figure(tmp_path, monkeypatch, gpu_fast, expected):
                            tmp_path / "out.mcaddon")
     assert kind == "success", log
     assert poses == [expected]
+
+
+@needs_ffmpeg
+def test_the_done_message_counts_the_videos_it_lists(tmp_path):
+    """できたときの文の「収録動画」の数は、並べた動画の数と同じ。動画に描くだけの MMD は、描いた動画 1 本だけが入る
+    (前は MMD の行と描いた動画を足して 2 本と出ていた)。"""
+    output = tmp_path / "out.mcaddon"
+    (kind, text), log = build(Headless(), [entry(tmp_path, figure=False, rendered=True, block=False)], output)
+    assert kind == "success", log
+    assert "Videos: doll_video (1)\n" in text, text

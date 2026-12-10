@@ -26,7 +26,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![Minecraft Bedrock](https://img.shields.io/badge/Minecraft-Bedrock-brightgreen.svg)](https://www.minecraft.net/)
-[![Release v6.46.0](https://img.shields.io/badge/Release-v6.46.0-blue.svg)](#-releases)
+[![Release v6.47.0](https://img.shields.io/badge/Release-v6.47.0-blue.svg)](#-releases)
 [![CI](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml/badge.svg)](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml)
 [![AI Generated](https://img.shields.io/badge/Made%20by-AI-blueviolet.svg)](#)
 
@@ -83,7 +83,7 @@
   <b>How different kinds of footage look</b> (real in-game recordings, Windows 11, v6.37.0): source, block mode (128×72, 20 fps, <code>--flat-areas smooth</code>; <code>off</code> for space) and image mode (256×144, 30 fps). In v6.37.0 the image-mode screen faced sideways for about the first 1.5 s of a play (fixed in v6.37.1), so every clip starts after that point. All footage is CC0, public domain or CC BY from Wikimedia Commons (<a href="docs/images/genres/CREDITS.md">credits and licenses</a>)</sub>
 </p>
 
-**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.46.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.46.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.46.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.46.0-windows-x64.zip` (Python 不要) を使ってください。
+**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.47.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.47.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.47.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.47.0-windows-x64.zip` (Python 不要) を使ってください。
 Download the sample add-on or the Windows app (no Python needed) from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest).
 
 > **画像モード (30 fps のテクスチャ再生、新しい方式)** — Windows 版・ブラウザ版の「画像モードのアドオンも作る」か `convert_image_mode.py` で作れます。ブロックモードと同じ操作 (コマンド・時計のリモコン・音量・シーク・10 言語) に対応し、長い動画では画質・なめらかさ・長さのどれを優先するかを選べます。
@@ -94,18 +94,18 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 ## 🚀 クイックスタート / Quick start
 
 **A. サンプルを試す (変換は不要・約 3 分) / Try the sample (no conversion)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.46.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.46.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.47.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.47.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
    Download a sample `.mcaddon` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and double-click it to import it into Minecraft Bedrock.
 2. 新しいワールドを作り、**ビヘイビアーパックとリソースパックの両方** を有効にします (スーパーフラットがおすすめ)。**チートは不要** です (v6.31.0 以前の版はチートが必要)。
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
 3. 平らな場所でチャットに `/badapple:setup` → `/badapple:start`。コンパスを使うとリモコンが開きます (v6.31.0 以前の版は `/scriptevent badapple:setup` → `/scriptevent badapple:start`)。
    Run `/badapple:setup` then `/badapple:start`. Use a compass to open the remote control (up to v6.31.0: `/scriptevent badapple:setup`).
-4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (次の版からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
-   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, from the next version, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
+4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (v6.45.0 からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
+   (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.46.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
-   Unzip `BlockVideoPlayer-v6.46.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.47.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
+   Unzip `BlockVideoPlayer-v6.47.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
 2. 初めて起動すると **はじめてガイド** が開きます (左上のボタンでいつでも開けます): 環境 (FFmpeg・GPU・メモリ・AI の切り抜き・保存先の空き・Minecraft) を自動で調べ、動画を選ぶと勧める設定とアドオンの大きさの見込みを出し、作り終わると「保存先を開く」「Minecraft に読み込む」と再生のコマンドを案内します。ガイドを使わないときは「動画を追加」→「動画の縦横比に合わせる」→「.mcaddon を作成」。画面の **再生負荷の目安** が「重い」なら幅・高さ・fps を下げます。
    Add a video → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 3. できた `.mcaddon` を A の 2〜3 と同じように使います。うまくいかないときは [既知の問題](docs/KNOWN_ISSUES.md) を見てください。
@@ -141,10 +141,10 @@ Python で動かす方法・GPU の設定は [インストールと使い方](#-
 リリースページでは各ファイルの横に SHA-256 が表示されます (`SHA256SUMS.txt` が付いている版はそのファイルにも)。手元のファイルの値と一致すれば、壊れても書き換えられてもいません。
 Each file on the release page shows its SHA-256; it must match the value you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.46.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.47.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.46.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.47.0-windows-x64.zip
 ```
 
 ### 🖼 画像モード / Image mode
@@ -291,6 +291,8 @@ python video_player_gui.py
    | FPS | スライダーで 1〜20 fps を選びます (Minecraft は 1 秒 20 tick なので 20 が上限。20・10・5・4・2・1 のように 20 を割り切れる値だと一定の間隔で表示されます) |
    | キーフレーム間隔 | 何フレームごとに全画面を描き直すか (シークの速さに影響)。0 ならシーンの先頭のみ |
    | パレット | 自動 (おすすめ・既定: 214 色の候補からシーンごとに最大 127 色) / 全ブロック 127 色 (光るブロックを含む 220 色から、色が互いに離れたもの) / 39 色 / 拡張 33 色 / 基本 16 色 / ステンドグラス 16 色 (立体向け)。色を増やすと画質は上がり、データと置き替えるブロックは増えます |
+   | 自動パレットを速く計算する | チェックすると、自動パレットの計算が数秒速くなります。代わりにデータが 2 割ほど大きくなることがあります (既定はオフ。コマンドラインは `--palette-priority speed`) |
+   | 平らな面のまだらを減らす | 空・壁など色が一定の面の模様を減らします。色が少しくすむことがあります (既定はオフ。コマンドラインは `--flat-areas smooth`) |
    | ディザリング | なし / Blue Noise / Ordered (GPU 対応)、Floyd-Steinberg / Atkinson / Burkes / Sierra Lite (CPU のみ) |
    | 知覚最適化 | 輪郭部分だけにディザをかけて、平坦部のちらつきを抑えます |
    | 変換デバイス | 自動 / NVIDIA CUDA・AMD ROCm / DirectML / CPU のみ |
@@ -400,6 +402,7 @@ GUI の **表示モード** で立体の作り方を選び、**奥行き (ブロ
 - `scripts/make_demo_dancer.py` で、試しに使える踊る人物の `.vox` を作れます。
 - **追加するものの種類は、動画リストの下のボタンで選びます**: 「動画を追加」「画像を追加」「立体 (.vox) を追加」「MMD のダンスを追加」。一覧の「種類」の欄に、何をどう作るかが出ます。
 - **MMD のダンス (画像モードが主)**: 「MMD のダンスを追加」を押すと、1 つの画面でモデル (`.pmx`)・ダンス (`.vmd`、またはモーションキャプチャの `.bvh`)・表情と口 (`.vmd`、なくてよい、複数可)・曲・ケースの奥の絵を選べます。MMD の人物は、いつも **画像モードのガラスケースの人物** (骨で動かす。1 曲を通しても軽い) になります。ブロックモードの立体は「ブロックモードの立体も作る」にチェックを入れたときだけ作ります。一覧の行を 2 回クリックすると選び直せます。
+  - **GPU で速く作る (試験的)**: チェックすると、描いた動画のコマを GPU で描き、踊りの姿勢をまとめて計算します (ガラスケースの人物にも効きます)。測った PC (Radeon RX 9070 XT) では、720p の 5 秒の動画が CPU の 99.8 秒から 35.2 秒になりました ([docs/PERFORMANCE.md](docs/PERFORMANCE.md) の 7 章)。GPU が使えないときは、処理ログに理由を出して今までどおり CPU で作ります。GPU の絵は CPU の絵と細かい所が少し違います。
   - **細かさ**: 標準 (高さ 256 ボクセル。スマートフォンも)・**高精細 (既定。256 ボクセルで、ボクセルの面 1 つを 2×2 画素にして目や口の細かい所を出す)**・最高 (384 ボクセル、2×2。PC 向け)。
   - **表情と口**: VMD に表情のキー (まばたき・あいうえお など) があれば動かします。ゲームの geometry は形を変えられないので、目・口などの場所ごとに、表情を数通り (既定 6) の差し替えの板にして、ボーンの大きさで切り替えます。
   - **髪とスカートの揺れ (物理)**: モデルの剛体とジョイントから、作るときに揺れを計算してボーンのアニメーションに入れます。標準と本格は MMD (Bullet) と同じ考え方の剛体の物理 (剛体の向き・慣性、ジョイントの移動と回転の範囲・ばね、体との当たり) です。揺らさない・軽い (速い簡単な計算)・標準 (既定)・本格 (細かく刻み、物理で動く所どうしも当たる。作るのに時間がかかる) から選べます。Bullet と全く同じ動きにはなりません。
@@ -409,7 +412,7 @@ GUI の **表示モード** で立体の作り方を選び、**奥行き (ブロ
 - **MMD のモデルをブロックモードで踊らせる** (「ブロックモードの立体も作る」を選んだとき): 作るときにモデルと踊りから立体のアニメを作り、ほかの立体と同じように再生します (だまし絵にもできます)。人物の高さは GUI の「高さ」(64 ブロックまで。だまし絵では 40 ブロックまで。髪やスカートの薄い面が多く、手作りの立体より重いため)。**「MMD を高解像度で (エクストリーム)」** にチェックを入れると、128 ブロックまで (だまし絵は 80 ブロックまで) にでき、顔や服の細かい所まで出ます。ただしとても重く、だまし絵で高さ 64 は 1 フレーム約 130 ms (7 fps くらいまで)、80 は実機で約 220 ms (4 fps くらいまで。サーバーの TPS も 15 くらいに落ちます) です (作るときに処理ログに見込みが出ます)。踊りがステージを歩き回っても、その場で踊ります。IK と付与は計算しますが、ブロックモードの立体では物理 (揺れる髪・スカート) と表情 (モーフ) は使いません (画像モードの人物では使います)。踊りは 20 分まで (長さを決めると、その長さだけ作ります)。モデルと踊りは、作者の利用規約で許された範囲で使ってください (コマンドラインは `python scripts/mmd_to_vox.py model.pmx dance.vmd out.vox --height 56`。移動を残すなら `--keep-travel`)。
   - **画像モードのガラスケースの人物**: 1 曲を通しても軽く、どの向きから見ても立体に見えます。作るのに数分かかります。PC の実機で、1 曲を通しても音と動きがずれないことを確かめました (スマートフォンと 2 人で見たときは未確認。表情の差し替え・揺れ・高精細は、まだ実機で確かめていません。[docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) の「MMD の人物を骨で動かす」)。
   - **人物の段**: `--figure-preset mobile|standard|high|ultra|experimental|extreme` (64〜512 ボクセル)。PC での重さと見た目の比べは [docs/research/mmd_dual_path_benchmark_2026-11.md](docs/research/mmd_dual_path_benchmark_2026-11.md)。
-- **MMD を動画に描く (Rendered Mode)**: `python scripts/render_mmd.py --pmx model.pmx --motion dance.vmd --audio song.wav --preset standard -o dance.mp4` で、表情・カメラ・物理・輪郭線つきの MP4 (480p〜4K) を PC で描きます。途中で止めても続きから描けます。`--addon dance.mcaddon --subpack-tiers 2,5` で画像モードのアドオンにもできますが、画像モードは全部のコマをメモリに読むので、Minecraft の中では Tier の予算に入る大きさ・長さに縮みます (720p 30 fps のまま入るのは Tier 5 で約 7 秒)。詳しくは [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) の「MMD を描いた動画」。PC (Windows 11、Minecraft 1.26.65) の実機で、v6.44.0 の showcase の描いた見せ場を最後まで再生しました (スマートフォン・コンソールは未確認)。
+- **MMD を動画に描く (Rendered Mode)**: `python scripts/render_mmd.py --pmx model.pmx --motion dance.vmd --audio song.wav --preset standard -o dance.mp4` で、表情・カメラ・物理・輪郭線つきの MP4 (480p〜4K) を PC で描きます。途中で止めても続きから描けます。`--renderer gpu --pose batched` で GPU で描けます (試験的。`pip install -r requirements-gpu-render.txt` が要ります。GPU が使えなければ CPU で描きます)。`--addon dance.mcaddon --subpack-tiers 2,5` で画像モードのアドオンにもできますが、画像モードは全部のコマをメモリに読むので、Minecraft の中では Tier の予算に入る大きさ・長さに縮みます (720p 30 fps のまま入るのは Tier 5 で約 7 秒)。詳しくは [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) の「MMD を描いた動画」。PC (Windows 11、Minecraft 1.26.65) の実機で、v6.44.0 の showcase の描いた見せ場を最後まで再生しました (スマートフォン・コンソールは未確認)。
 - **動画の人物を切り抜いてだまし絵に**: 表示モード「人物を切り抜いて立体に (AI)」を選ぶと、AI (torchvision の DeepLabV3 MobileNetV3-Large、BSD-3、初回に約 42 MB をダウンロード) が各フレームの人物を切り抜き、その形を丸くふくらませた立体にします。「だまし絵」にチェックを入れると、人物を消した元の映像を後ろの壁に流し (音声もその映像のもの)、その前に人物が立ちます。だまし絵の立体は長い辺 80 ブロックまでに縮めます (大きいと舞台と背景の映像が広がって重くなるため。128 × 128 で試したら実機で 3 fps に落ちました)。人物が大きく映った実写の映像が向いています (アニメや 3DCG では形が崩れやすい)。**アニメ・イラストの映像は表示モード「アニメの人物を切り抜いて立体に (AI)」** を使ってください: アニメ向けのモデル (skytnt/anime-seg、Apache-2.0、初回に約 176 MB をダウンロード、GPU があれば使う) が髪や手の先まで切り抜きます。それでも人物を見つけないフレーム (3DCG の強い照明・全身が小さく映った場面) は、GPU があれば「目立つ物」を切り抜くモデル (BiRefNet_lite、MIT、初回に約 115 MB) で切り抜き、写真向けのモデルが人物らしいと見る塊だけを残します (字幕や光の筋は落とします)。GPU が無ければ写真向けのモデルを使います。切り抜きは元の縦横比のまま長い辺 640 で行い、人物を消した映像もその大きさで後ろの壁に流します。切り抜きは別のプロセスで行い、始める前に空きメモリ (RAM・GPU) を調べて重さを選びます (3DCG 用の補助モデル (BiRefNet) を使う一番重い段階 (full) には、空きの RAM 12 GiB と空きの VRAM 12 GiB が要ります。測った 1 機種 (VRAM 16 GB) では最初の推論で VRAM を約 11 GB 使いました。足りない GPU では full を選ばず、補助モデルなしの GPU の段階になります)。メモリが足りずに止まったり落ちたりしたら、GPU の補助モデルなし → CPU → 写真向けのモデルの順に軽くしてやり直します。補助モデルは、動かしている途中でも、メモリ不足のとき・遅いとき (直近 5 回の推論の中央値が 600 ms を超えたとき。GPU のメモリがあふれると、エラーにならずに遅くなるため) ・実行中に失敗したときは自動で外し、写真向けのモデルだけで続けます (そのフレームはやり直します)。処理中に空きの RAM が 400 MB を切ったら止めて、PC 全体が固まらないようにします。アニメ向けのモデルが人物を見つけないフレームは、前後 6 フレームを先読みして、同じ場面の近いフレームで埋めたり、予備のモデルの結果を近くの人物の大きさと位置に合わせたりして安定させます (人物の範囲が 1 フレームだけ消える・別物になるちらつきが減ります。代わりに切り抜きの出力と進み具合が 6 フレーム遅れます)。予備の結果が大きすぎる・近くの人物と離れているときは採らず、そのフレームを空にします。アニメ向けのモデルを取得できないとき (ダウンロードの失敗など) は、写真向けのモデルで続けます。写真向けのモデルも取得できないときは、その旨を知らせて止めます。切り抜きの経過と結果のまとめは処理ログに数行出し、くわしい記録 (子プロセスの出力すべてと統計) は `%LOCALAPPDATA%/BlockVideoPlayer/logs/` に新しい 10 個だけ残します (入力の動画の場所が書かれるので、人に送るときは確かめてください。読み方は [docs/TESTING.md](docs/TESTING.md) の 2.2)。空きメモリの閾値は 1 機種の実測なので、環境変数 `BVP_PROFILE_NEEDS_GB` (例 `full=12:12,gpu=2:1`。段階ごとの空き RAM:VRAM を GiB で) と `BVP_MIN_FREE_RAM_MB` (処理中に止める空き RAM を MB で。0 で見張らない) で変えられます。動画ごとに写真向けかアニメ向けかを自動で選ぶことはしません。表示モードで選んでください (理由は [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md))。ブラウザ版にはありません (PyTorch が使えないため。コマンドラインは `scripts/make_person_videos.py` と `convert.py --mask-video`)。
 - **後ろの壁に背景の映像を流す**: GUI (ブラウザ版も) の「だまし絵の背景の映像」に動画を選ぶと、その映像を後ろの壁いっぱいに (はみ出した所は切って) 流し、その前で人物が踊ります。音声は背景の映像のものを鳴らし、背景の映像の方が長ければ人物のアニメを繰り返します。背景の映像はアドオンの中で人物の動画 ID + `_bg` の動画になり、一覧には出ません (コマンドラインでは、後ろの壁の大きさの平面の動画を `--fit cover` で作り、人物の変換に `--stage-background <その動画 ID>` を付けます)。
 
@@ -693,6 +696,7 @@ This project is licensed under the [MIT License](LICENSE).
 すべての版の変更点は [CHANGELOG.md](CHANGELOG.md) にあります / Full history: [CHANGELOG.md](CHANGELOG.md).
 
 
+- **v6.47.0**: MMD の描いた動画と人物を GPU で速く作る (試験的。Windows 版の「GPU で速く作る」。EXE にも GPU の描き手を同梱)。減色を速くする設定 (`--palette-priority speed`)。Windows 版の窓を画面に収める (設定の欄をスクロール。高さ 1080 の画面で作るボタンが画面の外に出ていた)。Windows 版の「再生のしかた」に作った動画を全部出す・ブラウザ版で作る前に失敗したときに前のプレビューを消す・コマンドの接頭辞の長さを作り始める前に確かめる・だまし絵の背景の映像が無いときにアドオンを作るところで止める (#186・#193・#235・#236)。Windows 版のダイアログをメインの窓の上に開く。動画を選ばずに「字幕を選ぶ…」を押すと先頭の動画に付いていたのと、できたときの収録動画の数のずれを直す。
 - **v6.46.0**: プロジェクター (置いた向きの先の壁に画面を立てる)。画像モードにもビデオスクリーンのブロック。ビデオスクリーンの音を距離で小さく・人ごとの音量 (/<ns>:myvolume)。URL から動画を追加 (Windows 版・ブラウザ版)。ブラウザ版の画像モードを高画質で (選んだときだけ)。Windows 版に画像モードの設定と動作の報告。画像モードの stats に TPS。実機の確認の道具。
 - **v6.45.0**: MMD の人物をなめらかな三角形で出せるように (選んだときだけ、--figure-shape mesh)。ブラウザ版で音声だけのパックを作れるように。ビデオスクリーンのサバイバルのレシピ。Windows 版に FFmpeg 9.1 を同梱。README を 10 言語に。画像モードを正式な機能に。
 - **v6.44.0**: showcase を MMD の見せ方がすべて入ったオールインワンに (ブロックの人形・ガラスケースの人物・描いた見せ場)。動画を切り替えたときに前の立体が残ったのを直した (ワールドを開き直した後も)。Windows 版でブロックの MMD の人形に選んだ曲を入れる

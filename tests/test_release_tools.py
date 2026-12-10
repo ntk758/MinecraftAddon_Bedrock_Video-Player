@@ -89,6 +89,17 @@ def test_play_addon_mock_reports_a_broken_addon(old_addon, tmp_path):
     assert all(problems for problems in results.values())
 
 
+def test_play_addon_mock_points_an_image_mode_addon_to_pack_check(tmp_path):
+    # 画像モードだけのアドオン (BP/scripts に main.js が無く、image_main.js がある) はモックで再生できない。
+    # 前は FileNotFoundError の生のエラー (一時フォルダーの main.js) で止まっていた
+    path = tmp_path / "image_only.mcaddon"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("BP/manifest.json", "{}")
+        archive.writestr("BP/scripts/image_main.js", "// image mode")
+    [(_name, problems)] = play_addon_mock.check(path)
+    assert len(problems) == 1 and "image_mode.pack_check" in problems[0]
+
+
 def test_release_notes_use_the_changelog_section(tmp_path):
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text("# Changelog\n\n## v9.9.9\n\n- new thing\n\n## v9.9.8\n\n- old thing\n", encoding="utf-8")
