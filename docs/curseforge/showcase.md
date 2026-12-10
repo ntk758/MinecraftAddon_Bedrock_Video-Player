@@ -58,6 +58,7 @@ A dancer painted on a floor and back wall. The picture is redrawn for your posit
 ## Good to know
 
 - `/badapple:play <id>` switches videos on the same screen and clears the previous video's blocks, also after you reopen the world.
+- No commands needed: take a **Video Screen** or a **Projector** from the creative inventory's _Items_ tab, place it, use it and pick a video. The Projector (since v6.46) puts the screen on the wall it faces, up to 64 blocks away. The image pack has its own Video Screen for `mmd_video`; the glass-case figure (`mmd`) can't go on a screen. Tested in game on a Windows 11 PC, but not shown in the recordings above.
 - Image mode videos use texture memory. The showcase stays within the default budget (Tier 2), and the whole download is about 10 MB.
 - Tested on a Windows 11 PC only (Minecraft 1.26.65). Phones, consoles and multiplayer sound are not tested yet.
 
