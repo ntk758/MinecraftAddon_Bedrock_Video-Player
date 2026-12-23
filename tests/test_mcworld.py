@@ -282,3 +282,23 @@ def test_the_web_page_offers_the_same_choices_and_makes_none_by_default():
 
     assert "mcworld.py" in APP_FILES
     assert "- 'mcworld.py'" in (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+
+
+def test_a_big_addon_is_not_unpacked_all_at_once(tmp_path):
+    """中身を 1 つずつ写す。全部を同時に持つと、ブラウザ版の 32 ビットのメモリが足りなくなる (#256)。"""
+    import tracemalloc
+
+    big = tmp_path / "big.mcaddon"
+    one = 4_000_000
+    with zipfile.ZipFile(addon(tmp_path)) as source, zipfile.ZipFile(big, "w", zipfile.ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            target.writestr(name, source.read(name))
+        for n in range(12):
+            target.writestr(f"BP/scripts/big{n}.js", bytes([65 + n]) * one)
+    data = big.read_bytes()
+    tracemalloc.start()
+    world = mcworld.world_from_addon(data, "Big")
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert names(world)["behavior_packs/pack0/scripts/big3.js"] == b"D" * one
+    assert peak < 4 * one, f"{peak / 1e6:.0f} MB"

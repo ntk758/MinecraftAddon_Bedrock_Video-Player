@@ -183,6 +183,17 @@ def test_a_cue_runs_once_in_every_lap(scene, tmp_path):
     assert [(e["index"], e["at"]) for e in events(out, "cue")] == [(0, 2.5), (1, 7.4)] * 2
 
 
+def test_sync_does_not_run_a_cue_twice(scene, tmp_path):
+    # /sync は音の区切りの頭まで戻す。戻った所から今までの出来事が、もう一度実行されていた (#253)
+    path, _ = scene
+    steps = [{"clock": 50}] + READY + [cmd("screenset", "1", "cue", "1 say once"), cmd("screenset", "1", "cue", "6 say later"),
+                                       {"runUntil": "say once", "max": 1}, {"run": 60}, cmd("sync"), FINISHED, {"run": 3}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert messages_with(out, "bvp.sync_done")
+    assert [e["index"] for e in events(out, "cue")] == [0, 1]
+
+
 def test_cues_are_listed_removed_and_checked(scene, tmp_path):
     path, _ = scene
     steps = READY + [cmd("screen", "1", "cues"), cmd("screenset", "1", "cue", "3 say b"), cmd("screenset", "1", "cue", "1 say a"),

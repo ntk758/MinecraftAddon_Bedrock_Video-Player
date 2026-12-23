@@ -194,6 +194,11 @@ for (const step of steps) {
     else if ("unloadedZ" in step) options.unloadedZ = step.unloadedZ ?? undefined;
     else if ("tickingOnly" in step) options.tickingOnly = step.tickingOnly;
     else if ("inventoryFull" in step) options.inventoryFull = step.inventoryFull;
+    // 世界のブロック (空気でないもの) がこの数以上になるまで tick を進める (会場を置いている途中で止める)
+    else if (step.untilBlocks) {
+      for (let n = 0; n < 2000 && [...board.values()].filter((id) => id !== "minecraft:air").length < step.untilBlocks; n++) await run(1);
+    } else if ("failFills" in step) options.failFills = step.failFills;
+    else if ("tickingChunks" in step) options.tickingChunks = step.tickingChunks;
     else if ("unknownBlocks" in step) options.unknownBlocks = step.unknownBlocks;
     else if ("failCommands" in step) options.failCommands = step.failCommands;
     else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;

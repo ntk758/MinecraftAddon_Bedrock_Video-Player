@@ -519,7 +519,7 @@ export class ScreenManager {
     this.housekeepingTicks = 0;
     // 状態の変化・終わり・削除を外 (main.js のスコアボードと、終わったときのコマンド) へ知らせる。
     // event: { type: "state", session } (保存するたび) / { type: "ended", session } / { type: "removed", screenId, removed: session }
-    //   / { type: "skipped", ... } (用意できない動画を飛ばした) / { type: "jump", session, at } (再生の位置が続きでない所へ移った)
+    //   / { type: "skipped", ... } (用意できない動画を飛ばした) / { type: "jump", session, at, keepCues } (再生の位置が続きでない所へ移った)
     this.onChange = null;
   }
 
@@ -862,8 +862,11 @@ export class ScreenManager {
     return { ok: true, session };
   }
 
-  /** seconds 秒へ移る (再生中なら続けて再生、そうでなければ一時停止の状態でその画面を出す)。 */
-  seek(screenId, seconds) {
+  /**
+   * seconds 秒へ移る (再生中なら続けて再生、そうでなければ一時停止の状態でその画面を出す)。
+   * keepCues: 音と映像をそろえ直すために戻るだけのとき。もう動かした時刻の出来事を、くり返さない。
+   */
+  seek(screenId, seconds, { keepCues = false } = {}) {
     this.restore();
     const session = this.registry.get(screenId);
     const unusable = this.checkUsable(session);
@@ -875,7 +878,7 @@ export class ScreenManager {
     const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
     renderer.seek(target, { resume: wasPlaying });
     session.playbackPosition = target;
-    this.emit({ type: "jump", session, at: target });
+    this.emit({ type: "jump", session, at: target, keepCues });
     if (!wasPlaying) session.playbackState = PLAYBACK_STATES.PAUSED;
     this.save(session);
     if (wasPlaying) this.scheduler?.ensureRunning();

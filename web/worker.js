@@ -177,22 +177,44 @@ mmd_to_vox(**dict(mmd_args), progress=mmd_progress, voxel_progress=mmd_voxel_pro
   return voxPath;
 }
 
-// アドオン入りのワールド (mcworld.py)。作れなくてもアドオンはそのまま出す。作れなければ null
+// アドオン入りのワールド (mcworld.py)。作れなくてもアドオンはそのまま出す。作れなければ null。
+// addon は Python の bytes のまま渡す (写しを作らない)。もう要らない変換の結果は、先に捨ててメモリを空ける (#256)
 function buildWorld(pyodide, s, addon) {
   try {
     pyodide.globals.set("world_addon", addon);
     pyodide.globals.set("world_settings", pyodide.toPy({ name: s.packName, stage: s.worldFile }));
     const proxy = pyodide.runPython(`
 import mcworld
-mcworld.world_from_addon(world_addon.to_bytes(), str(world_settings["name"]), str(world_settings["stage"]))
+videos = js_videos = v = text = data = img_jobs = _files = None
+mcworld.world_from_addon(world_addon, str(world_settings["name"]), str(world_settings["stage"]))
 `);
     const bytes = proxy.toJs();
     proxy.destroy();
     return bytes;
   } catch (e) {
-    say("build.world_failed", { error: String(e && e.message ? e.message : e) });
+    say("build.world_failed", { error: errorText(e) });
     return null;
   }
+}
+
+/**
+ * 出来たファイルを、出来た順に画面へ渡す。ブロックモードのアドオンを先に渡すので、その後の画像モードのアドオンや
+ * ワールドでメモリが足りずに worker が止まっても、アドオンは保存できる (#256)。
+ */
+function deliver(pyodide, s, jobs, addonProxy, previews, skipped) {
+  const send = (kind, bytes, extra) => post("file", { kind, bytes, ...extra }, [bytes.buffer]);
+  send("addon", addonProxy.toJs(), { previews, skipped });
+  // 画像モードのアドオンは別ファイルなので、失敗してもブロックモードのアドオンはそのまま出す
+  const imageAddon = s.imageMode ? buildImageAddon(pyodide, s, jobs) : null;
+  if (imageAddon) send("imageAddon", imageAddon);
+  // 古い版向けのアドオンのワールドは作らない (チートなしでは操作できない。web/list_rules.js の worldFile。#254)
+  const world = s.worldFile && s.worldFile !== "off" && s.target !== "legacy" ? buildWorld(pyodide, s, addonProxy) : null;
+  if (world) send("world", world);
+  if (!pythonDied) {
+    pyodide.globals.delete("world_addon");
+    addonProxy.destroy();
+  }
+  post("done", { restart: pythonDied });
 }
 
 // 画像モード (convert_image_mode.py の build_files) のアドオンを、ブロックモードと同じコマ (PPM) と音声から作る。
@@ -297,7 +319,7 @@ cim.zip_bytes(_files)
     proxy.destroy();
     return bytes;
   } catch (e) {
-    say("web.image_failed", { error: String(e && e.message ? e.message : e) });
+    say("web.image_failed", { error: errorText(e) });
     return null;
   } finally {
     clearImageFrames(pyodide);
@@ -362,8 +384,12 @@ function writeMasks(pyodide, s, job, dir) {
   return dir;
 }
 
+// Pyodide が止まった (Wasm のメモリが足りないなど)。この worker では、もう何も作れない。画面に起動し直してもらう
+let pythonDied = false;
+
 /** Python のトレースバックは最後の 1 行にする (全文はログへ。#173)。 */
 function errorText(e) {
+  if (e?.pyodide_fatal_error) pythonDied = true;
   const text = String(e && e.message ? e.message : e);
   if (!/Traceback \(most recent call last\)/.test(text)) return text;
   log(text);
@@ -545,7 +571,6 @@ begin_assembling()
 (pack_builder.build_addon_bytes(videos, pack_name, namespace, **build_options), previews)
 `);
     const [addonProxy, previewProxy] = result.toJs({ depth: 1 });
-    const addon = addonProxy.toJs ? addonProxy.toJs() : addonProxy;
     const previews = [];
     for (const item of previewProxy) {
       const p = item.toJs({ dict_converter: Object.fromEntries });
@@ -555,15 +580,11 @@ begin_assembling()
       previews.push(p);
       item.destroy();
     }
-    if (addonProxy.destroy) addonProxy.destroy();
     previewProxy.destroy();
     result.destroy();
-    // 画像モードのアドオンは別ファイルなので、失敗してもブロックモードのアドオンはそのまま出す
-    const imageAddon = s.imageMode ? buildImageAddon(pyodide, s, jobs) : null;
-    const world = s.worldFile && s.worldFile !== "off" ? buildWorld(pyodide, s, addon) : null;
-    const transfer = [addon, imageAddon, world].filter(Boolean).map((bytes) => bytes.buffer);
-    post("done", { addon, previews, imageAddon, world, skipped }, transfer);
+    deliver(pyodide, s, jobs, addonProxy, previews, skipped);
   } catch (e) {
-    post("error", { text: errorText(e) });
+    const text = errorText(e);
+    post("error", { text, restart: pythonDied });
   }
 };

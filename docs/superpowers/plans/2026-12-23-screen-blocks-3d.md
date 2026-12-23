@@ -82,4 +82,5 @@
 
 - [x] `minecraft:debug-addon` の検査、実機 (3 つの形 × 4 方向、モニターの絵、会場 2 つ、前の版のワールド)
 - [x] 文書 (WORLD_EXPORT・SCREEN_SYSTEM・IMAGE_MODE・TESTING・CHANGELOG・README の機能の行)
+- [x] 外部の監査 (Muse) の #252〜#264 を直す
 - [x] 全部のテスト、コミット、push、CI、`v6.48.0-beta.2`

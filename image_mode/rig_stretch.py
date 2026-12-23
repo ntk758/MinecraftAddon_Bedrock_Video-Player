@@ -113,7 +113,7 @@ def solve(moment: np.ndarray, spread: np.ndarray, near: np.ndarray, axes: np.nda
 
 class _Search:
     """三角形をまとまりに割る計算。points (T, 3, 3) は初期姿勢の 3 点、moved (T, 3, F, 3) は動いた 3 点、
-    near (F, B, 3, 3) はボーンの回転、owner (T,) は三角形の載っているボーン。"""
+    near (F, B, 3, 3) はボーンの回転、owner (T,) は三角形の載っているボーン。T はずれる三角形だけ (moved は 1 つに 7 KB ほど使う)。"""
 
     def __init__(self, points, moved, near, owner):
         self.points, self.moved, self.near, self.owner = points, moved, near, owner
@@ -124,7 +124,7 @@ class _Search:
 
     def _centred(self, members):
         p = self.points[members].reshape(-1, 3)
-        q = self.moved[members].reshape(-1, self.frames, 3).astype(np.float64)
+        q = self.moved[members].reshape(-1, self.frames, 3)
         centre, moved_centre = p.mean(axis=0), q.mean(axis=0)
         return p - centre, q - moved_centre, centre, moved_centre
 
@@ -204,7 +204,9 @@ def find_pieces(model, corners: np.ndarray, owner: np.ndarray, samples: np.ndarr
     loose = np.flatnonzero(errors > tolerance)
     if not len(loose):
         return [], owner
-    search = _Search(points, moved[corners], samples[:, :, :3, :3], owner)
+    # ここからの三角形の番号は、loose の中の番号
+    search = _Search(points[loose], moved[corners[loose]], samples[:, :, :3, :3], owner[loose])
+    del moved, points
     fits: dict[int, tuple] = {}
     queue: list[tuple[float, int]] = []
 
@@ -215,8 +217,8 @@ def find_pieces(model, corners: np.ndarray, owner: np.ndarray, samples: np.ndarr
         heapq.heappush(queue, (-float(found[0].max()), number))
 
     done: list[int] = []
-    starts = [loose[owner[loose] == bone] for bone in np.unique(owner[loose])]
-    starts.sort(key=lambda members: -float(errors[members].max()))
+    starts = [np.flatnonzero(search.owner == bone) for bone in np.unique(search.owner)]
+    starts.sort(key=lambda members: -float(errors[loose[members]].max()))
     for members in starts[:limit]:             # 上限がボーンの数より少なければ、ずれの小さい所は固いまま
         add(members)
     while queue and len(fits) < limit and -queue[0][0] > tolerance:
@@ -232,7 +234,7 @@ def find_pieces(model, corners: np.ndarray, owner: np.ndarray, samples: np.ndarr
     for members, _errors, centre, axes in sorted(fits.values(), key=lambda fit: int(fit[0].min())):
         near = search.strongest(members)
         piece = Piece(first_bone + len(pieces), calm[near], near, tuple(float(v) for v in centre), axes)
-        owner[members] = piece.bone
+        owner[loose[members]] = piece.bone
         pieces.append(piece)
     return pieces, owner
 

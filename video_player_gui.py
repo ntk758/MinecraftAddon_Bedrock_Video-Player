@@ -1752,6 +1752,8 @@ class PackBuilderApp(tk.Tk):
             else:
                 if anamorphic and mode != "screen":
                     job["width"], job["height"] = stage_figure_size(width, height)
+                # 人物を切り抜く表示モードは音声の前、色を選ぶためだけなら音声の後 (_palette_weight_mask) に人物を探す
+                job["person_late"] = mode not in PERSON_MODES
                 job["person"] = PERSON_MODES.get(mode) or ("photo" if self.palette_ai_var.get() else None)
                 job["flat"] = self.pair_flat_var.get() and mode != "screen"
                 job["flat_size"] = (width, height)
@@ -2459,7 +2461,8 @@ class PackBuilderApp(tk.Tk):
             mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
                                    cancel=lambda: _cancelled(self),
                                    progress=lambda phase, done, total: notes.report(
-                                       "clip_pose" if phase == "pose" else "clip", done, total))
+                                       "clip_pose" if phase == "pose" else "clip", done, total),
+                                   renderer_chosen=lambda used: notes.device(used, "clip"))
         except mmd_video.RenderCancelled:
             raise BuildCancelled() from None
         stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")

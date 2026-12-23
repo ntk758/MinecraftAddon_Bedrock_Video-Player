@@ -80,7 +80,8 @@ export function boxIsLoaded(dimension, box) {
   return true;
 }
 
-function isAirBlock(block) {
+/** ブロックが空気か。 */
+export function isAirBlock(block) {
   return typeof block.isAir === "boolean" ? block.isAir : block.typeId === "minecraft:air";
 }
 

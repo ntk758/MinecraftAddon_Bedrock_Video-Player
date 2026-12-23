@@ -75,7 +75,8 @@
       this.start = now;
       this.videos = videos;
       this.current = null;
-      this.used = null;
+      this.leftOut = new Map(); // 始まらなかったので外した段階 (名前 → 段階)
+      this.used = {}; // 使った CPU/GPU (知らせた処理 → 名前)
       this.state = "calculating";
       this.percent = null;
       this.shown = null;
@@ -87,14 +88,27 @@
     // ---- 出来事
     find(id) { return this.stages.find((s) => s.id === id) ?? null; }
 
+    /** もう来ないと見て外した段階が、思っていた順番より後に始まった: 今の段階の次に戻す (時間を、ほかの段階の分にしない)。 */
+    bringBack(id) {
+      const stage = this.leftOut.get(id) ?? null;
+      if (stage) {
+        this.leftOut.delete(id);
+        const after = this.stages.findLastIndex((s) => s === this.current || s.ended !== undefined);
+        this.stages.splice(after + 1, 0, stage);
+      }
+      return stage;
+    }
+
     begin(id, now) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.bringBack(id);
       if (!stage || stage.ended !== undefined) return;
       if (this.current && this.current !== stage) this.end(this.current.id, now);
       // 前に並べた段階のうち、始まらなかったもの (音声の無い動画の音声など) は、もう来ないので外す。別の動画の分は残す
       const place = this.stages.indexOf(stage);
-      this.stages = this.stages.filter((s, i) => i >= place || s.began !== undefined || s.since !== undefined
+      const kept = this.stages.filter((s, i) => i >= place || s.began !== undefined || s.since !== undefined
         || (stage.video !== null && s.video !== stage.video));
+      for (const s of this.stages) if (!kept.includes(s)) this.leftOut.set(s.id, s);
+      this.stages = kept;
       // 裏で先に始まっていた仕事 (background) は、その時から数える
       stage.began = stage.since ?? now;
       stage.samples = [[stage.began, 0]];
@@ -108,7 +122,7 @@
     }
 
     report(id, done, total, now) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.leftOut.get(id);
       if (!stage || stage.ended !== undefined) return;
       if (stage !== this.current) this.begin(id, now);
       if (total) {
@@ -133,26 +147,31 @@
 
     /** 作り始めた後に分かったこと (量・条件) を入れる。数えた量があれば、そちらを使う。 */
     update(id, changes) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.leftOut.get(id);
       if (stage && stage.ended === undefined && (stage.samples?.length ?? 0) < 2) {
         Object.assign(stage, changes);
-        if (this.used !== null) this.device(this.used);
+        this.nameDevice(stage);
       }
     }
 
-    /** 実際に使った CPU/GPU。条件の最後が "-" (関係ない) でない段階を、その条件にする。 */
-    device(name) {
-      this.used = name;
-      for (const stage of this.stages) {
-        const cut = stage.key.lastIndexOf("|");
-        if (cut > 0 && stage.key.slice(cut + 1) !== "-") stage.key = `${stage.key.slice(0, cut)}|${name}`;
-      }
+    /** 処理 source が実際に使った CPU/GPU。その処理の、まだ終わっていない段階の条件に入れる。 */
+    device(name, source = "convert") {
+      this.used[source] = name;
+      for (const stage of this.stages) this.nameDevice(stage);
+    }
+
+    /** 条件の最後が "-" (関係ない) でなければ、使った CPU/GPU にする。 */
+    nameDevice(stage) {
+      const name = this.used[stage.device_from ?? "convert"];
+      const cut = stage.key.lastIndexOf("|");
+      if (name && stage.ended === undefined && cut > 0 && stage.key.slice(cut + 1) !== "-") stage.key = `${stage.key.slice(0, cut)}|${name}`;
     }
 
     /** 作れなかった動画の残りの段階を外す。 */
     dropVideo(video) {
       if (this.current && this.current.video === video) this.current = null;
       this.stages = this.stages.filter((s) => s.video !== video || s.ended !== undefined);
+      for (const [id, s] of this.leftOut) if (s.video === video) this.leftOut.delete(id);
     }
 
     finish(now) { this.close("done", now); }

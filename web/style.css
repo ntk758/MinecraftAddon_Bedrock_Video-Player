@@ -389,6 +389,7 @@ label.lang select { padding-left: 32px; height: 36px; font-size: 13.5px; backgro
 .setting-name { display: flex; align-items: flex-start; gap: 9px; font: 600 14.5px/1.35 var(--font); color: var(--text); padding-top: 2px; }
 .setting-name .icon { color: var(--accent); width: 17px; height: 17px; margin-top: 1px; }
 .setting-body { display: grid; gap: 14px; min-width: 0; }
+.setting-body > .hint { margin-top: 0; }
 .setting-fold { display: block; margin: 0; padding: 8px 0 0; border-width: 1px 0 0; border-radius: 0; }
 .setting-fold > summary { padding: 14px 0; border-radius: 0; }
 .setting-fold .disclosure-body { padding: 4px 0 4px; }

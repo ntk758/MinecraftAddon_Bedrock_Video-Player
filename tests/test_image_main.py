@@ -87,10 +87,14 @@ const dimension = {
   heightRange: { min: -64, max: 320 },
   isChunkLoaded: () => !globalThis.__chunksUnloaded,
   getTopmostBlock: ({ x, z }) => ({ location: { x, y: 63, z } }),
-  containsBlock(volume) {
-    for (const key of blocks.keys()) {
-      const [x, y, z] = key.split(",").map(Number);
-      if (x >= volume.from.x && x <= volume.to.x && y >= volume.from.y && y <= volume.to.y && z >= volume.from.z && z <= volume.to.z) return true;
+  containsBlock({ from, to }, { excludeTypes = [] } = {}) {
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          const typeId = blocks.get(`${x},${y},${z}`)?.typeId ?? "minecraft:air";
+          if (!excludeTypes.includes(typeId)) return true;
+        }
+      }
     }
     return false;
   },

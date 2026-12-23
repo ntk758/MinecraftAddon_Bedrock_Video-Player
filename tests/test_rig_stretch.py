@@ -63,6 +63,22 @@ def test_triangles_that_follow_one_bone_stay_on_it(tmp_path):
     assert INDEX["左足"] in mesh.owner
 
 
+def test_the_search_only_holds_the_triangles_that_come_off(tmp_path, monkeypatch):
+    """まとまりを探す計算に、ずれない三角形の動きも全部渡していた (10 万面で約 0.7 GB。#257)。"""
+    model, _poser, skins = _dance(tmp_path)
+    sizes = []
+
+    class Watched(rig_stretch._Search):
+        def __init__(self, points, moved, near, owner):
+            sizes.append((len(points), len(moved), len(owner)))
+            super().__init__(points, moved, near, owner)
+
+    monkeypatch.setattr(rig_stretch, "_Search", Watched)
+    mesh = rig_mesh.build_mesh_rig(model, posed=[skins], voxels=32)
+    assert mesh.pieces and len(sizes) == 1
+    assert set(sizes[0]) == {sizes[0][0]} and sizes[0][0] <= STRIP < len(model.faces)
+
+
 def test_pieces_hang_from_a_kept_bone_and_come_last(tmp_path):
     model, _poser, skins = _dance(tmp_path, 2)
     mesh = rig_mesh.build_mesh_rig(model, posed=[skins], voxels=32)

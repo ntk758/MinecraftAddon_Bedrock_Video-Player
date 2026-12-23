@@ -127,7 +127,8 @@ def test_the_commands_and_texts_are_in_the_pack():
     out_of = convert_image_mode.lang_files("demo_img")
     for language in ("ja_JP", "en_US"):
         keys = {line.split("=", 1)[0] for line in out_of[f"texts/{language}.lang"].splitlines()}
-        for name in ("usage", "building", "done", "busy", "blocked", "not_loaded", "too_tall", "overlaps", "failed", "no_flat_video"):
+        for name in ("usage", "building", "done", "busy", "blocked", "not_loaded", "too_tall", "overlaps", "failed", "no_flat_video",
+                     "partial", "left_over"):
             assert f"bvp.stage.{name}" in keys, (language, name)
     assert all("addon.stage.no_flat_video" in texts for texts in LOCALES.values())
     # 画像モードのパックに入るスクリプトは、このモックが動かすものと同じ

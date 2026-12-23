@@ -67,6 +67,34 @@ def test_settings_roundtrip(tmp_path):
     assert gui_i18n.load_settings(tmp_path / "missing.json") == {}
 
 
+def test_settings_survive_a_save_that_stops_halfway(tmp_path, monkeypatch):
+    """作るたびに残り時間の履歴を保存する。書いている途中で止まっても、前の設定が残る (#260)。"""
+    path = tmp_path / "BlockVideoPlayer" / "settings.json"
+    gui_i18n.save_settings({"language": "ko"}, path)
+    real = type(path).write_text
+
+    def half(self, text, *args, **kwargs):
+        real(self, text[: len(text) // 2], *args, **kwargs)
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "write_text", half)
+        gui_i18n.save_settings({"language": "de", "progress_history": {"a": [1.0] * 50}}, path)
+    assert gui_i18n.load_settings(path) == {"language": "ko"}
+    assert [f.name for f in path.parent.iterdir()] == ["settings.json"]      # 書きかけのファイルを残さない
+    gui_i18n.save_settings({"language": "de"}, path)
+    assert gui_i18n.load_settings(path) == {"language": "de"}
+
+
+@pytest.mark.parametrize("text", ["[]", "3", "null", '"ja"', '{"language": ["ja"]}', '{"language": '])
+def test_broken_settings_do_not_stop_the_start(tmp_path, text):
+    path = tmp_path / "settings.json"
+    path.write_text(text, encoding="utf-8")
+    settings = gui_i18n.load_settings(path)
+    assert isinstance(settings, dict)
+    assert gui_i18n.initial_language(settings) in gui_i18n.LOCALES
+
+
 @pytest.fixture
 def app(monkeypatch, tmp_path):
     tk = pytest.importorskip("tkinter")

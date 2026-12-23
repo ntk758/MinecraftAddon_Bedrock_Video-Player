@@ -127,7 +127,7 @@ def _has_flat_video(videos_js: bytes) -> bool:
     return any(resizable(video) for video in videos)
 
 
-def _venue_script(entries: dict[str, bytes], folders: list[str]) -> str | None:
+def _venue_script(names: set[str], read, folders: list[str]) -> str | None:
     """最初に入ったときの会場を建てるスクリプトの、動画の一覧のファイル (そこに会場の印を足す)。無ければ None。
 
     両方のモードを入れたアドオンでも、建てるのは 1 つだけ。画像モードを先に選び、平面の動画が無ければブロックモード。
@@ -136,43 +136,52 @@ def _venue_script(entries: dict[str, bytes], folders: list[str]) -> str | None:
     for script, videos in (("image_screens.js", "image_videos.js"), ("main.js", "videos.js")):
         for folder in folders:
             path = f"{folder}scripts/{videos}"
-            if path not in entries or marker not in entries.get(f"{folder}scripts/{script}", b""):
+            runner = f"{folder}scripts/{script}"
+            if path not in names or runner not in names or marker not in read(runner):
                 continue
-            if videos == "videos.js" or _has_flat_video(entries[path]):
+            if videos == "videos.js" or _has_flat_video(read(path)):
                 return path
     return None
 
 
 def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: int | None = None) -> bytes:
-    """.mcaddon (zip の bytes) から .mcworld (zip の bytes) を作る。会場はスクリーンブロックのあるアドオンだけ。"""
+    """.mcaddon (zip の bytes) から .mcworld (zip の bytes) を作る。会場はスクリーンブロックのあるアドオンだけ。
+
+    パックの中身は 1 つずつ読んで写す。全部を同時に持つと、ブラウザ版の 32 ビットのメモリが足りなくなる (#256)。
+    """
     if stage not in STAGES:
         raise ValueError(f"stage は {', '.join(STAGES)} のどれか / unknown stage: {stage}")
     with zipfile.ZipFile(io.BytesIO(addon)) as archive:
-        entries = {info.filename: archive.read(info) for info in archive.infolist() if not info.is_dir()}
-    unsafe = next((path for path in entries if not _safe(path)), None)
+        return _world_from_archive(archive, name, stage, now)
+
+
+def _world_from_archive(addon: zipfile.ZipFile, name: str, stage: str, now: int | None) -> bytes:
+    names = {info.filename for info in addon.infolist() if not info.is_dir()}
+    unsafe = next((path for path in sorted(names) if not _safe(path)), None)
     if unsafe is not None:
         raise ValueError(f"アドオンの中のファイル名が正しくありません / bad file name in the add-on: {unsafe}")
-    folders = sorted(path[:-len("manifest.json")] for path in entries if re.fullmatch(r"[^/]+/manifest\.json", path))
+    folders = sorted(path[:-len("manifest.json")] for path in names if re.fullmatch(r"[^/]+/manifest\.json", path))
     if not folders:
         raise ValueError("アドオンの中に manifest.json がありません / no manifest.json in the add-on")
-    venue = _venue_script(entries, folders) if stage != "none" else None
-    if venue:
-        entries[venue] = entries[venue].rstrip() + f'\nexport const WORLD_STAGE = "{stage}";\n'.encode()
-    files: dict[str, bytes] = {}
+    venue = _venue_script(names, addon.read, folders) if stage != "none" else None
+    # ワールドの中のパス → 中身。str はアドオンの中のパスで、書くときに読む
+    files: dict[str, bytes | str] = {}
     enabled: dict[str, list] = {"behavior": [], "resource": []}
     engine = [1, 21, 0]
     icon = None
     for folder in folders:
-        manifest = json.loads(entries[f"{folder}manifest.json"])
+        manifest = json.loads(addon.read(f"{folder}manifest.json"))
         header = manifest["header"]
         kind = _pack_kind(manifest)
         engine = max(engine, list(header.get("min_engine_version", engine)))
         # パックのフォルダの名前は短く (ゲーム機では、パックの中のパスの長さに上限がある)
         target = f"{kind}_packs/pack{len(enabled[kind])}/"
         enabled[kind].append({"pack_id": header["uuid"], "version": header["version"]})
-        inside = {path[len(folder):]: data for path, data in entries.items() if path.startswith(folder)}
-        icon = icon or inside.get("pack_icon.png")
-        files.update({target + path: data for path, data in inside.items()})
+        if not icon and f"{folder}pack_icon.png" in names:
+            icon = addon.read(f"{folder}pack_icon.png")
+        files.update({target + path[len(folder):]: path for path in names if path.startswith(folder)})
+        if venue and venue.startswith(folder):
+            files[target + venue[len(folder):]] = addon.read(venue).rstrip() + f'\nexport const WORLD_STAGE = "{stage}";\n'.encode()
     for kind, packs in enabled.items():
         files[f"world_{kind}_packs.json"] = json.dumps(packs, indent=2).encode()
     files["levelname.txt"] = name.encode("utf-8")
@@ -180,9 +189,10 @@ def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: i
     if icon:
         files["world_icon.jpeg"] = _world_icon(icon)
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as world:
         for path in sorted(files):
-            archive.writestr(path, files[path])
+            content = files[path]
+            world.writestr(path, addon.read(content) if isinstance(content, str) else content)
     return buffer.getvalue()
 
 

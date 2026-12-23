@@ -145,13 +145,13 @@ const UI = (() => {
     else if (pipeline) pipeline.classList.add("is-drawn");
   }
 
-  // ---- 版: 組み立てたサイトの app/pack_metadata.py の PACK_VERSION (無ければ出さない)
+  // ---- 版: 組み立てたサイトの app/pack_metadata.py の PACK_VERSION と PRERELEASE (無ければ出さない)
   function setupVersion() {
     fetch("app/pack_metadata.py").then((r) => (r.ok ? r.text() : "")).then((text) => {
-      const m = /PACK_VERSION\s*=\s*\((\d+),\s*(\d+),\s*(\d+)\)/.exec(text);
-      if (!m) return;
+      const version = ListRules.versionText(text);
+      if (!version) return;
       const badge = $("versionBadge");
-      badge.textContent = `v${m[1]}.${m[2]}.${m[3]}`;
+      badge.textContent = version;
       badge.hidden = false;
     }).catch(() => {});
   }

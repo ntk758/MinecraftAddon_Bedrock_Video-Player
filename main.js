@@ -5121,7 +5121,7 @@ screenHooks = {
     for (const [screenId, renderer] of screenManager.renderers) {
       if (!renderer.isRunning()) continue;
       measured.push({ stats: renderer.vp.playStatsSummary(), resyncs: renderer.vp.clock.resyncs });
-      screenManager.seek(screenId, chunkStart(renderer.position()));
+      screenManager.seek(screenId, chunkStart(renderer.position()), { keepCues: true });
     }
     return measured;
   },

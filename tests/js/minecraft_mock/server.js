@@ -27,6 +27,7 @@ export function spawnPlayer(initialSpawn = true, who = "first") {
   const target = who === "second" ? secondPlayer : player;
   for (const handler of playerSpawnHandlers) handler({ player: target, initialSpawn });
 }
+// failFills: 数を入れると、次の fillBlocks がその回数だけ失敗する (置いている途中で読み込みから外れたことをまねる)
 // unknownBlocks: 名前の配列を入れると、そのブロックの BlockPermutation.resolve が実機と同じ失敗をする
 export const options = { fillBlocks: true, failZ: undefined, unloadedZ: undefined, costs: null };
 // フォームを開いたときの応答 (server-ui モックが先頭から順に返す。空なら「閉じた」)
@@ -196,8 +197,21 @@ export const dimension = {
   },
   get fillBlocks() {
     if (!options.fillBlocks) return undefined;
-    return (volume, permutation) => {
+    return (volume, permutation, { blockFilter } = {}) => {
       stats.fillCalls++;
+      if (options.failFills > 0) {
+        options.failFills--;
+        throw new Error("UnloadedChunksError");
+      }
+      // 実機 (1.26.71) は、条件つきの置きかえで、ブロックが 1 つも無い 16×16×16 の区画の空気を選ばない (会場の壁や屋根が
+      // 抜けた。条件なしなら置く)
+      const sections = blockFilter && new Set([...board].filter(([, id]) => id !== "minecraft:air")
+        .map(([key]) => key.split(",").map((n) => Math.floor(n / 16)).join(",")));
+      const chosen = (key) => {
+        const type = board.get(key) ?? "minecraft:air";
+        if (sections && type === "minecraft:air" && !sections.has(key.split(",").map((n) => Math.floor(n / 16)).join(","))) return false;
+        return !blockFilter?.excludeTypes?.includes(type) && (!blockFilter?.includeTypes || blockFilter.includeTypes.includes(type));
+      };
       for (const loc of volume.locations ?? [volume.from, volume.to]) checkLoaded(loc);
       if (volume.locations) {
         stats.listFillCalls++;
@@ -214,6 +228,7 @@ export const dimension = {
       for (let x = Math.min(from.x, to.x); x <= Math.max(from.x, to.x); x++) {
         for (let y = Math.min(from.y, to.y); y <= Math.max(from.y, to.y); y++) {
           for (let z = Math.min(from.z, to.z); z <= Math.max(from.z, to.z); z++) {
+            if (!chosen(`${x},${y},${z}`)) continue;
             stats.blocksPlaced++;
             board.set(`${x},${y},${z}`, permutation.id);
           }

@@ -398,12 +398,12 @@ def encode(frames_dir: Path, fps: float, output: Path, job: VideoJob, seconds: f
     return info
 
 
-def render_video(job: VideoJob, log=print, cancel=None, progress=None) -> dict:
+def render_video(job: VideoJob, log=print, cancel=None, progress=None, renderer_chosen=None) -> dict:
     """VideoJob どおりに MP4 を作り、計測と確かめの結果 (dict) を返す。
 
     job.start があれば、曲と踊りのその秒から job.seconds (無ければ終わりまで) だけを描く。cancel (引数なしで真偽を返す関数) が
     真になったら RenderCancelled を投げる。progress は、踊りの姿勢を計算している間は ("pose", 済んだコマ, 全部のコマ)、描いている間は
-    ("frames", 描いたコマ, 描くコマ) で呼ぶ。描けたコマは作業フォルダーに残すので、同じ設定でもう一度呼ぶと続きから描く。
+    ("frames", 描いたコマ, 描くコマ) で呼ぶ。renderer_chosen は、描き始める前に、実際に使う描き手 ("cpu" か "gpu") で 1 回呼ぶ。描けたコマは作業フォルダーに残すので、同じ設定でもう一度呼ぶと続きから描く。
     """
     def check_cancel():
         if cancel is not None and cancel():
@@ -467,6 +467,8 @@ def render_video(job: VideoJob, log=print, cancel=None, progress=None) -> dict:
             log(f"GPU の描き手を使えないので CPU で描きます: {reason}")
             report["renderer_fallback"] = reason
     report["renderer_used"] = "gpu" if gpu is not None else "cpu"
+    if renderer_chosen is not None:
+        renderer_chosen(report["renderer_used"])
 
     fingerprint = job_fingerprint(job, report["renderer_used"])
     settings_path = work / SETTINGS_FILE

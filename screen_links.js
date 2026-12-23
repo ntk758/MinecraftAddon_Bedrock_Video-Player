@@ -102,6 +102,7 @@ export class ScreenLinks {
     const session = event.session;
     const state = this.stateOf(session);
     if (event.type === "jump") {
+      if (event.keepCues) return;
       state.cues ??= new CueRunner();
       state.cues.reset(event.at);
     } else if (event.type === "ended") {

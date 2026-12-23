@@ -9,6 +9,7 @@ on:
       - 'web/**'
       - 'convert.py'
       - 'gui_i18n.py'
+      - 'subtitles.py'
       - 'pack_builder.py'
       - 'block_models.py'
       - 'pack_metadata.py'
@@ -37,6 +38,7 @@ on:
       - 'image_mode/**'
       - 'manifest.json'
       - 'scripts/build_web.py'
+      - 'scripts/fetch_cutout.py'
       - 'scripts/fetch_pyodide.py'
   workflow_dispatch:
 

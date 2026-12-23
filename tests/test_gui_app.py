@@ -668,7 +668,8 @@ def test_a_clip_that_is_used_again_leaves_no_time_in_the_history(app, monkeypatc
     import gui_progress
     from mvcodec import mmd_video
 
-    def render(job, log=None, cancel=None, progress=None):
+    def render(job, log=None, cancel=None, progress=None, renderer_chosen=None):
+        renderer_chosen("cpu")
         progress("pose", 3, 3)
         progress("frames", 5, 5)
         Path(job.output).write_bytes(b"mp4")
@@ -684,4 +685,6 @@ def test_a_clip_that_is_used_again_leaves_no_time_in_the_history(app, monkeypatc
         app.progress_notes.video = "doll"
         app._render_mmd_clip(entry, tmp_path / "P.mcaddon", "ffmpeg")
         sent.append([event.op for event in events])
-    assert sent == [["begin", "report", "report", "end"], []]
+        if len(sent) == 1:      # 実際に使った描き手を、MMD を描く段階の条件にする (#259)
+            assert [event.args for event in events if event.op == "device"] == [("cpu", "clip")]
+    assert sent == [["begin", "device", "report", "report", "end"], []]

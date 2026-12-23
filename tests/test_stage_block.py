@@ -3,6 +3,7 @@
 建てる形の計算は tests/js/stage_builder_test.mjs で確かめる。実機の結果は docs/TESTING.md の 10 章。
 """
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -87,6 +88,68 @@ def test_nothing_is_left_behind_when_a_block_is_unknown(scene, tmp_path):
     out = drive(tmp_path / "addon", {"a": path}, steps)
     assert world_of(out) == {}
     assert len(messages_with(out, "bvp.stage.failed")) == 1
+
+
+def venue_of(blocks):
+    """会場のブロック (画面のある面は、動画の絵が変わるので除く)。置いた順。"""
+    [screen] = [at for at, block in blocks.items() if block == SCREEN]
+    return {at: block for at, block in blocks.items() if at[2] != screen[2] and block != "minecraft:air"}
+
+
+@pytest.mark.parametrize("kind", ["cinema", "live"])
+def test_a_block_placed_while_the_venue_is_built_is_kept(scene, tmp_path, kind):
+    # 空いているかを調べた後、置き終わるまでの間に置かれたブロックを上書きしていた (#258)
+    path, _ = scene
+    whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", kind), DONE, {"run": 5}]))
+    at = list(venue_of(whole))[-1]
+    steps = [cmd("stage", kind), {"untilBlocks": 1}, {"setBlock": {"x": at[0], "y": at[1], "z": at[2], "id": "minecraft:diamond_block"}},
+             {"runUntil": "bvp.stage.done", "max": 900}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == [] and len(messages_with(out, "bvp.stage.done")) == 1
+    # ほかの所は、いつもと同じ会場
+    assert venue_of(world_of(out)) == {**venue_of(whole), at: "minecraft:diamond_block"}
+
+
+def test_a_block_placed_where_the_screen_goes_stops_the_building(scene, tmp_path):
+    path, _ = scene
+    whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", "live"), DONE, {"run": 5}]))
+    [at] = [k for k, v in whole.items() if v == SCREEN]
+    steps = [cmd("stage", "live"), {"untilBlocks": 1}, {"setBlock": {"x": at[0], "y": at[1], "z": at[2], "id": "minecraft:diamond_block"}},
+             {"runUntil": "bvp.stage.blocked", "max": 900}, {"run": 5}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert len(messages_with(out, "bvp.stage.blocked")) == 1
+    assert {k: v for k, v in world_of(out).items() if v != "minecraft:air"} == {at: "minecraft:diamond_block"}
+    assert screens(out, "end") == [] and out["teleports"] == []
+
+
+@pytest.mark.parametrize("fails", [1, 40])
+def test_a_venue_that_stops_halfway_is_taken_away_again(scene, tmp_path, fails):
+    path, _ = scene
+    steps = [{"setBlock": {"x": 200, "y": 64, "z": 0, "id": "minecraft:stone"}}, cmd("stage", "cinema"), {"untilBlocks": 3000}, {"failFills": fails},
+             {"runUntil": "bvp.stage.failed", "max": 900}, {"run": 5}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert len(messages_with(out, "bvp.stage.failed")) == 1 and messages_with(out, "bvp.stage.left_over") == []
+    assert {k: v for k, v in world_of(out).items() if v != "minecraft:air"} == {(200, 64, 0): "minecraft:stone"}
+    assert screens(out, "end") == [] and not any("bvp_stage" in name for name in out["tickingAreas"])
+
+
+def test_what_could_not_be_taken_away_is_told(scene, tmp_path):
+    path, _ = scene
+    steps = [cmd("stage", "cinema"), {"untilBlocks": 3000}, {"failFills": 100000}, {"runUntil": "bvp.stage.left_over", "max": 2000}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    left = [at for at, block in world_of(out).items() if block != "minecraft:air"]
+    assert len(left) >= 3000
+    [message] = messages_with(out, "bvp.stage.left_over")
+    corners = [int(number) for number in re.findall(r'"text": ?"(-?\d+)"', message)]
+    assert corners == [min(at[i] for at in left) for i in range(3)] + [max(at[i] for at in left) for i in range(3)]
+    assert_texts_are_translated(out)
+
+
+def test_too_few_ticking_areas_are_told_before_the_building(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [{"tickingChunks": 3}, cmd("stage", "live"), DONE, {"run": 5}])
+    assert out["errors"] == [] and len(messages_with(out, "bvp.stage.partial")) == 1
+    assert_texts_are_translated(out)
 
 
 def test_a_building_in_the_way_is_left_alone(scene, tmp_path):

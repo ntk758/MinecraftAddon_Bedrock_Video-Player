@@ -529,7 +529,7 @@
 
 | 項目 | 状態 | 次にすること |
 |---|---|---|
-| レッドストーン・光・粒・位置のある音・`cue`・`quality`・`sync`・`stage`・`.mcworld` | 実装済み・PC の実機で確認 (2026-12-23、[docs/TESTING.md](docs/TESTING.md) の 10 章) | スマートフォン・ゲーム機・2 人・v6.47.0 のワールドの引き継ぎ (10.15)。`stats` はスクリーンブロックの再生を測らない |
+| レッドストーン・光・粒・位置のある音・`cue`・`quality`・`sync`・`stage`・`.mcworld` | 実装済み・PC の実機で確認 (2026-12-23、[docs/TESTING.md](docs/TESTING.md) の 10 章) | スマートフォン・ゲーム機・2 人。`stats` はスクリーンブロックの再生を測らない |
 | `quality auto` のしきい値 (5・10 fps) と TPS の 18・19.5 | 実装済み・未確認 | 値は計算で決めたもの。スマートフォンの実機で見て決め直す |
 | ブラウザ版の人物の切り抜き | 部品だけ | モデルと実行部品 (合わせて約 15 MB) を `python scripts/fetch_cutout.py` で取り込み、本物の動画で正確さと速さを見る。よければ `pages.yml` に足す |
 | `packages/minecraft-video-engine` | 実装済み・未公開 (ブロックモードは実機で確認) | 画像モードのアドオンが `video.screen()` の操作を受けるようにする。その後 npm に出す |

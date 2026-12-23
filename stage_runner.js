@@ -2,7 +2,8 @@
  * 会場 (stage_builder.js): スクリーンのまわりに映画館かライブの舞台を建て、動画を再生して、客席へ移す。
  * /<接頭辞>:stage cinema|live [動画の ID] と、ワールドのファイル (mcworld.py が動画の一覧に足す WORLD_STAGE) に最初に
  * 入ったときに使う。ブロックモード (main.js) と画像モード (image_mode/image_screens.js) が、同じものを使う。
- * 建てる範囲が空気だけのときに限る (建物も地形も変えない)。建てたブロックは覚えない (片付けは自分でする)。
+ * 建てる範囲が空気だけのときに限る (建物も地形も変えない)。建てている間に置かれたブロックは残し、途中で止まったら、置いた分を
+ * 空気に戻す。建て終わったブロックは覚えない (片付けは自分でする)。
  *
  * host (モードごとの違い):
  *   namespace           コマンドの接頭辞 (保存の鍵にも使う)
@@ -21,7 +22,7 @@
 import { world, system, BlockPermutation, BlockVolume } from "@minecraft/server";
 import { boxesIntersect } from "./screen_system.js";
 import { STAGE_KINDS, splitBox, stagePlan, stagePosition } from "./stage_builder.js";
-import { addTickingAreas, boxIsLoaded, removeTickingAreasNamed, scanVenueArea } from "./world_area.js";
+import { addTickingAreas, boxIsLoaded, isAirBlock, removeTickingAreasNamed, scanVenueArea } from "./world_area.js";
 
 const TICKING_NAME = "bvp_stage";
 const FACING_NAMES = ["north", "east", "south", "west"];
@@ -30,6 +31,38 @@ const LOAD_WAIT_TICKS = 200;
 // 会場を置くとき、ここまで置いたら次へ譲る (ブロックの数。箱 1 個はブロック FILL_COST 個分の手間と数える)
 const FILL_YIELD = 4096;
 const FILL_COST = 128;
+const AIR = "minecraft:air";
+
+/** 会場が置きかえてよいブロックの ID (空気と、会場の部品のブロック)。 */
+const ownTypes = (plan) => [...new Set([AIR, ...plan.parts.map((part) => part.block)])];
+
+const volumeOf = (box) => new BlockVolume({ x: box.x0, y: box.y0, z: box.z0 }, { x: box.x1, y: box.y1, z: box.z1 });
+
+/**
+ * 箱を、own (置きかえてよいブロックの ID) 以外のブロックを残して埋める。ほかのブロックがあれば、箱を半分ずつに分けてよける。
+ * fillBlocks の blockFilter は使わない。実機 (1.26.71) では、まだブロックの無い 16×16×16 の区画の空気が選ばれず、壁や屋根が抜けた。
+ */
+function fillAround(dimension, box, permutation, own) {
+  const volume = volumeOf(box);
+  if (!dimension.containsBlock(volume, { excludeTypes: own })) {
+    dimension.fillBlocks(volume, permutation);
+    return;
+  }
+  const cells = (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) * (box.z1 - box.z0 + 1);
+  if (cells > 1) for (const half of splitBox(box, Math.ceil(cells / 2))) fillAround(dimension, half, permutation, own);
+}
+
+/** 箱を順に置く (ジェネレータ)。fill(箱) は 1 個を置く関数。飾りは小さい箱が何千個もあるので、何個かまとめて置いてから次へ譲る。 */
+function* placeBoxes(boxes, fill) {
+  let work = 0;
+  for (const box of boxes) {
+    fill(box);
+    work += FILL_COST + (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) * (box.z1 - box.z0 + 1);
+    if (work < FILL_YIELD) continue;
+    work = 0;
+    yield;
+  }
+}
 
 function feetOf(player) {
   const at = player.location;
@@ -100,17 +133,18 @@ export class StageRunner {
     }
     this.building = true;
     host.notify(player, "stage.building");
-    addTickingAreas(dimension, bounds, bounds.y0, bounds.y1, TICKING_NAME);
+    const { added, needed } = addTickingAreas(dimension, bounds, bounds.y0, bounds.y1, TICKING_NAME);
+    if (added < needed) host.notify(player, "stage.partial", added, needed);
     system.runJob(this.place({ player, plan, dimension, position, facing, video, built }));
   }
 
   /** 空いているかを調べてから、部品を順に置く (ジェネレータ)。 */
   * place(job) {
     const { player, plan, dimension, position, facing } = job;
+    const placed = [];
     let finished = false;
     try {
-      const until = system.currentTick + LOAD_WAIT_TICKS;
-      while (!boxIsLoaded(dimension, plan.bounds) && system.currentTick < until) yield;
+      yield* this.waitUntilLoaded(dimension, plan.bounds);
       const problem = yield* scanVenueArea(dimension, plan.bounds);
       if (problem) {
         this.host.notify(player, `stage.${problem.reason}`, ...problem.detail);
@@ -118,29 +152,61 @@ export class StageRunner {
       }
       // 置き始める前に全部調べる (このゲームに無いブロックがあっても、途中までの会場を残さない)
       const permutations = plan.parts.map((part) => BlockPermutation.resolve(part.block, part.states));
-      let work = 0;
-      for (const [i, part] of plan.parts.entries()) {
-        const permutation = permutations[i];
-        for (const piece of splitBox(part)) {
-          dimension.fillBlocks(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), permutation);
-          // 飾りは小さい箱が何千個もあるので、何個かまとめて置いてから次へ
-          work += FILL_COST + (piece.x1 - piece.x0 + 1) * (piece.y1 - piece.y0 + 1) * (piece.z1 - piece.z0 + 1);
-          if (work < FILL_YIELD) continue;
-          work = 0;
-          yield;
-        }
+      const screen = BlockPermutation.resolve(this.host.screenBlockId, { "minecraft:cardinal_direction": FACING_NAMES[facing] });
+      const boxes = plan.parts.flatMap((part, i) => splitBox(part).map((box) => ({ ...box, permutation: permutations[i] })));
+      // 空いているかを調べた後に置かれたブロックは残す。部品は重なるので、空気と会場のブロックだけを置き換える
+      const own = ownTypes(plan);
+      yield* placeBoxes(boxes, (box) => {
+        placed.push(box);
+        fillAround(dimension, box, box.permutation, own);
+      });
+      const there = dimension.getBlock(position);
+      if (!isAirBlock(there) && !own.includes(there.typeId)) {
+        this.host.notify(player, "stage.blocked", position.x, position.y, position.z, 1);
+        yield* this.takeAway(job, placed);
+        return;
       }
-      dimension.setBlockPermutation(position,
-        BlockPermutation.resolve(this.host.screenBlockId, { "minecraft:cardinal_direction": FACING_NAMES[facing] }));
+      dimension.setBlockPermutation(position, screen);
       finished = true;
     } catch (e) {
       console.warn(`[${this.host.namespace}] the venue was not finished: ${e}`);
       this.host.notify(player, "stage.failed", String(e));
+      yield* this.takeAway(job, placed);
     } finally {
       this.building = false;
       if (finished) system.run(() => this.open(job));
       else removeTickingAreasNamed(`${TICKING_NAME}_`);
     }
+  }
+
+  /** 範囲が読み込まれるのを LOAD_WAIT_TICKS まで待つ (ジェネレータ)。 */
+  * waitUntilLoaded(dimension, bounds) {
+    const until = system.currentTick + LOAD_WAIT_TICKS;
+    while (!boxIsLoaded(dimension, bounds) && system.currentTick < until) yield;
+  }
+
+  /** 途中で止まった会場の、置いた箱を空気に戻す (ジェネレータ)。ほかの人が置いたブロックは残す。戻せない所があれば知らせる。 */
+  * takeAway({ player, plan, dimension }, placed) {
+    const own = ownTypes(plan);
+    const air = BlockPermutation.resolve(AIR);
+    let left = placed;
+    // 1 回目に戻せなかった所 (読み込みから外れた所など) は、読み込まれるのを待って、もう 1 回だけ試す
+    for (let round = 0; round < 2 && left.length > 0; round++) {
+      if (round > 0) yield* this.waitUntilLoaded(dimension, plan.bounds);
+      const failed = [];
+      yield* placeBoxes(left, (box) => {
+        try {
+          fillAround(dimension, box, air, own);
+        } catch (e) {
+          failed.push(box);
+        }
+      });
+      left = failed;
+    }
+    if (left.length === 0) return;
+    const least = (key) => Math.min(...left.map((box) => box[key]));
+    const most = (key) => Math.max(...left.map((box) => box[key]));
+    this.host.notify(player, "stage.left_over", least("x0"), least("y0"), least("z0"), most("x1"), most("y1"), most("z1"));
   }
 
   /** 建て終わった会場のスクリーンに動画を選んで再生し、見る人を客席へ移す。 */

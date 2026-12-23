@@ -540,8 +540,9 @@ def test_unknown_renderer_or_pose_is_an_error(tmp_path):
 @needs_ffmpeg
 def test_gpu_renderer_falls_back_when_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(mmd_render_gpu, "unavailable_reason", lambda: "テストで GPU を無くした")
-    logs = []
-    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=logs.append)
+    logs, chosen = [], []
+    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=logs.append, renderer_chosen=chosen.append)
+    assert chosen == ["cpu"]
     assert report["renderer_used"] == "cpu" and "テストで GPU を無くした" in report["renderer_fallback"]
     assert any("CPU で描きます" in str(line) for line in logs)
     assert report["probe"]["frames"] == report["frames"] == 5

@@ -138,6 +138,20 @@ test("cues run at their time, once per lap, and tell other add-ons", async () =>
   assert.deepEqual(cue.map((e) => e.index), [0, 1, 2, 0]);
 });
 
+test("a seek back runs the cues again, but lining the sound up again does not", async () => {
+  const s = await setup();
+  s.session.cues = [[1, "one"], [3, "three"]];
+  s.manager.play("s1");
+  s.run(40);
+  assert.deepEqual(s.log.commands.map(([, c]) => c), ["one"]);
+  s.manager.seek("s1", 0, { keepCues: true });
+  s.run(70);
+  assert.deepEqual(s.log.commands.map(([, c]) => c), ["one", "three"]);
+  s.manager.seek("s1", 0);
+  s.run(70);
+  assert.deepEqual(s.log.commands.map(([, c]) => c), ["one", "three", "one", "three"]);
+});
+
 test("a paused screen keeps its place and a seek skips the cues in between", async () => {
   const s = await setup();
   s.manager.addCue("s1", 0.2, "say a");

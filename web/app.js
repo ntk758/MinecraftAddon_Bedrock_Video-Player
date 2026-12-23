@@ -359,7 +359,8 @@ function settings() {
     duration: $("duration").value.trim() === "" ? 0 : Number($("duration").value), mode: $("mode").value, depth: Number($("depth").value),
     anamorphic: $("anamorphic").checked, pairFlat: $("pairFlat").checked, imageMode: $("imageMode").checked,
     imageLighting: $("imageLighting").value, imagePngOptimize: $("imagePngOptimize").checked,
-    imageFullSize: $("imageFullSize").checked, imageBothTiers: $("imageBothTiers").checked, worldFile: $("worldFile").value,
+    imageFullSize: $("imageFullSize").checked, imageBothTiers: $("imageBothTiers").checked,
+    worldFile: ListRules.worldFile($("target").value, $("worldFile").value),
     palette: $("palette").value, dither: $("dither").value,
     keyframe: Math.max(0, Math.round(Number($("keyframe").value) || 0)), perceptual: $("perceptual").checked,
     flatAreas: $("flatAreas").checked,
@@ -836,16 +837,11 @@ function startWorker() {
   if (worker) return worker;
   worker = new Worker("worker.js");
   Object.assign(python, { since: progressClock(), ready: false });
-  // worker が落ちた (読み込めない・メモリが足りない) ときは、黙って止まったままにしない (#172)。次に作るときは新しく起動する
   worker.onerror = (event) => {
     event.preventDefault();
-    const message = event.message || "worker.js";
-    worker = null;
-    if (building) failed(t("web.worker_crashed", { error: message }));
-    else UI.engine("error");
-    subtitlesLost(message);
+    workerLost(event.message || "worker.js");
   };
-  worker.onmessageerror = () => { if (building) failed(t("web.worker_crashed", { error: "message" })); };
+  worker.onmessageerror = () => workerLost("message");
   worker.onmessage = (event) => {
     lastWorkerMessage = Date.now();
     const msg = event.data;
@@ -857,15 +853,46 @@ function startWorker() {
     if (msg.type === "log") { UI.workerLog(msg); log(msg.key ? (msg.indent || "") + t(msg.key, msg.params) : msg.text); }
     else if (msg.type === "progress") noteProgress(msg.stage, msg.done, msg.total);
     else if (msg.type === "dropped") dropProgress(msg.id);
-    else if (msg.type === "done") finish(msg);
-    else if (msg.type === "error") failed(msg.text);
+    else if (msg.type === "file") {
+      const { type, kind, bytes, ...rest } = msg;
+      Object.assign(built, { [kind]: bytes }, rest);
+    } else if (msg.type === "done") { finish(); if (msg.restart) restartWorker(); }
+    else if (msg.type === "error") { stopped(msg.text, msg.text); if (msg.restart) restartWorker(); }
     else if (msg.type === "imagePlan" && imagePlanWaiter) { imagePlanWaiter(msg); imagePlanWaiter = null; }
     else if (msg.type === "subtitles") subtitlesRead(msg);
   };
   return worker;
 }
 
-function finish(msg) {
+/** worker を止めて起動し直し、Python を読み込んでおく (次に作るとき待たないように)。 */
+function restartWorker() {
+  worker?.terminate();
+  worker = null;
+  startWorker();
+}
+
+// 今回できたファイル: {addon, previews, skipped, imageAddon, world}。worker から、出来た順に届く
+let built = {};
+
+/** 作る途中で止まった。アドオンが届いた後 (画像モードのアドオンやワールドの途中) なら、失敗にせず、届いた分で終える (#256)。 */
+function stopped(error, reason) {
+  if (built.addon) {
+    log(t("web.rest_stopped", { error }));
+    finish();
+  } else failed(reason);
+}
+
+/** worker が落ちた (読み込めない・メモリが足りない) ときは、黙って止まったままにしない (#172)。次に作るときは新しく起動する。 */
+function workerLost(error) {
+  worker?.terminate();
+  worker = null;
+  if (building) stopped(error, t("web.worker_crashed", { error }));
+  else UI.engine("error");
+  subtitlesLost(error);
+}
+
+function finish() {
+  const msg = built;
   const blob = new Blob([msg.addon], { type: "application/octet-stream" });
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
   lastDownloadUrl = URL.createObjectURL(blob);
@@ -963,11 +990,9 @@ function cancelBuild() {
   cancelRequested = true;
   $("cancelBuild").disabled = true;
   if (workerBusy && worker) {
-    worker.terminate();
-    worker = null;
     subtitlesLost(t("web.cancelled"));
     failed(t("web.cancelled"));
-    startWorker(); // Python を読み込み直しておく (次に作るとき待たないように)
+    restartWorker();
   }
 }
 
@@ -1051,6 +1076,7 @@ async function build() {
   }
   buildSettings = s;
   building = true;
+  built = {};
   cancelRequested = false;
   workerBusy = false;
   $("files").disabled = true;
@@ -1235,7 +1261,18 @@ document.querySelector(".studio")?.addEventListener("input", (e) => {
 // 利用者が長さを書き換えたら、動画を追加しても上書きしない。空にしたら、また動画の長さを入れる
 $("duration").addEventListener("change", () => { durationEdited = $("duration").value.trim() !== ""; if (!durationEdited) fillDuration(); });
 $("namespace").addEventListener("input", renderHowto);
-$("target").addEventListener("change", renderHowto);
+// 古い版向けではワールドのファイルを作れないので、選べなくする (#254)。新しい版に戻したら、前に選んだものに戻す
+let chosenWorld = null;
+function syncWorldFile() {
+  const select = $("worldFile");
+  const legacy = $("target").value === "legacy";
+  if (legacy === select.disabled) return;
+  if (legacy) chosenWorld = select.value;
+  select.value = ListRules.worldFile($("target").value, chosenWorld ?? select.value);
+  select.disabled = legacy;
+  $("worldLegacy").hidden = !legacy;
+}
+$("target").addEventListener("change", () => { syncWorldFile(); renderHowto(); });
 // 「動画は音声だけ入れる」: 一覧のカードの表示と、メモリの目安を直す
 $("audioOnly").addEventListener("change", () => { renderList(); updateLoadHint(); });
 $("mode").addEventListener("change", () => { if ($("mode").value !== "screen" && $("dither").value === "blue_noise") $("dither").value = "none"; });
@@ -1311,6 +1348,7 @@ function restoreSettings() {
 // 切り抜きの部品を置いていないサイトでは、人物の表示モードを出さない (web/cutout.js)
 if (!Cutout.available()) document.querySelector('#mode option[value="person"]').remove();
 restoreSettings();
+syncWorldFile();
 for (const id of [...SAVED_FIELDS, "duration"]) $(id)?.addEventListener("change", saveSettings);
 
 Timeline.setup({

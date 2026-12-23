@@ -34,7 +34,7 @@ def prerelease_notice(version):
     """プレリリースの説明文の先頭に置く断り。正式版なら空。"""
     if version == base_version(version):
         return ""
-    latest = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest"
+    latest = f"{REPOSITORY}/releases/latest"
     return (f"> **プレリリースです。** {base_version(version)} を出す前に試してもらうための版です。ふだん使う版は [最新のリリース]({latest}) です。"
             "問題を見つけたら Issue で知らせてください。\n"
             f"> **Pre-release** for testing {base_version(version)} before it is final. For everyday use, take the [latest release]({latest}).")
@@ -48,6 +48,16 @@ def downloads(version):
         f"- `BlockVideoPlayer-{version}-showcase.mcaddon`: ショーケース",
         "- `SHA256SUMS.txt`: チェックサム",
     ])
+
+
+REPOSITORY = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player"
+# コード (`…`) か、URL でもページの中 (#…) でもないリンク
+RELATIVE_LINK = re.compile(r"(`[^`\n]*`)|\]\((?![a-zA-Z][a-zA-Z+.-]*:|#|/)(?:\./)?([^)\s]+)\)")
+
+
+def absolute_links(text, version):
+    """リポジトリの中へのリンク (docs/… など) を、そのタグのファイルの URL にする。リリースのページでは相対のリンクが開かない (#261)。"""
+    return RELATIVE_LINK.sub(lambda m: m[1] or f"]({REPOSITORY}/blob/{version}/{m[2]})", text)
 
 
 CHECKS_HEADING = "## 確認したこと"
@@ -77,7 +87,7 @@ def notes(version, checks="", changelog=None):
     parts = [*([notice] if notice else []), changelog_section(base_version(version), changelog), downloads(version)]
     if checks.strip():
         parts.append(f"{CHECKS_HEADING}\n" + checks.strip())
-    return "\n\n".join(parts) + "\n"
+    return absolute_links("\n\n".join(parts) + "\n", version)
 
 
 def main(argv=None):

@@ -6,6 +6,7 @@
 - 利用数は、計測先が設定され、公開したサイト (https) で、Do Not Track・送信の停止・自動テストでないときだけ送ること
 - scripts/build_web.py が config.js に GoatCounter のコードを書き、おかしなコードを拒むこと
 """
+import html
 import json
 import re
 import shutil
@@ -195,3 +196,27 @@ def test_length_defaults_to_the_whole_video():
     app = (WEB / "app.js").read_text(encoding="utf-8")
     # 編集していない動画の範囲は最初から最後まで (tests/js/clip_edit_test.mjs)。上限は「変換する長さ」の欄だけ
     assert "ClipEdit.range(v, durationLimit(s))" in app
+
+
+def test_the_numbers_of_the_first_text_match_the_translation():
+    """翻訳を読み込む前に出る文 (短くしてある所もある) の数が、翻訳と違わないこと。Python の大きさが 20 MB のままだった (#263)。"""
+    page = html.unescape((WEB / "index.html").read_text(encoding="utf-8"))
+    texts = re.findall(r'data-i18n="([^"]+)"[^>]*>([^<]*)<', page)
+    assert len(texts) > 100
+    wrong = [(key, text) for key, text in texts if set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", EN[key]))]
+    assert not wrong
+
+
+def test_the_readme_says_the_same_python_size():
+    size = re.search(r"約 (\d+) MB", LOCALES["ja"]["web.howto_note"]).group(1)
+    readme = (ROOT / "README.ja.md").read_text(encoding="utf-8")
+    assert re.findall(r"Python \(約 (\d+) MB\)", readme) == [size]
+
+
+def test_the_site_is_rebuilt_when_any_of_its_files_changes():
+    """build_web.py が写すファイルは全部、pages.yml の paths に当たる (subtitles.py が漏れていた。#262)。"""
+    text = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    paths = re.findall(r"^      - '([^']+)'$", text[:text.index("workflow_dispatch")], re.M)
+    used = [*build_web.APP_FILES, "web/app.js", "scripts/build_web.py", "scripts/fetch_cutout.py", "scripts/fetch_pyodide.py"]
+    missing = [name for name in used if not any(name == path or path.endswith("/**") and name.startswith(path[:-2]) for path in paths)]
+    assert not missing

@@ -1,6 +1,7 @@
 """リリースの道具 (scripts/repack_addon.py・play_addon_mock.py・release_notes.py と .github/workflows/release.yml) のテスト。"""
 import io
 import json
+import re
 import shutil
 import sys
 import zipfile
@@ -327,3 +328,23 @@ def test_release_prefers_the_showcase_source_and_checks_its_image_part():
     check = check[:check.index("\n\n")]
     assert "python -m image_mode.pack_check out/*.mcaddon" in check
     assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v4\n        with:\n          name: samples")
+
+
+def test_links_in_the_notes_open_on_the_release_page(tmp_path):
+    """リリースのページでは相対のリンクが開かないので、そのタグのファイルへの URL にする (#261)。"""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## v9.9.9\n\n- [a](docs/A.md#top) [b](./README.md) [c](https://example.com/x) "
+                         "[d](#here) `[e](docs/E.md)`\n", encoding="utf-8")
+    text = release_notes.notes("v9.9.9-beta.2", "- [f](docs/TESTING.md)", changelog)
+    base = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/v9.9.9-beta.2/"
+    assert f"[a]({base}docs/A.md#top) [b]({base}README.md) [c](https://example.com/x) [d](#here)" in text
+    assert "`[e](docs/E.md)`" in text and f"- [f]({base}docs/TESTING.md)" in text
+    # 作り直しても (notes_only)、もう直してあるリンクは変わらない
+    assert release_notes.absolute_links(text, "v9.9.9-beta.2") == text
+
+
+def test_every_link_of_the_current_changelog_section_exists():
+    """今の版の部分のリンク先のファイルが、リポジトリにあること。"""
+    section = release_notes.changelog_section(f"v{pack_metadata.version_text()}")
+    links = [link for link in re.findall(r"\]\(([^)\s]+)\)", section) if "://" not in link and not link.startswith("#")]
+    assert links and not [link for link in links if not (ROOT / link.split("#")[0]).is_file()]
