@@ -91,10 +91,10 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 Each file on the release page shows its SHA-256, and the value must match the one you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.47.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.48.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.47.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.48.0-windows-x64.zip
 ```
 
 ## 🕺 MMD dance

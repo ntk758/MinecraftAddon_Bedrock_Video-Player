@@ -47,7 +47,7 @@ from mvcodec.fileio import work_dir
 from gui_mmd import normalize_show
 from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, shorten_id
 from mvcodec.stage import stage_geometry
-from pack_metadata import PACK_VERSION, RELEASE_NOTES, version_text  # noqa: F401 (PACK_VERSION はテストが使う)
+from pack_metadata import PACK_VERSION, RELEASE_NOTES, release_text  # noqa: F401 (PACK_VERSION はテストが使う)
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -1235,7 +1235,7 @@ class PackBuilderApp(tk.Tk):
         # --- 説明文 ---
         ttk.Label(body, text=tr("info.description"), wraplength=740).grid(row=5, column=0, sticky="w", **pad)
 
-        version_info = tr("info.version", version=version_text())
+        version_info = tr("info.version", version=release_text())
         if tr.language == "ja":
             # リリースノートは日本語のみ
             version_info += "  |  " + " / ".join(RELEASE_NOTES[:2])
@@ -2887,7 +2887,7 @@ def device_report_text() -> str:
     try:
         from mvcodec import device_report
 
-        return device_report.report_markdown(device_report.collect(version_text()))
+        return device_report.report_markdown(device_report.collect(release_text()))
     except Exception as error:  # noqa: BLE001 (報告は付け足し。呼び出し元の結果を変えない)
         return f"device report: unavailable ({error})\n"
 
@@ -2923,7 +2923,7 @@ def self_check(argv: list[str]) -> int:
     report = device_report_text()
     encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
     print(report.encode(encoding, "replace").decode(encoding), end="")
-    print(f"self-check ok (v{version_text()})")
+    print(f"self-check ok (v{release_text()})")
     return 0
 
 
