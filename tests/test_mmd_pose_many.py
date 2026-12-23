@@ -125,7 +125,8 @@ def test_simulate_batched_reports_progress_like_sequential(tmp_path):
 def test_sequential_pose_is_unchanged(tmp_path):
     """既定の経路 (コマごとの Poser.pose と simulate) は、書き直す前と同じ (参照はこのテストを書いたときに保存)。
     参照はこの PC で保存したもので、CPU や BLAS の計算の道すじが違うと最後の桁がずれる
-    (例: OPENBLAS_CORETYPE=Sandybridge で 3.6e-15)。そのずれだけを許し、計算が変わったことは見逃さない幅で比べる。"""
+    (例: OPENBLAS_CORETYPE=Sandybridge で 3.6e-15)。そのずれだけを許し、計算が変わったことは見逃さない幅で比べる。
+    物理の参照は、2026-12-07 の物理の修正 (小さい剛体の回りやすさの下限) で変わった髪の分を 2026-12-23 に保存し直した。"""
     from mvcodec import mmd_physics
     model, tracks, frames, offsets = physics_doll(tmp_path)
     reference = np.load(REFERENCE)

@@ -5,6 +5,10 @@ export const messages = [];
 export const sounds = [];
 // 鳴らした音の音量 ({ to: "player" | "player2", id, volume })。sounds の並びは変えない (前からのテストが使う)
 export const soundVolumes = [];
+// 鳴らした場所 ({ to, id, location })。location が null なら、その人の所 (場所を指定しない鳴らし方)
+export const soundPlaces = [];
+// system.sendScriptEvent で送ったもの ([tick, id, message])
+export const scriptEvents = [];
 export const forms = [];
 // API 呼び出しの回数 (setBlockPermutation / fillBlocks) と、置いたブロックの数
 export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandFills: 0, structurePlaces: 0 };
@@ -13,21 +17,32 @@ export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandF
 // unloadedZ: 数値にすると z がその値以上のマスは読み込まれていない (getBlock が undefined を返し、設置も失敗する)
 // tickingOnly: true にすると、常時読み込みの区画の中とプレイヤーから 64 ブロック以内だけが読み込まれている (区画を外すと、
 //   遠くのチャンクには置けなくなる実機をまねる)
-// costs: { setBlock, fillCall, fillBlock, listCall, listBlock } (マイクロ秒) を入れると、その時間だけ待って実機の費用をまねる
+// costs: { setBlock, fillCall, fillBlock, listCall, listBlock } (マイクロ秒) を入れると、その分だけ時計を進めて実機の費用をまねる
+// 人を移した記録と、ワールドの最初の位置
+export const teleports = [];
+export const defaultSpawn = { location: null };
 const playerSpawnHandlers = [];
 /** プレイヤーがワールドに入った (initialSpawn) ときのように、playerSpawn を送る。 */
 export function spawnPlayer(initialSpawn = true, who = "first") {
   const target = who === "second" ? secondPlayer : player;
   for (const handler of playerSpawnHandlers) handler({ player: target, initialSpawn });
 }
+// failFills: 数を入れると、次の fillBlocks がその回数だけ失敗する (置いている途中で読み込みから外れたことをまねる)
+// unknownBlocks: 名前の配列を入れると、そのブロックの BlockPermutation.resolve が実機と同じ失敗をする
 export const options = { fillBlocks: true, failZ: undefined, unloadedZ: undefined, costs: null };
+
+// costs を入れている間の時計 (Date.now。ミリ秒)。進むのは、まねた費用の分と、1 tick の 50 ミリ秒だけなので、テストを動かす PC が
+// 混んでいても結果が変わらない (#272)。costs が無ければ本物の時計のまま
+const realNow = Date.now;
+let clock = null;
+Date.now = () => (options.costs ? Math.floor(clock ??= realNow()) : realNow());
 // フォームを開いたときの応答 (server-ui モックが先頭から順に返す。空なら「閉じた」)
 export const uiResponses = [];
 
 function spin(micros) {
   if (!micros) return;
-  const end = performance.now() + micros / 1000;
-  while (performance.now() < end) { /* 待つ */ }
+  Date.now(); // 時計を始める
+  clock += micros / 1000;
 }
 
 // fillBlocks の呼び出しのうち、座標リスト (ListBlockVolume) を使ったもの
@@ -120,8 +135,19 @@ function makeContainer() {
 
 export const dimension = {
   id: "overworld",
-  spawnParticle(effectName, location) {
-    particles.push({ effectName, ...location });
+  spawnParticle(effectName, location, molangVariables) {
+    if (restricted) throw new Error("Native function [Dimension::spawnParticle] does not have required privileges.");
+    checkLoaded(location);
+    particles.push({ effectName, ...location, ...(molangVariables ? { variables: molangVariables.variables } : {}) });
+  },
+  // 光のブロックを置く・消す (screen_links.js)。画面の描画の数え (stats.setBlockCalls) には入れない
+  setBlockType(location, blockType) {
+    if (restricted) throw new Error("Native function [Dimension::setBlockType] does not have required privileges.");
+    checkLoaded(location);
+    stats.setTypeCalls = (stats.setTypeCalls ?? 0) + 1;
+    const key = `${location.x},${location.y},${location.z}`;
+    if (blockType === "minecraft:air") board.delete(key);
+    else board.set(key, blockType);
   },
   spawnItem(item, location) {
     droppedItems.push({ typeId: item.typeId, ...location });
@@ -150,6 +176,33 @@ export const dimension = {
     if (location.y < this.heightRange.min || location.y >= this.heightRange.max) throw new Error("LocationOutOfWorldBoundariesError");
     return blockAt(location);
   },
+  // Dimension.containsBlock(volume, filter): filter に合うブロックが 1 つでもあれば true。読み込まれていない所があれば例外
+  containsBlock({ from, to }, { excludeTypes = [], includeTypes = null }) {
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          if (options.unloadedZ !== undefined && z >= options.unloadedZ) throw new Error("UnloadedChunksError");
+          const type = board.get(`${x},${y},${z}`) ?? "minecraft:air";
+          if (!excludeTypes.includes(type) && (!includeTypes || includeTypes.includes(type))) return true;
+        }
+      }
+    }
+    return false;
+  },
+  // Dimension.getBlocks(volume, filter): filter に合うブロックの場所の一覧 (ListBlockVolume)
+  getBlocks({ from, to }, { excludeTypes = [], includeTypes = null }) {
+    const found = [];
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          if (options.unloadedZ !== undefined && z >= options.unloadedZ) throw new Error("UnloadedChunksError");
+          const type = board.get(`${x},${y},${z}`) ?? "minecraft:air";
+          if (!excludeTypes.includes(type) && (!includeTypes || includeTypes.includes(type))) found.push({ x, y, z });
+        }
+      }
+    }
+    return { getBlockLocationIterator: () => found[Symbol.iterator]() };
+  },
   // Script API 2.4.0
   isChunkLoaded(location) {
     return !(options.unloadedZ !== undefined && location.z >= options.unloadedZ);
@@ -164,8 +217,21 @@ export const dimension = {
   },
   get fillBlocks() {
     if (!options.fillBlocks) return undefined;
-    return (volume, permutation) => {
+    return (volume, permutation, { blockFilter } = {}) => {
       stats.fillCalls++;
+      if (options.failFills > 0) {
+        options.failFills--;
+        throw new Error("UnloadedChunksError");
+      }
+      // 実機 (1.26.71) は、条件つきの置きかえで、ブロックが 1 つも無い 16×16×16 の区画の空気を選ばない (会場の壁や屋根が
+      // 抜けた。条件なしなら置く)
+      const sections = blockFilter && new Set([...board].filter(([, id]) => id !== "minecraft:air")
+        .map(([key]) => key.split(",").map((n) => Math.floor(n / 16)).join(",")));
+      const chosen = (key) => {
+        const type = board.get(key) ?? "minecraft:air";
+        if (sections && type === "minecraft:air" && !sections.has(key.split(",").map((n) => Math.floor(n / 16)).join(","))) return false;
+        return !blockFilter?.excludeTypes?.includes(type) && (!blockFilter?.includeTypes || blockFilter.includeTypes.includes(type));
+      };
       for (const loc of volume.locations ?? [volume.from, volume.to]) checkLoaded(loc);
       if (volume.locations) {
         stats.listFillCalls++;
@@ -182,6 +248,7 @@ export const dimension = {
       for (let x = Math.min(from.x, to.x); x <= Math.max(from.x, to.x); x++) {
         for (let y = Math.min(from.y, to.y); y <= Math.max(from.y, to.y); y++) {
           for (let z = Math.min(from.z, to.z); z <= Math.max(from.z, to.z); z++) {
+            if (!chosen(`${x},${y},${z}`)) continue;
             stats.blocksPlaced++;
             board.set(`${x},${y},${z}`, permutation.id);
           }
@@ -246,10 +313,17 @@ export const player = {
   getHeadLocation() {
     return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
   },
+  // 移した先を teleports に残す (客席へ移す。撮影用のカメラの試験は自分で location を変える)
+  teleport(location, teleportOptions = {}) {
+    if (restricted) throw new Error("Native function [Entity::teleport] does not have required privileges.");
+    teleports.push({ player: this.name, location: { ...location }, facing: teleportOptions.facingLocation ?? null });
+    Object.assign(this.location, location);
+  },
   stopMusic() {},
   playSound(id, soundOptions) {
     sounds.push(id);
     soundVolumes.push({ to: "player", id, volume: soundOptions?.volume ?? 1 });
+    soundPlaces.push({ to: "player", id, location: soundOptions?.location ?? null });
   },
   dynamicProperties: new Map(),
   getDynamicProperty(key) { return this.dynamicProperties.get(key); },
@@ -272,6 +346,7 @@ export const secondPlayer = {
   playSound(id, soundOptions) {
     sounds.push(`p2:${id}`);
     soundVolumes.push({ to: "player2", id, volume: soundOptions?.volume ?? 1 });
+    soundPlaces.push({ to: "player2", id, location: soundOptions?.location ?? null });
   },
   dynamicProperties: new Map(),
   sendMessage(message) { messages.push({ to: "player2", ...message }); },
@@ -372,6 +447,10 @@ const scoreboard = {
     scores.set(id, new Map());
     return objectiveOf(id);
   },
+  removeObjective(id) {
+    if (restricted) throw new Error("removeObjective can't be called in restricted-execution mode");
+    return scores.delete(String(id));
+  },
 };
 
 export const world = {
@@ -390,6 +469,7 @@ export const world = {
     blockExplode: { subscribe: (handler) => { worldEventHandlers.blockExplode.push(handler); } },
     worldLoad: { subscribe: (handler) => { worldEventHandlers.worldLoad.push(handler); } },
   },
+  setDefaultSpawnLocation(location) { defaultSpawn.location = { ...location }; },
   getDynamicProperty: (key) => dynamicProperties[key],
   setDynamicProperty: (key, value) => {
     if (restricted) throw new Error("Native function [World::setDynamicProperty] does not have required privileges.");
@@ -472,12 +552,38 @@ export const system = {
     jobs.set(++nextJobId, generator);
     return nextJobId;
   },
+  // 実際の Minecraft と同じく、送ったものは自分のスクリプトにも次の tick に届く
+  sendScriptEvent(id, message) {
+    if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(id) || id.startsWith("minecraft:")) throw new Error(`NamespaceNameError: ${id}`);
+    if (typeof message !== "string" || message.length > 2048) throw new Error("InvalidArgumentError: message");
+    scriptEvents.push([currentTick, id, message]);
+    pendingRuns.push(() => scriptEventHandler?.({ id, message, sourceType: "Server" }));
+  },
   clearJob(id) {
     jobs.delete(id);
   },
 };
 
-export const BlockPermutation = { resolve: (id) => ({ id }) };
+export const BlockPermutation = {
+  resolve(id) {
+    if (options.unknownBlocks?.includes(id)) throw new Error(`Failed to resolve block "${id}".`);
+    return { id };
+  },
+};
+
+/** 粒に渡す変数 (MolangVariableMap)。variables に残す。 */
+export class MolangVariableMap {
+  constructor() {
+    this.variables = {};
+  }
+  setColorRGB(name, { red, green, blue }) {
+    if (![red, green, blue].every((v) => v >= 0 && v <= 1)) throw new Error("ArgumentOutOfBoundsError");
+    this.variables[name] = [red, green, blue];
+  }
+  setFloat(name, value) {
+    this.variables[name] = value;
+  }
+}
 
 export class ListBlockVolume {
   constructor(locations) {
@@ -586,8 +692,15 @@ export function useItem(typeId, who = player) {
   itemUseHandler({ itemStack: { typeId }, source: who });
 }
 
+let tickStart = null;
 export function tick() {
   currentTick++;
+  if (options.costs) {
+    // 1 tick は 50 ミリ秒。前の tick が長引いたら、その分だけ遅れる
+    Date.now();
+    clock = Math.max(clock, (tickStart ?? clock) + 50);
+    tickStart = clock;
+  }
   for (const callback of pendingRuns.splice(0)) callback();
   for (const t of timeouts.filter((t) => t.at <= currentTick)) {
     timeouts.splice(timeouts.indexOf(t), 1);
@@ -627,6 +740,12 @@ export function placeBlock(location, typeId, facing = "north", who = player) {
 export function interactBlock(location, who = player) {
   const block = blockAt(location);
   componentOf(block.typeId)?.onPlayerInteract?.({ block, dimension, player: who, face: "Up" }, { params: {} });
+}
+
+/** レッドストーンの信号が変わった (minecraft:redstone_consumer のあるブロックに onRedstoneUpdate を送る)。 */
+export function powerBlock(location, powerLevel, previousPowerLevel) {
+  const block = blockAt(location);
+  componentOf(block.typeId)?.onRedstoneUpdate?.({ block, dimension, powerLevel, previousPowerLevel }, { params: {} });
 }
 
 /** プレイヤーがブロックを壊す (onPlayerBreak と world.afterEvents.playerBreakBlock の両方)。 */

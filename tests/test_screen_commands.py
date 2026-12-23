@@ -178,8 +178,10 @@ def test_the_screen_command_is_registered(scene, tmp_path):
     assert types("screenall") == (["Enum"], ["Float"])
     assert types("screenset") == (["Integer", "Enum", "String"], [])
     assert out["customEnums"]["badapple:screen_action"] == [
-        "play", "pause", "stop", "info", "next", "prev", "loop", "seek", "volume", "list", "listplay", "listremove", "listclear"]
-    assert out["customEnums"]["badapple:screen_set_action"] == ["select", "listadd", "onend", "loop"]
+        "play", "pause", "stop", "info", "next", "prev", "loop", "seek", "volume", "list", "listplay", "listremove", "listclear",
+        "cues", "cuedel", "cueclear"]
+    assert out["customEnums"]["badapple:screen_set_action"] == [
+        "select", "listadd", "onend", "loop", "cue", "redstone", "ambient", "particles", "spatial"]
 
 
 # --- スコアボードと、終わったときのコマンド (動画は 7.5 秒 = 150 tick) ---

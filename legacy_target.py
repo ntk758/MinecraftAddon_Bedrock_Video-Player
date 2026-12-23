@@ -21,6 +21,8 @@ _IMPORTS = 'import { world, system, BlockPermutation, BlockVolume, ListBlockVolu
 # v6.31.0 の main.js と同じ、tickingarea コマンドでの常時読み込み (TickingAreaManager は 2.6.0 から)
 _TICKING = '''// 以前の版の区画を外して、tickingarea コマンドで常時読み込みの区画を登録する (旧版向け。上限はワールド全体で 10 区画)
 const MAX_TICKING_AREAS = 8;
+// 1 区画の一辺 (チャンク。1 区画は 100 チャンクまで)
+const TICKING_AREA_CHUNKS_PER_SIDE = 10;
 
 function removeRegisteredTickingAreas(dimension) {
   let names = [];

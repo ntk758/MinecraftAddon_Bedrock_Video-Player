@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="遊戲內錄影：電影院的外觀，以及從座位上看到的放映中的螢幕" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="遊戲內錄影：有發光拱門的露天演出舞台正在播放 MMD 影片" width="420">
+  <br>
+  <sub><b>一個指令蓋好電影院或露天演出舞台</b>（遊戲內錄影，Windows 11, Minecraft 1.26.71）：<code>/badapple_img:stage cinema</code> 和 <code>/badapple_img:stage live</code> 會在螢幕周圍蓋好場地、播放你的影片，並把你送到座位上</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="遊戲內錄影：投影機方塊把方塊組成的影片投到牆上" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="桌上的顯示器方塊正在播放實拍影片" width="420">
+  <br>
+  <sub><b>投影機和顯示器方塊</b>（遊戲內錄影）：投影機把方塊組成的影片投到它所朝向的牆上，顯示器在桌面上播放影片（影像模式）。牆、桌子和布景是為了拍攝而搭建的</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="遊戲內錄影：用真正的方塊拼成的人物在跳 MMD 舞蹈" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="遊戲內錄影：玻璃展示櫃裡的 MMD 人物，鏡頭環繞拍攝" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="遊戲內錄影：帶有陰影和輪廓線的 MMD 算繪影片" height="200">
@@ -69,9 +83,16 @@
 
 你也可以從創造模式物品欄（*物品*）放置一個**影片螢幕**方塊，不用指令就能用它選擇並播放影片。最多 16 個螢幕可以各自播放不同的影片（[螢幕系統](docs/SCREEN_SYSTEM.md)，日文）。
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="由左至右：投影機、影片螢幕、顯示器方塊" width="560">
+  <br>
+  <sub>由左至右：投影機、影片螢幕、顯示器方塊</sub>
+</p>
+
 **B. 在瀏覽器中轉換自己的影片（不需安裝，測試版）**
 - 開啟[網頁版轉換工具](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/)，選擇影片，然後按下 *建立 .mcaddon*。支援 Windows、Mac、Linux、Chromebook 和手機，你的影片不會離開瀏覽器。
 - 圖片（靜態方塊畫）、相機拍攝的片段、MagicaVoxel 動畫（`.vox`）以及搭配舞蹈的 MMD 模型（`.pmx` + `.vmd`）也都可以。產生之後，你可以把它在 Minecraft 中的樣子和原始影片並排預覽。
+- 點選影片的「編輯」，可以在產生之前於時間軸上剪輯、選擇螢幕的形狀並加上字幕。
 - 它只用 CPU 轉換，所以長影片用 Windows 應用程式比較快。頁面支援 10 種語言，只統計頁面開啟次數和完成的附加元件數量（GoatCounter，不使用 Cookie，不記錄檔名或影片；可以在頁面上關閉）。
 
 **C. 在 Windows 上轉換（更快，選項更多）**
@@ -108,6 +129,12 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 - **命令列**：`convert_image_mode.py`（玻璃展示櫃人物）、`scripts/render_mmd.py`（算繪影片）、`scripts/mmd_to_vox.py`（方塊人物）。詳見 [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md)（日文）。
 - 模型、舞蹈和歌曲請只在原作者的使用條款允許的範圍內使用。展示包使用了 Alicia Solid（ニコニ立体ちゃん，[使用條款](https://3d.nicovideo.jp/alicia/rule.html)）、來自 CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）的舞蹈，以及為這個附加元件創作的音樂。
 
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="遊戲內錄影：平滑網格的 MMD 人物在紅毯上跳舞" width="480">
+  <br>
+  <sub>Windows 應用程式還可以製作平滑網格的人物（影像模式，遊戲內錄影）。展示包中不包含這個人物</sub>
+</p>
+
 ## 🖼 影像模式
 
 影像模式把影片的影格做成貼圖表放進資源包，並在一個平面螢幕實體上顯示。由用戶端切換影格，所以最高可以 30 fps 播放，而且不會放置方塊。可以在 Windows 應用程式或網頁版轉換工具中勾選 *同時生成貼圖影像方式的附加內容* 來產生，也可以用 `convert_image_mode.py`（[docs/IMAGE_MODE.md](docs/IMAGE_MODE.md)，日文）。它已在一台 Windows 11 電腦上的遊戲中驗證過。
@@ -139,7 +166,9 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 - 🪄 **錯視畫**：依你的視角畫出的人物，不論站在哪裡看都像實體（對一位觀看者而言是正確的）。
 - 🕺 **MMD 舞蹈**：可做成方塊人物、玻璃展示櫃人物或算繪影片。
 - 🖼 **影像模式**：以貼圖播放流暢的影片，最高 30 fps。
-- 📺 **影片螢幕方塊**：最多放置 16 個螢幕，每個播放自己的影片，可以在螢幕上或用指令操作。
+- 📺 **影片螢幕方塊**：最多放置 16 個螢幕，每個播放自己的影片，可以在螢幕上或用指令操作。影像模式還有**顯示器**方塊：桌面大小的電競顯示器，影片就在邊框裡播放。
+- 🎚 **紅石與效果**：影片螢幕可以在有紅石訊號時播放，用畫面的顏色照亮房間，散發粒子，並在影片的指定時間執行指令。
+- 🎬 **電影院與演出舞台**：用一個指令在螢幕周圍蓋好場地，也可以製作已經附有場地的世界檔案（`.mcworld`）。
 - 🧭 **遙控器**：播放、暫停、停止、跳轉、音量、下一部和上一部影片、影片清單。
 - 🔓 **不需作弊，也不需開啟實驗性玩法**：只使用穩定版的 Script API。
 - 🌐 附加元件、Windows 應用程式和網頁版轉換工具都支援 **10 種語言**。
@@ -166,6 +195,9 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 | `/badapple:film [speed] [seconds]` | 用預設的鏡頭運鏡拍攝螢幕；再執行一次即停止 |
 | `/badapple:subtitles [on\|off]` | 為你自己顯示或隱藏字幕（任何人都可以使用這個指令） |
 | `/badapple:myvolume [0-100]` | 設定你自己聽到的影片音量（0～100；不加數值則顯示目前的值，任何人都可以使用這個指令） |
+| `/badapple:quality auto\|low\|medium\|high\|off` | 讓播放配合附近的裝置：`auto`（預設）會在附近有記憶體較小的手機或主機時降低畫面的更新頻率，`off` 則一律不降低 |
+| `/badapple:stage cinema\|live [video ID]` | 在你面前建造電影院或演出舞台，並用其中的螢幕播放影片。需要平坦的空地 |
+| `/badapple:sync` | 為所有人重新對齊聲音和畫面，並顯示伺服器 TPS 和畫面之前落後的時間 |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | 依編號、最近的一個或全部來操作影片螢幕方塊，也可以從指令方塊執行（[螢幕指令](docs/SCREEN_COMMANDS.md)，日文） |
 
 **影像模式**（`/badapple_img:`）
@@ -185,6 +217,7 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 | `/badapple_img:method a\|c` | 切換影格的顯示方式（預設為 `a`） |
 | `/badapple_img:mmdcamera` | 以 MMD 鏡頭的視角觀看；再執行一次即停止 |
 | `/badapple_img:film [speed] [seconds]` | 用預設的鏡頭運鏡拍攝螢幕；再執行一次即停止 |
+| `/badapple_img:stage cinema\|live [video ID]` | 在你面前建造電影院或演出舞台，並在其螢幕上播放影片，畫面會自動放大到最多 64 格寬。需要平坦的空地 |
 
 舊的寫法 `/scriptevent badapple:setup` 仍然可以使用，需要開啟作弊。
 
@@ -221,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - MIT 授權（[LICENSE](LICENSE)）。
 - Windows 應用程式包含 FFmpeg（GPLv3，gyan.dev 的建置）。授權條款與原始碼的取得方式在 EXE 旁邊的 `ffmpeg-license/` 中；FFmpeg 的原始碼附在發行頁中。
-- 預覽素材：[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
+- 預覽素材：[docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md)、[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
 - 展示包中的 MMD：Alicia Solid（ニコニ立体ちゃん，[使用條款](https://3d.nicovideo.jp/alicia/rule.html)）；附加元件中只包含由模型製作出的內容，不包含模型檔案本身。舞蹈：CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）。

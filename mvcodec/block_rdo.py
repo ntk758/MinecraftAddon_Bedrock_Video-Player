@@ -82,6 +82,11 @@ RDO_CHROMA_WEIGHT = 1.5
 _LAB_SCALE = np.array([1.0, RDO_CHROMA_WEIGHT, RDO_CHROMA_WEIGHT], np.float32)
 
 
+def sum3(values):
+    """(..., 3) の最後の軸の和。values.sum(-1) と最後の桁まで同じで、長さ 3 の軸では数倍速い (ブラウザ版で約 10 倍)。"""
+    return values[..., 0] + values[..., 1] + values[..., 2]
+
+
 def rgb_to_oklab(rgb):
     """(..., 3) の sRGB (0〜255) を OkLab × 100 にする。"""
     rgb = np.asarray(rgb)
@@ -189,7 +194,7 @@ class BlockRDO:
         if "solid_mean" in self.modes:
             counts = _block_sum(np.ones((h, w), np.float32), b)
             mean_lab = np.stack([_block_sum(src_lab[..., k], b) for k in range(3)], -1) / counts[..., None]
-            nearest = ((mean_lab[..., None, :] - pal_lab) ** 2).sum(-1).argmin(-1)
+            nearest = sum3((mean_lab[..., None, :] - pal_lab) ** 2).argmin(-1)
             candidates["solid_mean"] = _expand(nearest, (h, w), b).astype(np.int32)
         if "solid_mode" in self.modes or "two" in self.modes:
             n = len(pal_lab)
@@ -201,7 +206,7 @@ class BlockRDO:
                 hist[np.arange(len(first)), first] = -1
                 second = np.where(hist.max(1) > 0, hist.argmax(1), first)
                 a, c = first[block_id], second[block_id]
-                closer_a = ((src_lab - pal_lab[a]) ** 2).sum(-1) <= ((src_lab - pal_lab[c]) ** 2).sum(-1)
+                closer_a = sum3((src_lab - pal_lab[a]) ** 2) <= sum3((src_lab - pal_lab[c]) ** 2)
                 candidates["two"] = np.where(closer_a, a, c).astype(np.int32)
 
         names = list(candidates)
@@ -248,7 +253,7 @@ class BlockRDO:
             for k, name in enumerate(names):
                 lab = pal_lab[np.maximum(candidates[name], 0)]
                 mean = np.stack([_block_sum(lab[..., c] * seen, b) for c in range(3)], -1) / safe
-                dc[k] = self.dc_weight * counts * ((mean - src_mean) ** 2).sum(-1)
+                dc[k] = self.dc_weight * counts * sum3((mean - src_mean) ** 2)
             distortion = base + dc
             if self.block_cap > 0:
                 usable[1:] &= (distortion[1:] - distortion[0]) <= self.block_cap * b * b
@@ -285,8 +290,8 @@ class BlockRDO:
         source = np.asarray(source_rgb, dtype=np.float32).reshape(*target.shape, 3)
         valid = reference >= 0
         ref = np.where(valid, reference, 0)
-        new_error = ((palette[target] - source) ** 2).sum(-1)
-        old_error = ((palette[ref] - source) ** 2).sum(-1)
+        new_error = sum3((palette[target] - source) ** 2)
+        old_error = sum3((palette[ref] - source) ** 2)
         keep = valid & (old_error <= new_error + self.hysteresis ** 2)
         if fresh is not None:
             keep &= ~fresh
@@ -294,8 +299,8 @@ class BlockRDO:
 
     def _distortion(self, recon, pal_lab, src_lab, src_blur):
         lab = pal_lab[recon]
-        blur_err = ((_box_blur(lab) - src_blur) ** 2).sum(-1)
-        pixel_err = ((lab - src_lab) ** 2).sum(-1)
+        blur_err = sum3((_box_blur(lab) - src_blur) ** 2)
+        pixel_err = sum3((lab - src_lab) ** 2)
         error = blur_err + PIXEL_WEIGHT * pixel_err
         if self._weight is not None:
             error = error * (self._weight > 0)

@@ -20,7 +20,7 @@ from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフ�
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
 ACTIONS = {"setup", "start", "play", "stop", "list", "remote", "guide", "render", "bench", "stats", "film", "screen", "screennear", "screenall", "screenset",
-           "subtitles", "myvolume"}
+           "subtitles", "myvolume", "sync", "stage", "quality"}
 
 
 def test_manifest_uses_script_api_2():

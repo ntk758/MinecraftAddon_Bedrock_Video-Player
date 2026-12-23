@@ -212,4 +212,10 @@ export const FRAME_DATA = {
 | 毎 tick の描画 | `PlaybackScheduler` (予算を分ける。タイマーは 1 つ。描くものが無ければ止める) | `screen_system.js`、`main.js` (`tickSources`) |
 | ブロックモードの描画 | `BlockScreenRenderer` → 既存の `VideoPlayer` (拡大 `scale` を足した) | `main.js` (`legacy:screens`) |
 | スクリーンブロック | `<接頭辞>:video_screen` とカスタムコンポーネント `<接頭辞>:screen_controller` | `pack_builder.py`、`main.js` |
-| 操作画面 | 動画の一覧・再生・一時停止・停止・シーク・音量・ループ・大きさ・削除 | `screen_ui.js` |
+| 操作画面 | 動画の一覧・再生・一時停止・停止・シーク・音量・ループ・大きさ・削除・演出と連動 | `screen_ui.js` |
+| 端末の段階・実時間の時計・TPS を見た予算 | `profileFor`・`PlaybackClock`・`TickGovernor` (計算だけ) | `playback_tuning.js` |
+| レッドストーン・時刻のコマンド・スクリプトイベント | `redstoneAction`・`CueRunner`・`eventMessage` (計算だけ) | `screen_events.js` |
+| 光・粒・位置のある音 | 色と明るさ、置く場所 (計算だけ)。色はブロックモードが `block_colors.js`、画像モードが変換で作る `ambient` の列 (`image_mode/ambient.py`) | `screen_effects.js` |
+| 上の 3 つと Minecraft のつなぎ | `ScreenLinks` (API は引数で受け、両方のモードで使う) | `screen_links.js` |
+| 会場 | 部品の並びを計算し、`main.js` が建てる ([docs/WORLD_EXPORT.md](docs/WORLD_EXPORT.md)) | `stage_builder.js`、`venue_cinema.js`、`venue_live.js`、`venue_shapes.js`、`mcworld.py` |
+| ほかのアドオン向けの部品 | 上のファイルを `scripts/build_sdk.py` が写す | `packages/minecraft-video-engine/` |

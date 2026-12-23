@@ -416,6 +416,49 @@ def test_mask_video_needs_extrude_or_inflate(tmp_path):
                       "--mask-video", "m.mp4"])
 
 
+def write_mask_frames(tmp_path, count=4, masks=4):
+    """全面が明るい映像と、真ん中だけ白い範囲の画像 (1 チャンネルの PNM。ブラウザ版の worker.js が書く形)。"""
+    from PIL import Image
+    frames = tmp_path / "frames"
+    ranges = tmp_path / "masks"
+    frames.mkdir()
+    ranges.mkdir()
+    for i in range(count):
+        Image.fromarray(np.full((24, 32, 3), 230, np.uint8)).save(frames / f"f_{i:04d}.png")
+    mask = np.zeros((24, 32), np.uint8)
+    mask[6:18, 10:20] = 255
+    for i in range(masks):
+        (ranges / f"mask_{i:06d}.ppm").write_bytes(b"P5\n32 24\n255\n" + mask.tobytes())
+    return ["--frames-dir", str(frames), "--mask-dir", str(ranges), "--output", str(tmp_path / "out.js"), "--width", "32",
+            "--height", "24", "--fps", "10", "--mode", "inflate", "--depth", "8", "--palette", "full", "--device", "cpu",
+            "--no-adaptive-fps"], mask > 0
+
+
+def test_mask_images_decide_the_inflated_shape_without_ffmpeg(tmp_path):
+    """--mask-dir: --mask-video と同じことを連番の画像で (ffmpeg の無いブラウザ版の人物の切り抜き)。"""
+    argv, expected = write_mask_frames(tmp_path)
+    assert convert.main([*argv, "--ffmpeg", "no-such-ffmpeg"]) == 0
+    data = load_frame_data(tmp_path / "out.js")
+    volumes = [(volume != data["air_level"]).any(axis=0) for volume, _rgb in iter_decoded_frames(data)]
+    assert len(volumes) == 4 and all(np.array_equal(columns, expected) for columns in volumes)
+
+
+def test_mask_images_must_cover_every_frame(tmp_path):
+    argv, _expected = write_mask_frames(tmp_path, masks=2)
+    with pytest.raises(ValueError, match="--mask-dir"):
+        convert.main(argv)
+
+
+@pytest.mark.parametrize("extra", [["--mode", "relief", "--mask-dir", "."],
+                                   ["--mode", "inflate", "--mask-dir", ".", "--mask-video", "m.mp4"],
+                                   ["--mode", "inflate", "--mask-dir", "no-such-folder"]])
+def test_mask_images_are_refused_where_they_would_be_ignored(tmp_path, extra, capsys):
+    with pytest.raises(SystemExit):
+        convert.main(["--frames-dir", str(tmp_path), "--output", str(tmp_path / "x.js"), *extra])
+    error = capsys.readouterr().err
+    assert "--mask-dir" in error and "unrecognized" not in error
+
+
 # --- 閉じた空洞の埋め (だまし絵の変換) ---
 
 def _enclosed_air_reference(is_air):

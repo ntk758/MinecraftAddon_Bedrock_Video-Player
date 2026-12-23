@@ -18,9 +18,10 @@ const THUMB_SIZE = 256;
 const IMAGE_MODE_SUFFIX = "_image";
 const IMAGE_NAMESPACE_SUFFIX = "_img";
 let lastImageUrl = null;
+let lastWorldUrl = null;
 // 画質プリセット: キー -> [幅, 高さ, fps] (Windows 版の QUALITY_PRESETS と同じ。tests/test_web_i18n.py で確かめる)
 const QUALITY_PRESETS = {
-  light: [64, 64, 20], standard: [96, 96, 10], high: [128, 128, 10],
+  mobile: [64, 36, 10], light: [64, 64, 20], standard: [96, 96, 10], high: [128, 128, 10],
   detail: [128, 128, 5], ultra: [256, 256, 5], extreme: [512, 512, 2],
 };
 // コマのデータがこれより大きくなりそうなら注意を出す (MB)。ブラウザのタブが使えるメモリと、Pyodide (32bit の
@@ -106,7 +107,7 @@ function withProgress(action) {
 }
 
 function progressItem(v, s, n) {
-  const base = { id: v.id, video: n + 1, seconds: Math.min(v.duration ?? Infinity, durationLimit(s)) };
+  const base = { id: v.id, video: n + 1, seconds: v.duration == null ? durationLimit(s) : ClipEdit.range(v, durationLimit(s)).length };
   if (v.mmd) {
     const height = Math.min(s.height, Mmd.heightLimit(s.anamorphic, v.mmd.extreme));
     return { ...base, kind: "mmd", seconds: null, size: `h${height}`, cells: Math.round(height ** 3 / 2) };
@@ -316,8 +317,11 @@ function renderList() {
     input.title = t("web.video_id");
     input.onchange = () => { v.id = safeId(input.value, new Set(videos.filter((o) => o !== v).map((o) => o.id)), MAX_ID_LENGTH); input.value = v.id; };
     input.disabled = building;
-    list.append(UI.fileCard(v, input, () => removeVideo(v)));
+    // 長さのあるもの (動画・音声) は編集できる (web/timeline.js)
+    const onEdit = Number.isFinite(v.duration) && !v.vox ? () => toggleEditor(v) : null;
+    list.append(UI.fileCard(v, input, () => removeVideo(v), onEdit));
   }
+  Timeline.sync(videos, building);
   $("build").disabled = videos.length === 0 || building;
   updateLoadHint();
 }
@@ -355,7 +359,8 @@ function settings() {
     duration: $("duration").value.trim() === "" ? 0 : Number($("duration").value), mode: $("mode").value, depth: Number($("depth").value),
     anamorphic: $("anamorphic").checked, pairFlat: $("pairFlat").checked, imageMode: $("imageMode").checked,
     imageLighting: $("imageLighting").value, imagePngOptimize: $("imagePngOptimize").checked,
-    imageFullSize: $("imageFullSize").checked,
+    imageFullSize: $("imageFullSize").checked, imageBothTiers: $("imageBothTiers").checked,
+    worldFile: ListRules.worldFile($("target").value, $("worldFile").value),
     palette: $("palette").value, dither: $("dither").value,
     keyframe: Math.max(0, Math.round(Number($("keyframe").value) || 0)), perceptual: $("perceptual").checked,
     flatAreas: $("flatAreas").checked,
@@ -397,18 +402,55 @@ function updateLoadHint() {
   UI.refresh?.();
 }
 
+function toggleEditor(v) {
+  if (Timeline.isOpen(v)) { Timeline.close(); return; }
+  Timeline.show(v);
+  for (const o of videos) UI.showEdits(o);
+}
+
+/** 編集の画面が使う動画。requestVideoFrameCallback が届き、iPhone でも描けるように、ページに (見えない大きさで) 置く。 */
+async function openHiddenVideo(v) {
+  const video = await loadVideoElement(v.url, v.title);
+  video.className = "frame-source";
+  document.body.append(video);
+  return video;
+}
+
+// 編集の画面に出す字幕のファイルを worker で読む (番号 → 待っている関数)
+const subtitleWaiters = new Map();
+let subtitleRequest = 0;
+
+async function readSubtitles(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const request = ++subtitleRequest;
+    subtitleWaiters.set(request, (msg) => (msg.error ? reject(new Error(msg.error)) : resolve(msg.cues)));
+    startWorker().postMessage({ type: "readSubtitles", request, name: file.name, bytes });
+  });
+}
+
+function subtitlesRead(msg) {
+  subtitleWaiters.get(msg.request)?.(msg);
+  subtitleWaiters.delete(msg.request);
+}
+
+/** worker が止まったとき: 字幕を待っている画面に、読めなかったことを伝える。 */
+function subtitlesLost(error) {
+  for (const request of [...subtitleWaiters.keys()]) subtitlesRead({ request, error });
+}
+
 /** 作る前に見積もるコマのデータの大きさ (MB)。 */
 function frameMemoryMb(s) {
   // 音声だけの項目は 1 fps の止まった絵として数える (web/audio_only.js)
-  return Math.round((AudioOnly.frameCount(videos, s) * s.width * s.height * 3) / 1e6);
+  // 人物の切り抜きは、コマごとに範囲 (1 画素 1 バイト) も持つ
+  return Math.round((AudioOnly.frameCount(videos, s) * s.width * s.height * (s.mode === "person" ? 4 : 3)) / 1e6);
 }
 
-function drawLetterboxed(ctx, source, srcW, srcH, w, h) {
+function drawLetterboxed(ctx, source, srcW, srcH, w, h, fit = "contain") {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
-  const scale = Math.min(w / srcW, h / srcH);
-  const dw = Math.round(srcW * scale), dh = Math.round(srcH * scale);
-  ctx.drawImage(source, Math.floor((w - dw) / 2), Math.floor((h - dh) / 2), dw, dh);
+  const at = ClipEdit.placement(srcW, srcH, w, h, fit);
+  ctx.drawImage(source, at.x, at.y, at.width, at.height);
 }
 
 /**
@@ -520,27 +562,59 @@ async function extractFrames(v, s, onProgress) {
   }
 }
 
+// 人物の切り抜きのモデル (web/cutout.js)。使うときに 1 度だけ読む
+const loadCutout = Cutout.loader();
+
+/** 人物の切り抜きを始める。add は、コマに描くのと同じ置き方の絵から人物の範囲を返し、finish は見つかり具合を確かめる。 */
+async function startCutout(s) {
+  log("  " + t("web.cutout_loading"));
+  let model;
+  try {
+    model = await loadCutout();
+  } catch (e) {
+    throw new Error(t("web.cutout_failed", { error: e.message || String(e) }));
+  }
+  const ctx = Cutout.picture(s.width, s.height);
+  const track = Cutout.track(model, s.width, s.height);
+  return {
+    add: (source, width, height, fit) => {
+      drawLetterboxed(ctx, source, width, height, s.width, s.height, fit);
+      return track.add(ctx.getImageData(0, 0, Cutout.SIZE, Cutout.SIZE).data);
+    },
+    finish: () => {
+      const { frames, empty } = track.summary();
+      if (empty === frames) throw new Error(t("web.cutout_none"));
+      if (empty) log("  " + t("web.cutout_some", { percent: Math.max(1, Math.round((100 * empty) / frames)) }));
+    },
+  };
+}
+
 async function extractFramesFrom(video, v, s, onProgress) {
   const canvas = document.createElement("canvas");
   canvas.width = s.width;
   canvas.height = s.height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  let length = Math.min(video.duration, durationLimit(s));
+  // 編集 (web/clip_edit.js) で切り出した所だけを取り出す。編集していなければ最初から
+  const clip = ClipEdit.range(v, durationLimit(s));
+  const fit = ClipEdit.fitOf(v);
+  let length = Math.min(clip.length, video.duration - clip.start);
   const count = Math.max(1, Math.floor(length * s.fps));
   const header = new TextEncoder().encode(`P6\n${s.width} ${s.height}\n255\n`);
   const frames = [];
+  const cutout = s.mode === "person" ? await startCutout(s) : null;
+  const masks = cutout ? [] : null;
   // 表示されたコマの時刻。最後に進んだ時刻と、そのコマのままになった最初のコマの番号
   let lastFrameTime = -1;
   let stuckFrom = -1;
   for (let i = 0; i < count; i++) {
     checkCancel();
-    const target = Math.min(video.duration - 0.001, i / s.fps + 0.001);
+    const target = Math.min(video.duration - 0.001, clip.start + i / s.fps + 0.001);
     const frameTime = await seek(video, target);
     if (frameTime !== null) {
       if (frameTime > lastFrameTime + 1e-3) { lastFrameTime = frameTime; stuckFrom = -1; }
       else if (stuckFrom < 0 && target - frameTime > VIDEO_END_TOLERANCE) stuckFrom = i;
     }
-    drawLetterboxed(ctx, video, video.videoWidth, video.videoHeight, s.width, s.height);
+    drawLetterboxed(ctx, video, video.videoWidth, video.videoHeight, s.width, s.height, fit);
     const rgba = ctx.getImageData(0, 0, s.width, s.height).data;
     const ppm = new Uint8Array(header.length + s.width * s.height * 3);
     ppm.set(header);
@@ -550,6 +624,7 @@ async function extractFramesFrom(video, v, s, onProgress) {
       ppm[q++] = rgba[p + 2];
     }
     frames.push(ppm);
+    if (cutout) masks.push(await cutout.add(video, video.videoWidth, video.videoHeight, fit));
     if (i % 10 === 9) onProgress(i + 1, count);
   }
   if (stuckFrom > 0) {
@@ -557,17 +632,21 @@ async function extractFramesFrom(video, v, s, onProgress) {
     // 以前は最後のコマを繰り返して長さを埋め、何も知らせなかった (#170)
     // 最後の本当のコマ (時刻 lastFrameTime) までを残す。止まったと分かった所 (stuckFrom) までには、最後のコマを
     // 繰り返したコマ (VIDEO_END_TOLERANCE 秒分) も入っている
-    frames.length = Math.min(stuckFrom, Math.floor(lastFrameTime * s.fps + 1e-6) + 1);
+    frames.length = Math.max(1, Math.min(stuckFrom, Math.floor((lastFrameTime - clip.start) * s.fps + 1e-6) + 1));
     length = Math.min(length, frames.length / s.fps);
     log("  " + t("web.video_short", { readable: length.toFixed(1), duration: video.duration.toFixed(1) }));
   }
-  // サムネイル (最初の動画のものがパックのアイコンになる): 1 秒目か中ほど
-  await seek(video, Math.min(1, video.duration / 2));
+  if (cutout) {
+    masks.length = frames.length;
+    cutout.finish();
+  }
+  // サムネイル (最初の動画のものがパックのアイコンになる): 使う所の 1 秒目か中ほど
+  await seek(video, clip.start + Math.min(1, ClipEdit.range(v).length / 2));
   const thumbCanvas = document.createElement("canvas");
   thumbCanvas.width = thumbCanvas.height = THUMB_SIZE;
   drawLetterboxed(thumbCanvas.getContext("2d"), video, video.videoWidth, video.videoHeight, THUMB_SIZE, THUMB_SIZE);
   const thumbnail = new Uint8Array(await (await new Promise((r) => thumbCanvas.toBlob(r, "image/png"))).arrayBuffer());
-  return { frames, thumbnail, length };
+  return { frames, masks, thumbnail, length };
 }
 
 function wavBytes(samples, rate) {
@@ -606,27 +685,28 @@ async function decodeVideoAudio(file) {
   }
 }
 
-/** decoded を AUDIO_RATE のモノラルにする。OfflineAudioContext が使えない・失敗したときは、平均を取って間引く。 */
-async function toMono(decoded, seconds) {
+/** decoded の from 秒からを AUDIO_RATE のモノラルにする。OfflineAudioContext が使えない・失敗したときは、平均を取って間引く。 */
+async function toMono(decoded, seconds, from) {
   const frames = Math.ceil(seconds * AUDIO_RATE);
   try {
     const offline = new OfflineAudioContext(1, frames, AUDIO_RATE);
     const source = offline.createBufferSource();
     source.buffer = decoded;
     source.connect(offline.destination);
-    source.start();
+    source.start(0, from);
     return (await offline.startRendering()).getChannelData(0);
   } catch (e) {
     const channels = [];
     for (let c = 0; c < decoded.numberOfChannels; c++) channels.push(decoded.getChannelData(c));
     const ratio = decoded.sampleRate / AUDIO_RATE;
+    const skip = Math.round(from * decoded.sampleRate);
     const mono = new Float32Array(frames);
     for (let i = 0; i < frames; i++) {
-      const from = Math.floor(i * ratio);
-      const to = Math.min(decoded.length, Math.max(from + 1, Math.floor((i + 1) * ratio)));
+      const first = skip + Math.floor(i * ratio);
+      const to = Math.min(decoded.length, Math.max(first + 1, skip + Math.floor((i + 1) * ratio)));
       let sum = 0;
-      for (const data of channels) for (let k = from; k < to; k++) sum += data[k];
-      mono[i] = to > from ? sum / ((to - from) * channels.length) : 0;
+      for (const data of channels) for (let k = first; k < to; k++) sum += data[k];
+      mono[i] = to > first ? sum / ((to - first) * channels.length) : 0;
     }
     return mono;
   }
@@ -646,13 +726,13 @@ function encodeOgg(left, right, chunkSeconds = AUDIO_CHUNK_SECONDS) {
   });
 }
 
-/** decoded を OGG_RATE のステレオ (モノラルの音声は左右に同じ音) にする。 */
-async function toStereo(decoded, seconds) {
+/** decoded の from 秒からを OGG_RATE のステレオ (モノラルの音声は左右に同じ音) にする。 */
+async function toStereo(decoded, seconds, from) {
   const offline = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * OGG_RATE)), OGG_RATE);
   const source = offline.createBufferSource();
   source.buffer = decoded;
   source.connect(offline.destination);
-  source.start();
+  source.start(0, from);
   const rendered = await offline.startRendering();
   // Worker に渡すと元の配列は使えなくなるので、写したものを渡す
   return [rendered.getChannelData(0).slice(), rendered.getChannelData(1).slice()];
@@ -663,9 +743,11 @@ async function toStereo(decoded, seconds) {
 async function extractAudio(v, length, imageChunks = false) {
   try {
     const decoded = await decodeVideoAudio(v.file);
-    const seconds = Math.min(decoded.duration, length);
+    const { start: from } = ClipEdit.range(v);
+    const seconds = Math.min(decoded.duration - from, length);
+    if (seconds <= 0) return []; // 切り出した所には音が無い (音声が映像より短い)
     try {
-      const [left, right] = await toStereo(decoded, seconds);
+      const [left, right] = await toStereo(decoded, seconds, from);
       if (imageChunks) {
         try {
           v.imageSounds = await encodeOgg(left.slice(), right.slice(), IMAGE_AUDIO_CHUNK_SECONDS);
@@ -676,7 +758,7 @@ async function extractAudio(v, length, imageChunks = false) {
       if (!oggWarned) log("  " + t("web.audio_wav_fallback", { error: e.message || e }));
       oggWarned = true;
     }
-    const mono = await toMono(decoded, seconds);
+    const mono = await toMono(decoded, seconds, from);
     const chunks = [];
     const step = AUDIO_CHUNK_SECONDS * AUDIO_RATE;
     for (let start = 0, index = 0; start < mono.length; start += step, index++) {
@@ -725,7 +807,7 @@ async function extractImageFrames(w, s, jobs) {
   const plan = reply.plan;
   withProgress((p) => { p.extra.imagePlan = plan; });
   replanProgress();
-  log(t("web.image_plan", { width: plan.width, height: plan.height, fps: plan.fps }));
+  for (const [, width, height] of plan.sizes) log(t("web.image_plan", { width, height, fps: plan.fps }));
   for (const [n, { job, v }] of targets.entries()) {
     checkCancel();
     log("  " + t("web.image_extracting", { index: n + 1, total: targets.length, title: v.title }));
@@ -735,9 +817,9 @@ async function extractImageFrames(w, s, jobs) {
     document.body.append(video);
     try {
       const io = {
-        length: durations[n], seek, checkCancel,
+        length: durations[n], start: ClipEdit.range(v).start, seek, checkCancel,
         draw: (canvas, source) => drawLetterboxed(canvas.getContext("2d"), source, source.videoWidth, source.videoHeight,
-                                                  canvas.width, canvas.height),
+                                                  canvas.width, canvas.height, ClipEdit.fitOf(v)),
         makeCanvas: (width, height) => Object.assign(document.createElement("canvas"), { width, height }),
         toPng: async (canvas) => new Uint8Array(await (await new Promise((r) => canvas.toBlob(r, "image/png"))).arrayBuffer()),
         send: (index, png) => w.postMessage({ type: "imageFrame", id: job.id, index, png: png.buffer }, [png.buffer]),
@@ -755,15 +837,11 @@ function startWorker() {
   if (worker) return worker;
   worker = new Worker("worker.js");
   Object.assign(python, { since: progressClock(), ready: false });
-  // worker が落ちた (読み込めない・メモリが足りない) ときは、黙って止まったままにしない (#172)。次に作るときは新しく起動する
   worker.onerror = (event) => {
     event.preventDefault();
-    const message = event.message || "worker.js";
-    worker = null;
-    if (building) failed(t("web.worker_crashed", { error: message }));
-    else UI.engine("error");
+    workerLost(event.message || "worker.js");
   };
-  worker.onmessageerror = () => { if (building) failed(t("web.worker_crashed", { error: "message" })); };
+  worker.onmessageerror = () => workerLost("message");
   worker.onmessage = (event) => {
     lastWorkerMessage = Date.now();
     const msg = event.data;
@@ -775,14 +853,46 @@ function startWorker() {
     if (msg.type === "log") { UI.workerLog(msg); log(msg.key ? (msg.indent || "") + t(msg.key, msg.params) : msg.text); }
     else if (msg.type === "progress") noteProgress(msg.stage, msg.done, msg.total);
     else if (msg.type === "dropped") dropProgress(msg.id);
-    else if (msg.type === "done") finish(msg);
-    else if (msg.type === "error") failed(msg.text);
+    else if (msg.type === "file") {
+      const { type, kind, bytes, ...rest } = msg;
+      Object.assign(built, { [kind]: bytes }, rest);
+    } else if (msg.type === "done") { finish(); if (msg.restart) restartWorker(); }
+    else if (msg.type === "error") { stopped(msg.text, msg.text); if (msg.restart) restartWorker(); }
     else if (msg.type === "imagePlan" && imagePlanWaiter) { imagePlanWaiter(msg); imagePlanWaiter = null; }
+    else if (msg.type === "subtitles") subtitlesRead(msg);
   };
   return worker;
 }
 
-function finish(msg) {
+/** worker を止めて起動し直し、Python を読み込んでおく (次に作るとき待たないように)。 */
+function restartWorker() {
+  worker?.terminate();
+  worker = null;
+  startWorker();
+}
+
+// 今回できたファイル: {addon, previews, skipped, imageAddon, world}。worker から、出来た順に届く
+let built = {};
+
+/** 作る途中で止まった。アドオンが届いた後 (画像モードのアドオンやワールドの途中) なら、失敗にせず、届いた分で終える (#256)。 */
+function stopped(error, reason) {
+  if (built.addon) {
+    log(t("web.rest_stopped", { error }));
+    finish();
+  } else failed(reason);
+}
+
+/** worker が落ちた (読み込めない・メモリが足りない) ときは、黙って止まったままにしない (#172)。次に作るときは新しく起動する。 */
+function workerLost(error) {
+  worker?.terminate();
+  worker = null;
+  if (building) stopped(error, t("web.worker_crashed", { error }));
+  else UI.engine("error");
+  subtitlesLost(error);
+}
+
+function finish() {
+  const msg = built;
   const blob = new Blob([msg.addon], { type: "application/octet-stream" });
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
   lastDownloadUrl = URL.createObjectURL(blob);
@@ -790,7 +900,7 @@ function finish(msg) {
   link.href = lastDownloadUrl;
   const s = buildSettings || settings();
   // 旧版向けはファイル名で分かるようにする (パック名は変えないので、取り込み直すと同じパックとして置き換わる)
-  link.download = `${s.packName.replace(/[^\w.-]+/g, "_")}${s.target === "legacy" ? "-mc1.21.80" : ""}.mcaddon`;
+  link.download = `${ListRules.fileName(s.packName, s.namespace)}${s.target === "legacy" ? "-mc1.21.80" : ""}.mcaddon`;
   link.hidden = false;
   if (msg.imageAddon) {
     // 画像モードのアドオンは別ファイルなので、別のダウンロードのリンクを出す
@@ -799,10 +909,20 @@ function finish(msg) {
     lastImageUrl = URL.createObjectURL(imageBlob);
     const imageLink = $("imageDownload");
     imageLink.href = lastImageUrl;
-    imageLink.download = `${s.packName.replace(/[^\w.-]+/g, "_")}${IMAGE_MODE_SUFFIX}.mcaddon`;
+    imageLink.download = `${ListRules.fileName(s.packName, s.namespace)}${IMAGE_MODE_SUFFIX}.mcaddon`;
     imageLink.hidden = false;
     log(t("web.image_done", { size: (imageBlob.size / 1024).toFixed(0) }));
     log("  " + t("web.image_howto", { ns: s.namespace + IMAGE_NAMESPACE_SUFFIX }));
+  }
+  if (msg.world) {
+    const worldBlob = new Blob([msg.world], { type: "application/octet-stream" });
+    if (lastWorldUrl) URL.revokeObjectURL(lastWorldUrl);
+    lastWorldUrl = URL.createObjectURL(worldBlob);
+    const worldLink = $("worldDownload");
+    worldLink.href = lastWorldUrl;
+    worldLink.download = link.download.replace(/\.mcaddon$/, ".mcworld");
+    worldLink.hidden = false;
+    log(t("build.world_done", { output: worldLink.download }));
   }
   endProgress("finish");
   endBuild();
@@ -812,11 +932,12 @@ function finish(msg) {
     log(t("web.skipped_summary", { count: msg.skipped.length, titles: msg.skipped.map((item) => item.title).join(", ") }));
   }
   UI.buildDone({ name: link.download, size: blob.size, imageName: msg.imageAddon ? $("imageDownload").download : "",
-                 imageSize: msg.imageAddon ? msg.imageAddon.byteLength : 0 });
+                 imageSize: msg.imageAddon ? msg.imageAddon.byteLength : 0,
+                 worldName: msg.world ? $("worldDownload").download : "", worldSize: msg.world ? msg.world.byteLength : 0 });
   window.lastResult = msg; // テスト用
   if (msg.previews && msg.previews.length) {
     // プレビューが出せなくてもアドオンはできている (ダウンロードはそのまま)
-    Preview.show(msg.previews, videos).catch((e) => log(t("web.preview_failed", { error: e?.message || String(e) })));
+    Preview.show(msg.previews, videos, (v) => ClipEdit.range(v, durationLimit(buildSettings))).catch((e) => log(t("web.preview_failed", { error: e?.message || String(e) })));
   }
   if (lastBuild) {
     Usage.event("build-done");
@@ -869,10 +990,9 @@ function cancelBuild() {
   cancelRequested = true;
   $("cancelBuild").disabled = true;
   if (workerBusy && worker) {
-    worker.terminate();
-    worker = null;
+    subtitlesLost(t("web.cancelled"));
     failed(t("web.cancelled"));
-    startWorker(); // Python を読み込み直しておく (次に作るとき待たないように)
+    restartWorker();
   }
 }
 
@@ -912,8 +1032,9 @@ async function extractBackground(s) {
   const url = URL.createObjectURL(file);
   const el = await loadVideoElement(url, file.name);
   const scale = BACKGROUND_LONG_SIDE / Math.max(el.videoWidth, el.videoHeight);
-  const size = { ...s, width: Math.max(2, Math.round(el.videoWidth * scale)), height: Math.max(2, Math.round(el.videoHeight * scale)) };
-  const v = { file, url };
+  // 背景の映像は平面 (人物の切り抜きのモードでも、背景からは切り抜かない)
+  const size = { ...s, mode: "screen", width: Math.max(2, Math.round(el.videoWidth * scale)), height: Math.max(2, Math.round(el.videoHeight * scale)) };
+  const v = { file, url, duration: el.duration };
   const { frames, length } = await extractFrames(v, size, (done, total) => noteProgress("bg:frames", done, total));
   log("  " + t("web.frames", { count: frames.length }));
   withProgress((p) => { p.extra.background = { seconds: length, frames: frames.length }; });
@@ -955,6 +1076,7 @@ async function build() {
   }
   buildSettings = s;
   building = true;
+  built = {};
   cancelRequested = false;
   workerBusy = false;
   $("files").disabled = true;
@@ -964,6 +1086,7 @@ async function build() {
   $("build").disabled = true;
   $("download").hidden = true;
   $("imageDownload").hidden = true;
+  $("worldDownload").hidden = true;
   Preview.hide();
   $("log").textContent = "";
   UI.buildStart();
@@ -991,7 +1114,19 @@ async function build() {
     }
     if (v.image) {
       // 画像: 1 コマだけ (サムネイルも同じ絵)。音声は無い
-      jobs.push({ id: v.id, title: v.title, frames: [imageToPpm(v.image, s.width, s.height)],
+      let masks = null;
+      if (s.mode === "person") {
+        try {
+          const cutout = await startCutout(s);
+          masks = [await cutout.add(v.image, v.width, v.height)];
+          cutout.finish();
+        } catch (e) {
+          skipped.push({ id: v.id, title: v.title, error: e.message || String(e) });
+          log("  " + t("web.skipped_file", { title: v.title, error: e.message || String(e) }));
+          continue;
+        }
+      }
+      jobs.push({ masks, id: v.id, title: v.title, frames: [imageToPpm(v.image, s.width, s.height)],
                   thumbnail: await thumbnailPng(v.image, v.width, v.height), sounds: [] });
       continue;
     }
@@ -1000,7 +1135,7 @@ async function build() {
       checkCancel();
       log(t("web.audio_extracting", { index: n + 1, total: videos.length, title: v.title }));
       try {
-        const length = Math.min(v.duration, durationLimit(s));
+        const { length } = ClipEdit.range(v, durationLimit(s));
         v.imageSounds = null;
         noteProgress(`${v.id}:audio`);
         const sounds = await extractAudio(v, length, s.imageMode);
@@ -1024,7 +1159,7 @@ async function build() {
     log(t("web.extracting", { index: n + 1, total: videos.length, title: v.title }));
     try {
       noteProgress(`${v.id}:frames`);
-      const { frames, thumbnail, length } = await extractFrames(v, s, (done, total) => noteProgress(`${v.id}:frames`, done, total));
+      const { frames, masks, thumbnail, length } = await extractFrames(v, s, (done, total) => noteProgress(`${v.id}:frames`, done, total));
       log("  " + t("web.frames", { count: frames.length }));
       noteProgress(`${v.id}:frames`, frames.length, frames.length);
       withProgress((p) => { Object.assign(p.items.find((o) => o.id === v.id), { frames: frames.length, seconds: length }); });
@@ -1032,7 +1167,7 @@ async function build() {
       v.imageSounds = null;
       noteProgress(`${v.id}:audio`);
       const sounds = await extractAudio(v, length, s.imageMode);
-      jobs.push({ id: v.id, title: v.title, frames, thumbnail, sounds, imageSounds: v.imageSounds });
+      jobs.push({ id: v.id, title: v.title, frames, masks, thumbnail, sounds, imageSounds: v.imageSounds });
     } catch (e) {
       if (e instanceof BuildCancelled) throw e;
       // 1 本が読めなくても、ほかの動画は作る (#204)
@@ -1045,17 +1180,22 @@ async function build() {
   if (jobs.length === 0) throw new Error(skipped.length ? skipped[0].error : t("web.cannot_open", { name: "" }));
   // 高画質の画像モード (既定はオフ): 予算の大きさでコマを取り直す。古い版向けは画像モードを作らないので取り直さない
   s.imagePlan = s.imageMode && s.imageFullSize && s.target !== "legacy" ? await extractImageFrames(w, s, jobs) : null;
-  // 字幕は中身をそのまま渡し、読むのは Python (subtitles.py。Windows 版と同じ)
+  // 字幕は中身をそのまま渡し、読むのは Python (subtitles.py。Windows 版と同じ)。画面で直した字幕は並びで渡す
   for (const job of jobs) {
     const v = videos.find((o) => o.id === job.id);
-    if (v?.subtitle) {
-      job.subtitle = new Uint8Array(await v.subtitle.arrayBuffer());
-      job.subtitleName = v.subtitle.name;
+    const subtitle = v && ClipEdit.subtitleJob(v, ClipEdit.range(v, durationLimit(s)));
+    if (!subtitle) continue;
+    if (subtitle.file) {
+      job.subtitle = new Uint8Array(await subtitle.file.arrayBuffer());
+      job.subtitleName = subtitle.file.name;
     }
+    job.subtitleCues = subtitle.cues;
+    job.subtitleClip = subtitle.clip;
   }
   const transfer = [];
   for (const job of jobs) {
     for (const f of job.frames) transfer.push(f.buffer);
+    for (const mask of job.masks ?? []) transfer.push(mask.buffer);
     if (job.thumbnail) transfer.push(job.thumbnail.buffer);
     if (job.still) transfer.push(job.still.ppm.buffer);
     if (job.vox) transfer.push(job.vox.buffer);
@@ -1121,7 +1261,18 @@ document.querySelector(".studio")?.addEventListener("input", (e) => {
 // 利用者が長さを書き換えたら、動画を追加しても上書きしない。空にしたら、また動画の長さを入れる
 $("duration").addEventListener("change", () => { durationEdited = $("duration").value.trim() !== ""; if (!durationEdited) fillDuration(); });
 $("namespace").addEventListener("input", renderHowto);
-$("target").addEventListener("change", renderHowto);
+// 古い版向けではワールドのファイルを作れないので、選べなくする (#254)。新しい版に戻したら、前に選んだものに戻す
+let chosenWorld = null;
+function syncWorldFile() {
+  const select = $("worldFile");
+  const legacy = $("target").value === "legacy";
+  if (legacy === select.disabled) return;
+  if (legacy) chosenWorld = select.value;
+  select.value = ListRules.worldFile($("target").value, chosenWorld ?? select.value);
+  select.disabled = legacy;
+  $("worldLegacy").hidden = !legacy;
+}
+$("target").addEventListener("change", () => { syncWorldFile(); renderHowto(); });
 // 「動画は音声だけ入れる」: 一覧のカードの表示と、メモリの目安を直す
 $("audioOnly").addEventListener("change", () => { renderList(); updateLoadHint(); });
 $("mode").addEventListener("change", () => { if ($("mode").value !== "screen" && $("dither").value === "blue_noise") $("dither").value = "none"; });
@@ -1158,7 +1309,8 @@ function setupUsage() {
 // 設定を覚える (読み込み直すと、すべての設定が既定に戻っていた。#205)。動画は覚えない (ファイルはページに残せない)
 const SETTINGS_KEY = "bvp.settings";
 const SAVED_FIELDS = ["preset", "width", "height", "fps", "mode", "depth", "anamorphic", "pairFlat", "imageMode", "imageLighting",
-  "imagePngOptimize", "imageFullSize", "palette", "dither", "keyframe", "perceptual", "flatAreas", "packName", "namespace", "target"];
+  "imagePngOptimize", "imageFullSize", "imageBothTiers", "palette", "dither", "keyframe", "perceptual", "flatAreas", "packName",
+  "namespace", "target", "worldFile"];
 
 function saveSettings() {
   const values = {};
@@ -1166,6 +1318,8 @@ function saveSettings() {
     const el = $(id);
     if (el) values[id] = el.type === "checkbox" ? el.checked : el.value;
   }
+  // 古い版向けの間は「作らない」に変えてあるので、その前に選んだものを覚える
+  if ($("worldFile").disabled) values.worldFile = chosenWorld;
   if (durationEdited) values.duration = $("duration").value;
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(values));
@@ -1193,10 +1347,26 @@ function restoreSettings() {
   }
 }
 
+// 切り抜きの部品を置いていないサイトでは、人物の表示モードを出さない (web/cutout.js)
+if (!Cutout.available()) document.querySelector('#mode option[value="person"]').remove();
 restoreSettings();
+syncWorldFile();
 for (const id of [...SAVED_FIELDS, "duration"]) $(id)?.addEventListener("change", saveSettings);
 
-I18n.onChange(() => { updateLoadHint(); renderHowto(); renderList(); Preview.refreshText(); Mmd.refreshText(); });
+Timeline.setup({
+  openVideo: openHiddenVideo, seek, readSubtitles, settings,
+  draw: (ctx, video, width, height, fit) => drawLetterboxed(ctx, video, video.videoWidth, video.videoHeight, width, height, fit),
+  // 幅・高さの欄に入れる (手で書き換えたときと同じ道を通す)
+  setSize(width, height) {
+    $("width").value = width;
+    $("height").value = height;
+    for (const type of ["input", "change"]) for (const id of ["width", "height"]) $(id).dispatchEvent(new Event(type, { bubbles: true }));
+  },
+  onEdited(v) { UI.showEdits(v); updateLoadHint(); },
+  onClose(v) { UI.showEdits(v); UI.focusEdit(v); },
+});
+
+I18n.onChange(() => { updateLoadHint(); renderHowto(); renderList(); Preview.refreshText(); Mmd.refreshText(); Timeline.refreshText(); });
 I18n.init().then(() => {
   I18n.fillSelect($("language"));
   setupUsage();

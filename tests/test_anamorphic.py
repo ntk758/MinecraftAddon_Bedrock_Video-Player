@@ -265,7 +265,11 @@ def test_background_video_plays_on_the_back_wall(tmp_path, palette):
             # これが無いと、アドオンを書いた後のプレビューで止まり、できたときの文まで進まなかった
             return gui.PackBuilderApp._write_previews(self, *args)
 
+        def _build_world(self, *args):
+            return gui.PackBuilderApp._build_world(self, *args)
+
     app = Headless()
+    app.world_key = "cinema"
     output = tmp_path / "stage.mcaddon"
     gui.PackBuilderApp._build_pack(app, [{"file_path": str(vox), "video_id": "walk", "thumb_sec": 0}], output,
                                    "Stage", "badapple", 64, 48, 10, None, palette, "none", "cpu", "screen", 16,

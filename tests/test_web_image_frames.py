@@ -89,3 +89,22 @@ def test_the_worker_uses_the_windows_budget_and_the_sent_frames():
     worker = (ROOT / "web" / "worker.js").read_text(encoding="utf-8")
     assert "budget.plan(" in worker and '"planImage"' in worker and '"imageFrame"' in worker
     assert "reduce(" in worker
+
+
+def test_both_tiers_ask_for_two_budgets_and_only_change_the_size():
+    """「小さい端末用も入れる」は Windows 版の「両方」と同じ (--subpack-tiers 2,5 と、なめらかさの優先)。"""
+    s = {"width": 128, "height": 72, "imageBothTiers": True}
+    out = run({"planRequest": [[[3.5], s, None]]})["planRequest"][0]
+    args, _note = gui.image_extra_args(gui.BOTH_TIERS, "quality", figures=False)
+    assert out["priority"] == args[args.index("--priority") + 1]
+    assert ",".join(str(t) for t in out["tiers"]) == args[args.index("--subpack-tiers") + 1]
+
+
+def test_the_page_can_add_the_smaller_version():
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    switch = re.search(r'<input type="checkbox" id="imageBothTiers"[^>]*>', html)
+    assert switch and "checked" not in switch.group(0)
+    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert '"imageBothTiers"' in app[app.index("const SAVED_FIELDS"):app.index("const SAVED_FIELDS") + 400]
+    worker = (ROOT / "web" / "worker.js").read_text(encoding="utf-8")
+    assert "budget.plan_tiers(" in worker and "build_tiered_files(" in worker

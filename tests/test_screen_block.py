@@ -116,9 +116,9 @@ def test_place_use_choose_and_play(scene, tmp_path):
     end = screen_record(out, "end")
     assert end["media"] == "a" and end["state"] == "paused" and end["w"] == data["width"] and end["h"] == data["height"]
     assert end["box"] == [-12, 65, 90, 11, 80, 90]
-    # 操作画面: 何も映していないときは「動画を選ぶ・プレイリスト・設定・削除」
+    # 操作画面: 何も映していないときは「動画を選ぶ・プレイリスト・設定・削除・演出」
     menus = [f for f in out["forms"] if "bvp.screen.title" in json.dumps(f["title"])]
-    assert len(menus[0]["buttons"]) == 4
+    assert len(menus[0]["buttons"]) == 5
     # 音は、このスクリーンの動画のチャンク (近くにいる人へ)
     assert "badapple.a.chunk_0" in out["sounds"]
     assert_texts_are_translated(out)

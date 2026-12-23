@@ -73,6 +73,9 @@ FACE_BOX = 3            # BOXES の顔の目印
 # knee_ring のときだけ足す、左ひざの周りの輪 (中心, 半分の大きさ)。人形はほかの頂点が全部 1 つのボーンなので、
 # 関節をまたぐ三角形 (三角形の人物の中間のボーンのテスト用) はこの輪の 8 つだけ
 KNEE_RING = ((1, 5, 0), (0.46, 0.25, 0.46))
+# hip_strip のときだけ足す、左足と右足の間の細い帯 (中心, 半分の大きさ)。hip_strip=2 なら足首の高さにもう 1 本
+# (同じウェイトの組の三角形の群が 2 つ離れている人形。三角形の人物の混ぜたボーンのテスト用)
+HIP_STRIPS = (((0, 10, 0), (0.5, 0.5, 0.5)), ((0, 1, 0), (0.5, 0.5, 0.5)))
 MOUTH_OPEN = 0.4        # 「あ」で顔の目印の下の辺を下げる量
 # 剛体: (名前, ボーン, グループ, 形 (0 球・1 箱・2 カプセル), 大きさ, 位置, 種類 (0 ボーン・1 物理))
 RIGID_BODIES = [
@@ -82,6 +85,8 @@ RIGID_BODIES = [
     ("髪2", "髪2", 1, 0, (0.3, 0, 0), (0, 12.5, 1.4), 1),
     ("髪3", "髪3", 1, 0, (0.3, 0, 0), (0, 10.5, 1.4), 1),
 ]
+# thin_hair のときの髪の剛体 (カプセル。半径・高さ)。マンハッタンカフェ私服 (ShiniNet) のアホ毛 02 と同じ大きさ
+THIN_HAIR_SIZE = (0.02, 0.2, 0)
 # ジョイント: (名前, 剛体 A, 剛体 B, 位置, 回転の下限, 上限)
 JOINTS = [
     ("頭-髪1", 0, 2, (0, 15.5, 1.4), (-1.5, -0.3, -1.0), (1.5, 0.3, 1.0)),
@@ -95,7 +100,7 @@ def _text(s):
     return struct.pack("<i", len(data)) + data
 
 
-def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0, knee_ring=False):
+def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0, knee_ring=False, thin_hair=False, hip_strip=False):
     bones = BONES + ([(name, position, INDEX_ALL[parent], layer) for name, position, parent, layer in HAIR_BONES]
                      if extras else [])
     index = {name: i for i, (name, *_rest) in enumerate(bones)}
@@ -122,6 +127,19 @@ def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0, knee_ring=False):
             low = c[1] < 0
             vertices.append((centre + c * half, index["左ひざD"] if low else index["左足"]))
             blends[len(vertices) - 1] = index["左足"] if low else index["左ひざD"]
+        tris = []
+        for a, b, c, d in quads[2:]:
+            tris += [base + a, base + b, base + c, base + a, base + c, base + d]
+        faces += tris
+        materials.append(((0.1, 0.1, 0.1), len(tris)))
+    for centre, half in HIP_STRIPS[:int(hip_strip)]:
+        # 左足と右足の間の帯 (側面だけ)。左 (+x) の 4 頂点は 左足 0.75・右足 0.25、右の 4 頂点はその逆 (BDEF2)
+        centre, half = np.array(centre), np.array(half)
+        base = len(vertices)
+        for c in corners:
+            left = c[0] > 0
+            vertices.append((centre + c * half, index["左足"] if left else index["右足"]))
+            blends[len(vertices) - 1] = index["右足"] if left else index["左足"]
         tris = []
         for a, b, c, d in quads[2:]:
             tris += [base + a, base + b, base + c, base + a, base + c, base + d]
@@ -185,6 +203,8 @@ def pmx_bytes(extras=False, extra_morphs=(), extra_uv=0, knee_ring=False):
     out += _text("表情") + _text("") + bytes([1]) + struct.pack("<i", 1) + bytes([1]) + struct.pack("<i", 0)
     out += struct.pack("<i", len(RIGID_BODIES))
     for name, bone, group, shape, size, position, mode in RIGID_BODIES:
+        if thin_hair and name.startswith("髪"):  # 細い髪 (物理の裏返りのテスト用。実在のモデルのアホ毛と同じ大きさ)
+            shape, size = 2, THIN_HAIR_SIZE
         out += _text(name) + _text("") + struct.pack("<i", index[bone]) + bytes([group]) + struct.pack("<H", 0xFFFF)
         out += bytes([shape]) + struct.pack("<3f", *size) + struct.pack("<3f", *position) + struct.pack("<3f", 0, 0, 0)
         out += struct.pack("<5f", 1.0, 0.5, 0.5, 0.0, 0.5) + bytes([mode])
@@ -273,9 +293,10 @@ def vmd_bytes(keys, morphs=(), cameras=()):
     return bytes(out)
 
 
-def write_doll(folder, keys, morphs=(), extras=False, cameras=(), extra_morphs=(), extra_uv=0, knee_ring=False):
+def write_doll(folder, keys, morphs=(), extras=False, cameras=(), extra_morphs=(), extra_uv=0, knee_ring=False,
+               thin_hair=False, hip_strip=False):
     pmx = folder / "doll.pmx"
     vmd = folder / "dance.vmd"
-    pmx.write_bytes(pmx_bytes(extras or bool(morphs), extra_morphs, extra_uv, knee_ring))
+    pmx.write_bytes(pmx_bytes(extras or bool(morphs), extra_morphs, extra_uv, knee_ring, thin_hair, hip_strip))
     vmd.write_bytes(vmd_bytes(keys, morphs, cameras))
     return pmx, vmd

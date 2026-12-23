@@ -7,7 +7,8 @@ docs/superpowers/specs/2026-12-23-build-progress-eta-design.md
 段階 (stages) の 1 つは
     {"id": この作成の中の名前, "kind": 種類, "label": 画面の名前のキー, "video": 何本目か (無ければ None),
      "units": 仕事の量 (コマ・秒など。分からなければ None), "key": 履歴の条件, "default": 1 単位あたりの秒の初期値
-     (数か {"cpu", "gpu"}), "group": 同じ種類の処理の名前 (None なら、ほかの段階の速さの目安にしない), "frames": 量がその動画のコマ数なら真}
+     (数か {"cpu", "gpu"}), "group": 同じ種類の処理の名前 (None なら、ほかの段階の速さの目安にしない), "frames": 量がその動画のコマ数なら真,
+     "device_from": 使った CPU/GPU を知らせる処理の名前 (無ければ "convert"。変換と MMD を描く処理は、別々に選ぶ)}
 """
 from __future__ import annotations
 
@@ -88,7 +89,8 @@ class BuildProgress:
         self.start = now
         self.videos = videos
         self.current = None
-        self.used = None
+        self.left_out = {}      # 始まらなかったので外した段階 (名前 → 段階)
+        self.used = {}          # 使った CPU/GPU (知らせた処理 → 名前)
         self.state = "calculating"
         self.percent = None
         self.shown = None
@@ -101,17 +103,27 @@ class BuildProgress:
     def _find(self, stage_id):
         return next((s for s in self.stages if s["id"] == stage_id), None)
 
+    def _bring_back(self, stage_id):
+        """もう来ないと見て外した段階が、思っていた順番より後に始まった: 今の段階の次に戻す (時間を、ほかの段階の分にしない)。"""
+        stage = self.left_out.pop(stage_id, None)
+        if stage is not None:
+            after = [i for i, s in enumerate(self.stages) if s is self.current or "ended" in s]
+            self.stages.insert(after[-1] + 1 if after else 0, stage)
+        return stage
+
     def begin(self, stage_id, now):
-        stage = self._find(stage_id)
+        stage = self._find(stage_id) or self._bring_back(stage_id)
         if stage is None or "ended" in stage:
             return
         if self.current is not None and self.current is not stage:
             self.end(self.current["id"], now)
         # 前に並べた段階のうち、始まらなかったもの (音声の無い動画の音声など) は、もう来ないので外す。別の動画の分は残す
         place = self.stages.index(stage)
-        self.stages = [s for i, s in enumerate(self.stages)
-                       if i >= place or "began" in s or "since" in s
-                       or (stage["video"] is not None and s["video"] != stage["video"])]
+        kept = [s for i, s in enumerate(self.stages)
+                if i >= place or "began" in s or "since" in s
+                or (stage["video"] is not None and s["video"] != stage["video"])]
+        self.left_out.update((s["id"], s) for s in self.stages if s not in kept)
+        self.stages = kept
         # 裏で先に始まっていた仕事 (background) は、その時から数える
         stage["began"] = stage.get("since", now)
         stage["samples"] = [(stage["began"], 0)]
@@ -124,7 +136,7 @@ class BuildProgress:
             stage["since"] = since
 
     def report(self, stage_id, done, total, now):
-        stage = self._find(stage_id)
+        stage = self._find(stage_id) or self.left_out.get(stage_id)
         if stage is None or "ended" in stage:
             return
         if stage is not self.current:
@@ -153,25 +165,30 @@ class BuildProgress:
 
     def update(self, stage_id, changes):
         """作り始めた後に分かったこと (量・条件) を入れる。数えた量があれば、そちらを使う。"""
-        stage = self._find(stage_id)
+        stage = self._find(stage_id) or self.left_out.get(stage_id)
         if stage is not None and "ended" not in stage and len(stage.get("samples", ())) < 2:
             stage.update(changes)
-            if self.used is not None:
-                self.device(self.used)
+            self._name_device(stage)
 
-    def device(self, name):
-        """実際に使った CPU/GPU。条件の最後が "-" (関係ない) でない段階を、その条件にする。"""
-        self.used = name
+    def device(self, name, source="convert"):
+        """処理 source が実際に使った CPU/GPU。その処理の、まだ終わっていない段階の条件に入れる。"""
+        self.used[source] = name
         for stage in self.stages:
-            head, _, tail = stage["key"].rpartition("|")
-            if head and tail != "-":
-                stage["key"] = f"{head}|{name}"
+            self._name_device(stage)
+
+    def _name_device(self, stage):
+        """条件の最後が "-" (関係ない) でなければ、使った CPU/GPU にする。"""
+        name = self.used.get(stage.get("device_from", "convert"))
+        head, _, tail = stage["key"].rpartition("|")
+        if name is not None and "ended" not in stage and head and tail != "-":
+            stage["key"] = f"{head}|{name}"
 
     def drop_video(self, video, now):
         """作れなかった動画の残りの段階を外す。"""
         if self.current is not None and self.current["video"] == video:
             self.current = None
         self.stages = [s for s in self.stages if s["video"] != video or "ended" in s]
+        self.left_out = {name: s for name, s in self.left_out.items() if s["video"] != video}
 
     def finish(self, now):
         self._close("done", now)

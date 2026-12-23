@@ -673,6 +673,11 @@ def bone_name(bone: int) -> str:
     return f"b{bone}"
 
 
+def scaler_name(bone: int) -> str:
+    """倍率だけを受け持つ geometry のボーンの名前 (三角形の人物の伸び縮みするまとまり。rig_mesh.mesh_figure_dict)。"""
+    return f"s{bone}"
+
+
 def rig_placing(rig: Rig, figure_blocks: float, extent=None) -> planes.Placing:
     """人物の初期姿勢の高さ (格子の voxels) を figure_blocks ブロックにし、水平の中心を原点、MMD の床を y = 0 に置く。
     水平の中心は、extent (踊りが通る範囲) があればその真ん中 (ケースが踊りにちょうど合う)、無ければ初期姿勢の真ん中。"""

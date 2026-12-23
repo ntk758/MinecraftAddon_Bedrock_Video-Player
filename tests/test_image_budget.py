@@ -81,3 +81,22 @@ def test_cli_priority_lowers_fps_to_fit(tmp_path):
     report = json.loads(output.with_suffix(".report.json").read_text(encoding="utf-8"))
     assert report["plan"]["changed"] == ["fps"] and report["plan"]["fps"] < 30
     assert report["memory"]["bytes"] <= 150 * MIB
+
+
+def test_tiers_differ_only_in_size():
+    """小さい端末と PC の両方のシートを入れるとき (サブパック)。fps と長さは同じでないと分けられない。"""
+    small, large = budget.plan_tiers([60], 512, 288, 30, (2, 5))
+    assert (small["target_tier"], large["target_tier"]) == (2, 5)
+    assert small["width"] < large["width"] and small["fits"] and large["fits"]
+    assert small["fps"] == large["fps"] == 30 and small["seconds"] == large["seconds"] == [60]
+
+
+def test_one_plan_is_enough_when_the_sizes_are_the_same():
+    [only] = budget.plan_tiers([2], 512, 288, 30, (2, 5))
+    assert only["target_tier"] == 2 and only["width"] == 512
+
+
+def test_a_long_video_is_made_for_the_smallest_tier_only():
+    """いちばん小さい大きさでも Tier 2 に入らない長さは、長さを切るので分けられない。"""
+    [only] = budget.plan_tiers([3600], 512, 288, 30, (2, 5))
+    assert only["target_tier"] == 2 and "length" in only["changed"]

@@ -146,6 +146,98 @@ def test_physics_is_repeatable_and_off_matches_plain_poses(doll):
     assert np.allclose(off, plain)
 
 
+def test_inertia_is_the_same_on_every_axis():
+    """細いカプセルは軸のまわりの慣性がとても小さく、ジョイントの直しがその軸の高速の回転に化けていた (アホ毛が 1 コマで
+    約 180° 裏返った。docs/superpowers/specs/2026-12-07-mmd-mesh-tearing-design.md)。どの軸も一番大きい値にそろえる。"""
+    inertia = mmd_physics._inertia({"shape": 2, "size": (0.02, 0.2, 0)}, 0.2)
+    side = 0.2 * (3 * 0.02 ** 2 + 0.2 ** 2) / 12
+    assert np.allclose(inertia, [side, side, side])
+
+
+def _turns(skins, bone):
+    rot = skins[:, bone, :3, :3].astype(np.float64)
+    rel = np.einsum("fji,fjk->fik", rot[:-1], rot[1:])
+    return np.degrees(np.arccos(np.clip((np.trace(rel, axis1=1, axis2=2) - 1) / 2, -1, 1)))
+
+
+def test_thin_hair_does_not_flip(tmp_path):
+    """頭を左右に速く振っても、細い髪のボーンが 1 コマで 90° を超えて回らない。"""
+    a = math.radians(90) / 2
+    keys = []
+    for start in (0, 20):
+        keys += [("頭", start, (0, 0, 0), (0, 0, 0, 1)), ("頭", start + 10, (0, 0, 0), (0, math.sin(a), 0, math.cos(a)))]
+    keys.append(("頭", 40, (0, 0, 0), (0, 0, 0, 1)))
+    pmx, vmd = fixture.write_doll(tmp_path, keys, extras=True, thin_hair=True)
+    model = mmd.read_pmx(pmx)
+    skins = mmd_physics.simulate(model, mmd.Poser(model), mmd.read_vmd(vmd), np.arange(0, 61), "standard")
+    for name in ("髪1", "髪2", "髪3"):
+        assert _turns(skins, fixture.INDEX_ALL[name]).max() <= 90, name
+
+
+def _welded_hair(tmp_path, lock_z):
+    """頭を左右に速く振る人形の髪のジョイントを、6 軸とも下限 = 上限にしたもの (回転の z だけ lock_z に固める)。"""
+    a = math.radians(90) / 2
+    keys = []
+    for start in (0, 20):
+        keys += [("頭", start, (0, 0, 0), (0, 0, 0, 1)), ("頭", start + 10, (0, 0, 0), (0, math.sin(a), 0, math.cos(a)))]
+    keys.append(("頭", 40, (0, 0, 0), (0, 0, 0, 1)))
+    pmx, vmd = fixture.write_doll(tmp_path, keys, extras=True)
+    model = mmd.read_pmx(pmx)
+    for joint in model.joints:
+        joint["rotate_lower"] = joint["rotate_upper"] = np.array([0.0, 0.0, lock_z])
+        joint["move_lower"] = joint["move_upper"] = np.zeros(3)
+    return mmd_physics.simulate(model, mmd.Poser(model), mmd.read_vmd(vmd), np.arange(0, 61), "standard")
+
+
+def _angle_to_head(skins, name):
+    head = skins[:, fixture.INDEX_ALL["頭"], :3, :3].astype(np.float64)
+    hair = skins[:, fixture.INDEX_ALL[name], :3, :3].astype(np.float64)
+    rel = np.einsum("fji,fjk->fik", head, hair)
+    return np.arccos(np.clip((np.trace(rel, axis1=1, axis2=2) - 1) / 2, -1, 1))
+
+
+def test_welded_bodies_move_rigidly_with_the_head(tmp_path):
+    """6 軸とも固めたジョイントで頭 (ボーンに付いて動く剛体) につながった髪は、頭と一緒に固く動く。
+    動く剛体どうしを固めたジョイントは少ない回数では直しきれず、マンハッタンカフェ私服の髪_F・右髪・左髪・髪_B の
+    鎖が頭に対して 1 コマで 13〜41° 揺れ、頭の剛体に当たって裏返っていた (2026-12-07)。"""
+    skins = _welded_hair(tmp_path, 0.0)
+    for name in ("髪1", "髪2", "髪3"):
+        assert np.degrees(_angle_to_head(skins, name)).max() < 0.5, name
+
+
+def test_welded_joints_hold_their_locked_angle(tmp_path):
+    """下限 = 上限が 0 でないとき、その角度に固めたまま頭と一緒に動く (髪1 は頭から 0.1、髪3 は 0.3 回る)。"""
+    skins = _welded_hair(tmp_path, 0.1)
+    for name, angle in (("髪1", 0.1), ("髪2", 0.2), ("髪3", 0.3)):
+        assert np.abs(_angle_to_head(skins, name) - angle).max() < 0.01, name
+
+
+def test_small_bodies_turn_like_a_rod_between_their_joints(tmp_path):
+    """剛体がジョイントの間よりずっと小さいとき、慣性はジョイントまでの長さ L の棒 (m L^2 / 3) より小さくしない。"""
+    pmx, _vmd = fixture.write_doll(tmp_path, [("頭", 0, (0, 0, 0), (0, 0, 0, 1))], extras=True, thin_hair=True)
+    model = mmd.read_pmx(pmx)
+    physics = mmd_physics.Physics(model, mmd.Poser(model), "standard")
+    hair = 2  # 髪1: 真ん中 (0, 14.5, 1.4)、ジョイントは上下 1 の所
+    assert np.allclose(physics.inv_inertia[hair], 3.0 / (1.0 * 1.0 ** 2))
+
+
+def test_a_body_without_a_bone_that_follows_bone_position_moves_with_its_joint(tmp_path):
+    """種類 2 (物理 + ボーンの位置) でボーンの無い剛体は、合わせるボーンが無いので物理のまま動く (種類 1 と同じ)。
+    原点のまわりに回した初期の位置へ毎回戻していて、人が動くとジョイントと引っ張り合って回り続けていた
+    (マンハッタンカフェ私服のベルト_00+。2026-12-07)。"""
+    keys = [("センター", 0, (0, 0, 0), (0, 0, 0, 1)), ("センター", 30, (10, 0, 0), (0, 0, 0, 1))]
+    pmx, vmd = fixture.write_doll(tmp_path, keys, extras=True)
+    model = mmd.read_pmx(pmx)
+    model.rigid_bodies[2]["mode"] = mmd.RIGID_PHYSICS_BONE_POSITION
+    model.rigid_bodies[2]["bone"] = -1
+    poser, tracks = mmd.Poser(model), mmd.read_vmd(vmd)
+    physics = mmd_physics.Physics(model, poser, "standard")
+    for n, frame in enumerate(range(0, 46)):
+        poser.pose(tracks, float(frame), physics=physics.callback(settle=n == 0))
+    rest = np.linalg.norm(np.array([0, 14.5, 1.4]) - np.array([0, 15.5, 0]))
+    assert abs(np.linalg.norm(physics.x[2] - physics.x[0]) - rest) < 0.3
+
+
 def test_presets():
     assert set(mmd_physics.PRESETS) == {"light", "standard", "full"}
     assert mmd_physics.PRESETS["full"].self_collision and not mmd_physics.PRESETS["light"].self_collision
@@ -339,6 +431,10 @@ def test_mesh_shape_calls_the_mesh_figure(monkeypatch, tmp_path):
     calls.clear()
     _entry(tmp_path, ["--figure-shape", "mesh", "--lighting", "world"])
     assert calls["mesh"]["shade"] is False and calls["mesh"]["sheet"] == 2048
+    assert calls["mesh"]["pieces"] == 512
+    calls.clear()
+    _entry(tmp_path, ["--figure-shape", "mesh", "--figure-mesh-pieces", "0"])
+    assert calls["mesh"]["pieces"] == 0
 
 
 def test_voxel_shape_is_still_the_default(monkeypatch, tmp_path):
@@ -349,7 +445,9 @@ def test_voxel_shape_is_still_the_default(monkeypatch, tmp_path):
     assert (args.figure_shape, args.figure_mesh_writer, args.figure_mesh_sheet) == ("voxels", "plates", 2048)
     assert not any("三角形" in line for line in lines)
     # 新しい引数は、普通の動画をガラスケースにしない
-    assert not {"figure_shape", "figure_mesh_writer", "figure_mesh_sheet"} & set(convert_image_mode.GLASS_ONLY_OPTIONS)
+    assert not {"figure_shape", "figure_mesh_writer", "figure_mesh_sheet", "figure_mesh_pieces"} & set(
+        convert_image_mode.GLASS_ONLY_OPTIONS)
+    assert args.figure_mesh_pieces == 512
 
 
 def test_detail_options_with_mesh_are_reported_unused(monkeypatch, tmp_path):
@@ -376,10 +474,11 @@ def test_windows_rows_without_mesh_stay_voxels(monkeypatch, tmp_path):
 
 def test_mesh_choices_match_the_mesh_module():
     import gui_mmd
-    from image_mode import rig_mesh
+    from image_mode import rig_mesh, rig_stretch
     assert convert_image_mode.MESH_WRITERS == rig_mesh.WRITERS == gui_mmd.MESH_WRITERS
     assert convert_image_mode.MESH_SHEETS == rig_mesh.MESH_SHEETS
     assert convert_image_mode.DEFAULT_MESH_SHEET == rig_mesh.DEFAULT_MESH_SHEET
+    assert convert_image_mode.DEFAULT_MESH_PIECES == rig_stretch.DEFAULT_PIECES
     assert convert_image_mode.MESH_DETAIL in gui_mmd.DETAILS
 
 

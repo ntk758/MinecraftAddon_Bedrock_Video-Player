@@ -48,6 +48,8 @@ MOCK_DIR = ROOT / "tests" / "js" / "minecraft_mock"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from pack_builder import ADDON_SCRIPTS  # noqa: E402
+
 FPS = 10
 # 素材の作り方 (このファイルの build_fixture) を変えたら上げる (out/fixtures の作り置きを使わず、作り直させる)。
 # 変換コード (convert.py・mvcodec・pack_builder.py) の内容は stamp に sha1 で入るので、上げなくても作り直される
@@ -312,7 +314,7 @@ def git(*args):
 
 
 # main.js が import するスクリプト (スクリーンシステムと撮影用のカメラ。これより古い版には無く、main.js も import しない)
-SCREEN_MODULES = ("screen_system.js", "screen_ui.js", "film_shots.js")
+SCREEN_MODULES = ADDON_SCRIPTS[2:]
 
 
 def resolve_tree(ref, out_dir):

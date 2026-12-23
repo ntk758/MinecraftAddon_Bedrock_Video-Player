@@ -14,13 +14,16 @@
  * 別々の値で、どの組み合わせもレンダラーのアダプター (createRenderer) が受け持つ。レンダラーの約束は RENDERER_CONTRACT を参照。
  */
 
+import { PARTICLE_KINDS, MAX_LIGHTS } from "./screen_effects.js";
+import { MAX_CUES, REDSTONE_MODES, validCues } from "./screen_events.js";
+
 export const STORAGE_VERSION = 1;
 
 /** 再生状態。idle = 動画がまだ無い。stopped = 動画はあるが止めて画面を空にした。 */
 export const PLAYBACK_STATES = Object.freeze({ IDLE: "idle", PLAYING: "playing", PAUSED: "paused", STOPPED: "stopped" });
 
 /** 設置方式。projector は将来 (Phase 4) のために値だけ決めておく。 */
-export const MOUNT_TYPES = Object.freeze({ BLOCK: "block", PROJECTOR: "projector" });
+export const MOUNT_TYPES = Object.freeze({ BLOCK: "block", PROJECTOR: "projector", MONITOR: "monitor" });
 
 /** 描画方式。 */
 export const RENDERER_TYPES = Object.freeze({ BLOCK: "block", IMAGE: "image" });
@@ -143,6 +146,35 @@ function validPlaylist(list) {
   return list.every((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_MEDIA_LENGTH) ? [...list] : null;
 }
 
+/**
+ * 選べる演出と連動の設定 (ScreenManager.setEffect)。値の確かめと、値が無い・おかしいときの既定 (前の版で置いたスクリーンの動きを
+ * 変えないよう、どれも「しない」)。
+ */
+const EFFECTS = Object.freeze({
+  // レッドストーンの信号の効き方 (screen_events.js の redstoneAction)
+  redstone: { valid: (value) => REDSTONE_MODES.includes(value), fallback: "off" },
+  // 画面の色と明るさに合わせた光
+  ambient: { valid: (value) => typeof value === "boolean", fallback: false },
+  // 画面のまわりの粒の種類
+  particles: { valid: (value) => PARTICLE_KINDS.includes(value), fallback: "none" },
+  // 画面の場所から聞こえる音 (頭の向きと距離に合わせる)
+  spatial: { valid: (value) => typeof value === "boolean", fallback: false },
+});
+export const EFFECT_NAMES = Object.freeze(Object.keys(EFFECTS));
+/** 新しく置いたスクリーンのレッドストーン。信号の隣に置けば、そのまま動く。 */
+const NEW_SCREEN_REDSTONE = "follow";
+
+function validEffect(name, value) {
+  return EFFECTS[name].valid(value) ? value : EFFECTS[name].fallback;
+}
+
+/** 保存した光のブロックの位置 [[x, y, z], ...]。おかしければ空 (そこの光は片付けられないが、スクリーンは残す)。 */
+function lightsFromArray(value) {
+  if (!Array.isArray(value) || value.length > MAX_LIGHTS) return [];
+  if (!value.every((p) => Array.isArray(p) && p.length === 3 && p.every(isCoordinate))) return [];
+  return value.map(([x, y, z]) => ({ x, y, z }));
+}
+
 export class ScreenSession {
   constructor(fields) {
     this.screenId = fields.screenId;
@@ -178,6 +210,12 @@ export class ScreenSession {
     this.pendingClear = fields.pendingClear ?? [];
     // プロジェクター (mountType が PROJECTOR) の投影先 { cell, hit }。動画を選ぶたびに main.js が調べ直す。まだなら null
     this.projection = fields.projection ?? null;
+    // 演出と連動 (EFFECTS)、時刻の出来事 [[秒, コマンド], ...] (時刻の順)、置いた光のブロックの位置 (片付け用)
+    for (const name of EFFECT_NAMES) this[name] = fields[name] ?? EFFECTS[name].fallback;
+    // 最後に届いたレッドストーンの信号がオンだったか (null = まだ届いていない)。読み直しで同じ信号がまた届いても動かさないため
+    this.signal = fields.signal ?? null;
+    this.cues = fields.cues ? fields.cues.map((cue) => [...cue]) : [];
+    this.lights = fields.lights ? fields.lights.map((p) => ({ ...p })) : [];
     // 操作の途中 (準備・削除) の印。保存しない (開き直したら操作は終わっている)
     this.busy = null;
   }
@@ -216,6 +254,10 @@ export class ScreenSession {
       list: [...this.playlist],
       item: this.playlistIndex,
       proj: this.projection ? projectionToArray(this.projection) : null,
+      ...Object.fromEntries(EFFECT_NAMES.map((name) => [name, this[name]])),
+      signal: this.signal,
+      cues: this.cues.map((cue) => [...cue]),
+      lights: this.lights.map((p) => [p.x, p.y, p.z]),
     };
   }
 
@@ -261,6 +303,8 @@ export class ScreenSession {
     // 投影先は v6.45 までの保存には無い (undefined)。形の壊れたものは、ほかの壊れた値と同じく記録ごと捨てる
     const projection = value.proj === undefined || value.proj === null ? null : projectionFromArray(value.proj);
     if (projection === undefined) return null;
+    // 演出と連動は v6.47 までの保存には無い。おかしな値は、その値だけ既定に戻す
+    const effects = Object.fromEntries(EFFECT_NAMES.map((name) => [name, validEffect(name, value[name])]));
     let state = value.state;
     if (state === PLAYBACK_STATES.PLAYING) state = PLAYBACK_STATES.PAUSED;
     if (!value.media) state = PLAYBACK_STATES.IDLE;
@@ -270,6 +314,8 @@ export class ScreenSession {
       playbackPosition: value.at, volume: value.volume, loop: value.loop, scale: value.scale, screenWidth: value.w,
       screenHeight: value.h, creationTime: value.created, box, pendingClear,
       ownerId: owner ? owner[0] : null, ownerName: owner ? owner[1] : null, onEnd, playlist, playlistIndex, projection,
+      ...effects, signal: typeof value.signal === "boolean" ? value.signal : null,
+      cues: validCues(value.cues) ?? [], lights: lightsFromArray(value.lights),
     });
   }
 }
@@ -346,8 +392,10 @@ export class ScreenRegistry {
  * あるスクリーンの tick が例外を投げても、ほかのスクリーンの tick は続ける (onError に渡す)。
  */
 export class PlaybackScheduler {
+  /** everyTick: 描くものがある tick ごとに、予算を分ける前に 1 回呼ぶ (描画の予算の外の軽い仕事。budgetMs を変えてもよい)。 */
   constructor({ runInterval, clearRun, now = () => Date.now(), sources, budgetMs = 30, maxYields = 8, minSliceMs = 2,
-                idleStopTicks = 100, onError = null }) {
+                idleStopTicks = 100, onError = null, everyTick = null }) {
+    this.everyTick = everyTick;
     this.runInterval = runInterval;
     this.clearRun = clearRun;
     this.now = now;
@@ -401,6 +449,11 @@ export class PlaybackScheduler {
       return;
     }
     this.idleTicks = 0;
+    try {
+      this.everyTick?.();
+    } catch (e) {
+      this.reportError({ key: "every_tick" }, e);
+    }
     const count = active.length;
     const start = this.rotation++ % count;
     const maxYields = Math.max(1, Math.floor(this.maxYields / count));
@@ -465,7 +518,8 @@ export class ScreenManager {
     this.restored = false;
     this.housekeepingTicks = 0;
     // 状態の変化・終わり・削除を外 (main.js のスコアボードと、終わったときのコマンド) へ知らせる。
-    // event: { type: "state", session } (保存するたび) / { type: "ended", session } / { type: "removed", screenId }
+    // event: { type: "state", session } (保存するたび) / { type: "ended", session } / { type: "removed", screenId, removed: session }
+    //   / { type: "skipped", ... } (用意できない動画を飛ばした) / { type: "jump", session, at, keepCues } (再生の位置が続きでない所へ移った)
     this.onChange = null;
   }
 
@@ -580,7 +634,7 @@ export class ScreenManager {
     if (this.registry.size >= this.limits.maxScreens) return fail("too_many_screens", [this.limits.maxScreens]);
     const [screenId, next] = this.registry.allocateId(this.nextId);
     const session = new ScreenSession({
-      screenId, dimensionId, position, facing, mountType, rendererType, creationTime: this.now(),
+      screenId, dimensionId, position, facing, mountType, rendererType, creationTime: this.now(), redstone: NEW_SCREEN_REDSTONE,
     });
     const result = this.registry.register(session);
     if (!result.ok) return fail(result.reason === "limit" ? "too_many_screens" : "invalid_position", [this.limits.maxScreens]);
@@ -662,7 +716,7 @@ export class ScreenManager {
     this.renderers.delete(screenId);
     this.registry.unregister(screenId);
     this.storage.write(this.sessionKey(screenId), undefined);
-    this.emit({ type: "removed", screenId });
+    this.emit({ type: "removed", screenId, removed: session });
     this.saveIndex();
     session.busy = null;
     session.playbackState = PLAYBACK_STATES.IDLE;
@@ -733,6 +787,20 @@ export class ScreenManager {
     return { ok: true, session };
   }
 
+  /** 大きさを変える (画面を用意し直して、同じ位置から続ける)。 */
+  async changeScale(screenId, scale) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session?.mediaId) return fail(session ? "no_media_selected" : "no_screen");
+    const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
+    const at = this.rendererFor(session).position();
+    const result = await this.setMedia(screenId, session.mediaId, { scale, keepPlaylist: true });
+    if (!result.ok) return result;
+    if (wasPlaying && !this.play(screenId).ok) return result;
+    if (at > 0) this.seek(screenId, at);
+    return result;
+  }
+
   /** 再生する (止めた位置から。fromStart なら先頭から)。 */
   play(screenId, { fromStart = false } = {}) {
     this.restore();
@@ -744,7 +812,11 @@ export class ScreenManager {
       return fail("too_many_playing", [this.limits.maxPlaying]);
     }
     const renderer = this.rendererFor(session);
-    const start = fromStart || session.playbackState === PLAYBACK_STATES.STOPPED || session.playbackState === PLAYBACK_STATES.IDLE;
+    // 最後まで再生して止まったものは、先頭から (画像モードは最後のまとまりだけを、開き直した後のブロックモードは最後の絵だけを
+    // くり返していた: 実機 2026-12-23)
+    const finished = session.playbackState === PLAYBACK_STATES.PAUSED && session.playbackPosition >= renderer.duration();
+    const start = fromStart || finished || session.playbackState === PLAYBACK_STATES.STOPPED
+      || session.playbackState === PLAYBACK_STATES.IDLE;
     try {
       renderer.setVolume(session.volume);
       renderer.play({ fromStart: start, position: start ? 0 : session.playbackPosition });
@@ -752,7 +824,10 @@ export class ScreenManager {
       return fail("render_error", [String(e?.message ?? e).slice(0, 120)]);
     }
     session.playbackState = PLAYBACK_STATES.PLAYING;
-    if (start) session.playbackPosition = 0;
+    if (start) {
+      session.playbackPosition = 0;
+      this.emit({ type: "jump", session, at: 0 });
+    }
     this.save(session);
     this.scheduler?.ensureRunning();
     return { ok: true, session };
@@ -787,8 +862,11 @@ export class ScreenManager {
     return { ok: true, session };
   }
 
-  /** seconds 秒へ移る (再生中なら続けて再生、そうでなければ一時停止の状態でその画面を出す)。 */
-  seek(screenId, seconds) {
+  /**
+   * seconds 秒へ移る (再生中なら続けて再生、そうでなければ一時停止の状態でその画面を出す)。
+   * keepCues: 音と映像をそろえ直すために戻るだけのとき。もう動かした時刻の出来事を、くり返さない。
+   */
+  seek(screenId, seconds, { keepCues = false } = {}) {
     this.restore();
     const session = this.registry.get(screenId);
     const unusable = this.checkUsable(session);
@@ -800,6 +878,7 @@ export class ScreenManager {
     const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
     renderer.seek(target, { resume: wasPlaying });
     session.playbackPosition = target;
+    this.emit({ type: "jump", session, at: target, keepCues });
     if (!wasPlaying) session.playbackState = PLAYBACK_STATES.PAUSED;
     this.save(session);
     if (wasPlaying) this.scheduler?.ensureRunning();
@@ -836,6 +915,45 @@ export class ScreenManager {
     const text = command === null || command === undefined ? null : String(command).trim() || null;
     if (text !== null && text.length > MAX_ON_END_LENGTH) return fail("on_end_too_long", [MAX_ON_END_LENGTH]);
     session.onEnd = text;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  // --- 演出と連動 ---
+
+  /** 演出と連動の設定 (EFFECT_NAMES のどれか) を変える。 */
+  setEffect(screenId, name, value) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (!EFFECT_NAMES.includes(name) || !EFFECTS[name].valid(value)) return fail("invalid_effect");
+    session[name] = value;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 再生の at 秒に実行するコマンドを足す。 */
+  addCue(screenId, at, command) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (session.cues.length >= MAX_CUES) return fail("too_many_cues", [MAX_CUES]);
+    const cues = validCues([...session.cues, [at, command]]);
+    if (!cues) return fail("invalid_cue");
+    session.cues = cues;
+    this.save(session);
+    return { ok: true, session };
+  }
+
+  /** 時刻の出来事の index 番目 (0 から) を消す。"all" なら全部。 */
+  removeCue(screenId, index) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session) return fail("no_screen");
+    if (index !== "all" && !(Number.isInteger(index) && index >= 0 && index < session.cues.length)) {
+      return fail("cue_bad_index", [Number(index) + 1]);
+    }
+    session.cues = index === "all" ? [] : session.cues.filter((_, i) => i !== index);
     this.save(session);
     return { ok: true, session };
   }
@@ -991,6 +1109,7 @@ export class ScreenManager {
     if (session.loop && renderer) {
       renderer.play({ fromStart: true, position: 0 });
       session.playbackPosition = 0;
+      this.emit({ type: "jump", session, at: 0 });
       session.playbackState = PLAYBACK_STATES.PLAYING;
     } else {
       session.playbackPosition = renderer ? renderer.duration() : session.playbackPosition;

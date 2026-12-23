@@ -37,6 +37,17 @@ git tag v6.31.0 && git push origin v6.31.0
 チェックを入れて起動する。EXE とサンプルは作り直さず、説明文だけを作り直す (「確認したこと」は今のものをそのまま使い、
 `device_check` を入れたときだけ実機の行を差し替える)。
 
+## プレリリース (main に入れずに出す)
+
+正式版の前に、監査や実機の確認に使う版を出すとき。GitHub の「最新のリリース」・README の案内・ブラウザ版のサイトは変わらない。
+
+1. 枝 `release/vX.Y.Z-beta.N` を作り、入れたい変更をまとめる。
+2. 下の 1 のとおり版を上げ、`pack_metadata.py` の `PRERELEASE` を `"beta.N"` にする。変換ツールの表示と動作の報告に `vX.Y.Z-beta.N` と出る
+   (パックの名前とマニフェストの版は `X.Y.Z` のまま)。
+3. 枝を push する。`release/**` の push でも CI が動く。
+4. CI が成功したら `git tag vX.Y.Z-beta.N && git push origin vX.Y.Z-beta.N`。ワークフローは上と同じで、`-` の付いたタグだけプレリリースにする。
+5. 正式版にするときは `PRERELEASE` を `""` に戻し、変更を main に入れてから `vX.Y.Z` のタグを付ける。
+
 ## 手で行う場合 / Manual steps
 
 1. **版を上げる**: `pack_metadata.py` の `PACK_VERSION`、`manifest.json` の `version` (2 か所)、`README.ja.md` の版のバッジ・「すぐ試す」のファイル名・SHA-256 の例と、

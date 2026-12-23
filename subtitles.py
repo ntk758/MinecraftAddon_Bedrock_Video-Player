@@ -51,6 +51,11 @@ def _clean(lines: list[str], vtt: bool) -> str:
         text = text.strip()
         if text:
             kept.append(text)
+    return _fit(kept)
+
+
+def _fit(kept: list[str]) -> str:
+    """行を MAX_CUE_LINES 行まで、全体を MAX_CUE_CHARS 文字までにする。"""
     if len(kept) > MAX_CUE_LINES:
         kept = kept[:MAX_CUE_LINES - 1] + [" ".join(kept[MAX_CUE_LINES - 1:])]
     text = "\n".join(kept)
@@ -95,6 +100,28 @@ def load_subtitles(data: bytes, name: str) -> tuple[list[tuple[int, int, str]], 
         warnings.append(f"字幕が多すぎるので {MAX_CUES} 個までにしました / kept the first {MAX_CUES} of {len(cues)} subtitles: {name}")
         cues = cues[:MAX_CUES]
     return cues, warnings
+
+
+def edited_cues(rows) -> list | None:
+    """画面で直した字幕 [[始まり, 終わり, 文], ...] (ミリ秒) を、ファイルから読んだものと同じ決まりにそろえる。1 つも無ければ None。"""
+    cues = []
+    for row in rows:
+        try:
+            start, end, text = row
+            start, end = max(0, round(start)), round(end)
+        except (TypeError, ValueError):
+            continue
+        text = _fit([line.strip() for line in str(text).splitlines() if line.strip()])
+        if end > start and text:
+            cues.append((start, end, text))
+    cues.sort(key=lambda cue: cue[0])
+    return cues[:MAX_CUES] or None
+
+
+def trim_cues(cues, start: int, length: int) -> list:
+    """動画の start から length ミリ秒だけを使うときの字幕。その間に出るものだけを、切り出した動画の時刻にして返す。"""
+    kept = [(max(0, a - start), min(length, b - start), text) for a, b, text in cues]
+    return [(a, b, text) for a, b, text in kept if b > a]
 
 
 def find_subtitle_file(video: Path) -> Path | None:

@@ -1,0 +1,28 @@
+{
+  "name": "@ntk758/minecraft-video-engine",
+  "version": "0.1.0",
+  "description": "Play videos on blocks in Minecraft Bedrock add-ons: control Block & Image Video Player from your own scripts, decode its video data, and reuse its screen logic.",
+  "keywords": ["minecraft", "minecraft-bedrock", "bedrock", "addon", "script-api", "video"],
+  "license": "MIT",
+  "author": "ntk758",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player.git",
+    "directory": "packages/minecraft-video-engine"
+  },
+  "homepage": "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/tree/main/packages/minecraft-video-engine",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "sideEffects": false,
+  "files": ["index.js", "index.d.ts", "client.js", "decoder.js", "lib"],
+  "publishConfig": {
+    "access": "public"
+  }
+}

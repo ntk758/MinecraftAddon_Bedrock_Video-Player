@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="Enregistrement en jeu : le cinéma vu de l'extérieur, puis son écran vu depuis les sièges" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="Enregistrement en jeu : la scène de concert en plein air, avec ses arches lumineuses, lit une vidéo MMD" width="420">
+  <br>
+  <sub><b>Un cinéma ou une scène de concert en plein air avec une seule commande</b> (enregistrements en jeu, Windows 11, Minecraft 1.26.71) : <code>/badapple_img:stage cinema</code> et <code>/badapple_img:stage live</code> construisent la salle autour de l'écran, lisent votre vidéo et vous amènent à une place</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="Enregistrement en jeu : un bloc Projecteur affiche sur un mur une vidéo faite de blocs" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="Le bloc Moniteur posé sur un bureau lit des images réelles" width="420">
+  <br>
+  <sub><b>Blocs Projecteur et Moniteur</b> (enregistrés en jeu) : le Projecteur affiche une vidéo faite de blocs sur le mur qui lui fait face, et le Moniteur lit des vidéos sur un bureau (mode image). Le mur, le bureau et le décor ont été construits pour les images</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="Enregistrement en jeu : une danse MMD sous forme de figurine en vrais blocs" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="Enregistrement en jeu : une figurine MMD dans une vitrine, avec la caméra qui tourne autour" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="Enregistrement en jeu : une vidéo MMD rendue avec ombrage et contours" height="200">
@@ -69,9 +83,16 @@ La version contient aussi des exemples plus petits : `BlockVideoPlayer-sample-vX
 
 Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif (*Objets*) et vous en servir pour choisir et lire une vidéo sans commandes. Jusqu'à 16 écrans peuvent lire chacun leur propre vidéo ([système d'écrans](docs/SCREEN_SYSTEM.md), en japonais).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="De gauche à droite : les blocs Projecteur, Écran vidéo et Moniteur" width="560">
+  <br>
+  <sub>De gauche à droite : les blocs Projecteur, Écran vidéo et Moniteur</sub>
+</p>
+
 **B. Convertir votre propre vidéo dans le navigateur (sans installation, bêta)**
 - Ouvrez le [convertisseur web](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), choisissez des vidéos et cliquez sur *Créer le .mcaddon*. Il fonctionne sous Windows, Mac, Linux, sur Chromebook et sur téléphone, et vos vidéos ne quittent jamais le navigateur.
 - Les images (pixel art en blocs fixe), les clips de la caméra, les animations MagicaVoxel (`.vox`) et les modèles MMD avec une danse (`.pmx` + `.vmd`) fonctionnent aussi. Après la création, vous pouvez prévisualiser le rendu dans Minecraft à côté de l'original.
+- *Modifier* permet, avant la création, de couper une vidéo sur une frise, de choisir la forme de l'écran et d'écrire des sous-titres.
 - Il convertit uniquement sur le CPU, donc l'application Windows est plus rapide pour les longues vidéos. La page existe en 10 langues et ne compte que les ouvertures de page et les add-ons terminés (GoatCounter, sans cookies, sans noms de fichiers ni vidéos ; vous pouvez le désactiver sur la page).
 
 **C. Convertir sous Windows (plus rapide, plus d'options)**
@@ -108,6 +129,12 @@ Le showcase nécessite d'activer **les deux packs de comportement** (mode blocs 
 - **Ligne de commande** : `convert_image_mode.py` (figurine en vitrine), `scripts/render_mmd.py` (vidéo rendue), `scripts/mmd_to_vox.py` (figurine en blocs). Détails dans [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) (en japonais).
 - N'utilisez un modèle, une danse et une chanson que dans la limite des conditions de leurs auteurs. Le showcase utilise Alicia Solid (ニコニ立体ちゃん, [conditions](https://3d.nicovideo.jp/alicia/rule.html)), une danse de la CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu) et une musique créée pour cet add-on.
 
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="Enregistrement en jeu : une figurine MMD au maillage lisse danse sur un tapis rouge" width="480">
+  <br>
+  <sub>L'application Windows peut aussi créer une figurine au maillage lisse (mode image, enregistrement en jeu). Elle n'est pas dans le showcase</sub>
+</p>
+
 ## 🖼 Mode image
 
 Le mode image place les images de la vidéo dans le pack de ressources sous forme de planches de textures et les affiche sur une entité écran plate. C'est le client qui change d'image, donc la vidéo est lue jusqu'à 30 fps et aucun bloc n'est placé. Créez-le avec *Crée aussi l'add-on d'images (textures)* dans l'application Windows ou le convertisseur web, ou avec `convert_image_mode.py` ([docs/IMAGE_MODE.md](docs/IMAGE_MODE.md), en japonais). Il a été vérifié en jeu sur un PC Windows 11.
@@ -139,7 +166,9 @@ Le son est lu par morceaux de 4 secondes, donc après la réouverture d'un monde
 - 🪄 **Trompe-l'œil** : une figure peinte pour votre œil, qui paraît pleine d'où que vous la regardiez (exact pour un seul spectateur).
 - 🕺 **Danses MMD** en figurine en blocs, en figurine en vitrine ou en vidéo rendue.
 - 🖼 **Mode image** : une vidéo fluide en textures jusqu'à 30 fps.
-- 📺 **Bloc Écran vidéo** : placez jusqu'à 16 écrans, chacun avec sa propre vidéo, contrôlés depuis l'écran ou par commandes.
+- 📺 **Bloc Écran vidéo** : placez jusqu'à 16 écrans, chacun avec sa propre vidéo, contrôlés depuis l'écran ou par commandes. Le mode image a aussi un bloc **Moniteur**, un écran de PC gaming qui lit les vidéos dans son cadre.
+- 🎚 **Redstone et effets** : un Écran vidéo peut jouer tant qu'il reçoit un signal de redstone, éclairer la pièce aux couleurs de l'image, émettre des particules et lancer des commandes à des moments précis de la vidéo.
+- 🎬 **Cinéma et scène de concert** : construisez une salle autour d'un écran avec une seule commande, ou créez un fichier de monde (`.mcworld`) qui en contient déjà une.
 - 🧭 **Télécommande** : lecture, pause, arrêt, déplacement dans la vidéo, volume, vidéo suivante et précédente, liste des vidéos.
 - 🔓 **Ni triche ni options expérimentales** : seule l'API Script stable est utilisée.
 - 🌐 **10 langues** dans l'add-on, l'application Windows et le convertisseur web.
@@ -166,6 +195,9 @@ Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous).
 | `/badapple:film [speed] [seconds]` | Filme l'écran avec des mouvements de caméra prédéfinis ; relancez pour arrêter |
 | `/badapple:subtitles [on\|off]` | Affiche ou masque les sous-titres pour vous (tout le monde peut utiliser celle-ci) |
 | `/badapple:myvolume [0-100]` | Règle le volume de la vidéo pour vous seul, de 0 à 100 ; sans valeur, affiche le réglage actuel (tout le monde peut utiliser celle-ci) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Adapte la lecture aux appareils proches : `auto` (par défaut) redessine l'image moins souvent si un téléphone ou une console avec peu de mémoire est à proximité, `off` jamais |
+| `/badapple:stage cinema\|live [ID de vidéo]` | Construit devant vous un cinéma ou une scène de concert, avec un écran qui joue la vidéo. Il faut un terrain plat et dégagé |
+| `/badapple:sync` | Recale le son et l'image pour tout le monde, et affiche les TPS du serveur et le retard qu'avait l'image |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Contrôlent les blocs Écran vidéo par numéro, le plus proche ou tous, aussi depuis des blocs de commande ([commandes des écrans](docs/SCREEN_COMMANDS.md), en japonais) |
 
 **Mode image** (`/badapple_img:`)
@@ -185,6 +217,7 @@ Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous).
 | `/badapple_img:method a\|c` | Change la méthode d'affichage des images (`a` par défaut) |
 | `/badapple_img:mmdcamera` | Regarde depuis la caméra MMD ; relancez pour arrêter |
 | `/badapple_img:film [speed] [seconds]` | Filme l'écran avec des mouvements de caméra prédéfinis ; relancez pour arrêter |
+| `/badapple_img:stage cinema\|live [ID de vidéo]` | Construit devant vous un cinéma ou une scène de concert et lit la vidéo sur son écran, agrandie jusqu'à 64 blocs de large. Il faut un terrain plat et dégagé |
 
 L'ancienne forme `/scriptevent badapple:setup` fonctionne toujours, avec les commandes de triche activées.
 
@@ -221,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - Licence MIT ([LICENSE](LICENSE)).
 - L'application Windows inclut FFmpeg (GPLv3, la version de gyan.dev). Sa licence et l'endroit où obtenir le code source sont dans `ffmpeg-license/` à côté de l'EXE ; le code source de FFmpeg est joint à la release.
-- Images d'aperçu : [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) et [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- Images d'aperçu : [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) et [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD du showcase : Alicia Solid (ニコニ立体ちゃん, [conditions](https://3d.nicovideo.jp/alicia/rule.html)) ; l'add-on contient seulement ce qui a été créé à partir du modèle, pas le fichier du modèle. Danse : la CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

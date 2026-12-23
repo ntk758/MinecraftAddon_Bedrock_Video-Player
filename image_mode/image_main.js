@@ -19,7 +19,7 @@ import { filmDuration, filmPose } from "./film_shots.js";
 // 時計と音声のチャンクの計算 (スクリーンブロックの画面 image_screens.js と同じ決まり)
 import { advancePlayMs, alignToChunk, chunkToPlay, clampFrame, frameAt } from "./image_clock.js";
 // スクリーンブロック (<名前空間>:video_screen) の画面。そちらのエンティティ (タグ付き) は、ここの片付けで消さない
-import { isBlockScreenEntity } from "./image_screens.js";
+import { isBlockScreenEntity, runStage } from "./image_screens.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -223,6 +223,8 @@ function removeScreen() {
 function removeStrayScreens(dimension) {
   try {
     for (const entity of dimension.getEntities({ families: [SCREEN_FAMILY] })) {
+      // family はどの画像モードのアドオンも同じなので、ほかのアドオンの画面は名前空間で見分けて残す
+      if (!entity.typeId.startsWith(`${NAMESPACE}:screen_`)) continue;
       if (entity.id !== state.entityId && !isBlockScreenEntity(entity)) entity.remove();
     }
   } catch (e) { /* 読めない */ }
@@ -763,6 +765,7 @@ function runAction(action, args, player) {
     case "remote": showRemote(player); break;
     case "mmdcamera": toggleCamera(player); break;
     case "film": toggleFilm(player, args); break;
+    case "stage": runStage(args, player); break;
     default: break;
   }
 }
@@ -998,7 +1001,8 @@ world.afterEvents.playerSpawn?.subscribe((event) => {
 
 system.afterEvents.scriptEventReceive.subscribe((event) => {
   const prefix = `${NAMESPACE}:`;
-  if (!event.id.startsWith(prefix)) return;
+  // <名前空間>:event は、スクリーンの変化をほかのアドオンへ知らせるもの (screen_links.js)。自分にも届くので、操作にしない
+  if (!event.id.startsWith(prefix) || event.id === `${prefix}event`) return;
   runAction(event.id.slice(prefix.length), event.message ?? "",
     event.sourceEntity?.typeId === "minecraft:player" ? event.sourceEntity : undefined);
 });
@@ -1022,6 +1026,7 @@ const COMMANDS = [
   // (実機 2026-11-23。/list も同じ警告が出るが、v6.33.0 から公開しているので名前は変えない)
   ["mmdcamera", "Watch from the MMD camera (run again to stop)", null],
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
+  ["stage", "Build a venue around a screen in front of you and play a video (cinema or live, then a video ID)", "text"],
 ];
 
 // String の引数は 1 語だけなので、setup face align のように並べられるよう、文字の引数は TEXT_WORDS 個まで受ける

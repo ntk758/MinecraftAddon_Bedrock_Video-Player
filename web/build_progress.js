@@ -75,7 +75,8 @@
       this.start = now;
       this.videos = videos;
       this.current = null;
-      this.used = null;
+      this.leftOut = new Map(); // 始まらなかったので外した段階 (名前 → 段階)
+      this.used = {}; // 使った CPU/GPU (知らせた処理 → 名前)
       this.state = "calculating";
       this.percent = null;
       this.shown = null;
@@ -87,14 +88,27 @@
     // ---- 出来事
     find(id) { return this.stages.find((s) => s.id === id) ?? null; }
 
+    /** もう来ないと見て外した段階が、思っていた順番より後に始まった: 今の段階の次に戻す (時間を、ほかの段階の分にしない)。 */
+    bringBack(id) {
+      const stage = this.leftOut.get(id) ?? null;
+      if (stage) {
+        this.leftOut.delete(id);
+        const after = this.stages.findLastIndex((s) => s === this.current || s.ended !== undefined);
+        this.stages.splice(after + 1, 0, stage);
+      }
+      return stage;
+    }
+
     begin(id, now) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.bringBack(id);
       if (!stage || stage.ended !== undefined) return;
       if (this.current && this.current !== stage) this.end(this.current.id, now);
       // 前に並べた段階のうち、始まらなかったもの (音声の無い動画の音声など) は、もう来ないので外す。別の動画の分は残す
       const place = this.stages.indexOf(stage);
-      this.stages = this.stages.filter((s, i) => i >= place || s.began !== undefined || s.since !== undefined
+      const kept = this.stages.filter((s, i) => i >= place || s.began !== undefined || s.since !== undefined
         || (stage.video !== null && s.video !== stage.video));
+      for (const s of this.stages) if (!kept.includes(s)) this.leftOut.set(s.id, s);
+      this.stages = kept;
       // 裏で先に始まっていた仕事 (background) は、その時から数える
       stage.began = stage.since ?? now;
       stage.samples = [[stage.began, 0]];
@@ -108,7 +122,7 @@
     }
 
     report(id, done, total, now) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.leftOut.get(id);
       if (!stage || stage.ended !== undefined) return;
       if (stage !== this.current) this.begin(id, now);
       if (total) {
@@ -133,26 +147,31 @@
 
     /** 作り始めた後に分かったこと (量・条件) を入れる。数えた量があれば、そちらを使う。 */
     update(id, changes) {
-      const stage = this.find(id);
+      const stage = this.find(id) ?? this.leftOut.get(id);
       if (stage && stage.ended === undefined && (stage.samples?.length ?? 0) < 2) {
         Object.assign(stage, changes);
-        if (this.used !== null) this.device(this.used);
+        this.nameDevice(stage);
       }
     }
 
-    /** 実際に使った CPU/GPU。条件の最後が "-" (関係ない) でない段階を、その条件にする。 */
-    device(name) {
-      this.used = name;
-      for (const stage of this.stages) {
-        const cut = stage.key.lastIndexOf("|");
-        if (cut > 0 && stage.key.slice(cut + 1) !== "-") stage.key = `${stage.key.slice(0, cut)}|${name}`;
-      }
+    /** 処理 source が実際に使った CPU/GPU。その処理の、まだ終わっていない段階の条件に入れる。 */
+    device(name, source = "convert") {
+      this.used[source] = name;
+      for (const stage of this.stages) this.nameDevice(stage);
+    }
+
+    /** 条件の最後が "-" (関係ない) でなければ、使った CPU/GPU にする。 */
+    nameDevice(stage) {
+      const name = this.used[stage.device_from ?? "convert"];
+      const cut = stage.key.lastIndexOf("|");
+      if (name && stage.ended === undefined && cut > 0 && stage.key.slice(cut + 1) !== "-") stage.key = `${stage.key.slice(0, cut)}|${name}`;
     }
 
     /** 作れなかった動画の残りの段階を外す。 */
     dropVideo(video) {
       if (this.current && this.current.video === video) this.current = null;
       this.stages = this.stages.filter((s) => s.video !== video || s.ended !== undefined);
+      for (const [id, s] of this.leftOut) if (s.video === video) this.leftOut.delete(id);
     }
 
     finish(now) { this.close("done", now); }
@@ -340,7 +359,7 @@
   const RATES = {
     seek: [0.022, 0.000038], // 動画のコマを 1 枚出す (元の映像の 1000 画素あたり)
     image_png: [0, 0.00006], audio: [0.018, 0], python: [4, 0],
-    analyze_auto: [0.0075, 0.0001], analyze: [0.0004, 0.00007], convert: [0.012, 0.004], convert_vox: [0.005, 0.0005],
+    analyze_auto: [0.0075, 0.0001], analyze: [0.0004, 0.00007], convert: [0.007, 0.0024], convert_vox: [0.005, 0.0005],
     mmd: [0.07, 0], mmd_voxels: [0.08, 0], check: [0.003, 0.0006], check_volume: [0.003, 0.0005], check_vox: [0.002, 0.00015],
     assemble: [0.0003, 0],
     image: [0.0008, 0.00002], image_sheets: [0.0002, 0.00016], image_sheets_best: [0.0002, 0.0007],
@@ -427,6 +446,9 @@
     });
     const [imageWidth, imageHeight] = full.length ? [plan?.width ?? 512, plan?.height ?? Math.round((512 * s.height) / s.width)]
       : [s.width, s.height];
+    // 小さい端末用の絵も入れるときは、同じコマから小さい順に 2 回作る。大きさは予算 (plan.sizes) が決まるまで、小さいほうを半分と見込む
+    const imageSizes = !full.length ? [[imageWidth, imageHeight]] : plan?.sizes?.map(([, width, height]) => [width, height])
+      ?? (s.imageBothTiers ? [[Math.round(imageWidth / 2), Math.round(imageHeight / 2)]] : []).concat([[imageWidth, imageHeight]]);
     for (const item of full) {
       add(`${item.id}:image_frames`, "image_frames", imageCounts[pictures.indexOf(item)],
           seekRate(item.source) + rate("image_png", imageWidth * imageHeight),
@@ -471,11 +493,16 @@
     add("assemble", "assemble", checked, rate("assemble"), key("assemble", kind, screenSize));
     if (pictures.length) {
       const total = imageCounts.some((count) => count === null) ? null : imageCounts.reduce((sum, count) => sum + count, 0);
-      const area = imageWidth * imageHeight;
-      const size = `${imageWidth}x${imageHeight}`;
-      add("image:frames", "image", total, rate("image", area), key("image", full.length ? "full" : "-", size));
-      add("image:sheets", "image_sheets", total, rate(s.imagePngOptimize ? "image_sheets_best" : "image_sheets", area),
-          key("image_sheets", s.imagePngOptimize ? "best" : "-", size));
+      for (let round = 0; round < (s.imageBothTiers ? 2 : 1); round++) {
+        // 1 つの大きさで足りると分かった後も 2 回目の段階は残っているので、量を 0 にする
+        const [width, height] = imageSizes[round] ?? imageSizes[0];
+        const units = round < imageSizes.length ? total : 0;
+        const size = `${width}x${height}`;
+        const name = round ? `image:${round + 1}` : "image";
+        add(`${name}:frames`, "image", units, rate("image", width * height), key("image", full.length ? "full" : "-", size));
+        add(`${name}:sheets`, "image_sheets", units, rate(s.imagePngOptimize ? "image_sheets_best" : "image_sheets", width * height),
+            key("image_sheets", s.imagePngOptimize ? "best" : "-", size));
+      }
     }
     return stages;
   }

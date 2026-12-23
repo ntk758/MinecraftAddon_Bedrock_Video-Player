@@ -142,6 +142,53 @@ def test_an_image_only_build_tells_the_image_mode_commands(tmp_path):
     assert "/badapple:" not in guide
 
 
+def test_an_image_only_build_reports_why_it_failed(tmp_path, monkeypatch):
+    """画像モードのアドオンだけを作るとき、失敗したら本当の理由を伝える (前は「画像モードでは作れる動画がありません」)。"""
+    import convert_image_mode
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("the model is broken")
+
+    monkeypatch.setattr(convert_image_mode, "build", broken)
+    (kind, text), log = build(Headless(), [entry(tmp_path, figure=True, rendered=False, block=False)],
+                              tmp_path / "out.mcaddon")
+    assert kind == "error" and "the model is broken" in text, log
+
+
+@needs_ffmpeg
+def test_a_failed_image_addon_is_told_in_the_finish_message(tmp_path, monkeypatch):
+    """ブロックモードはできて画像モードだけ失敗したとき、できたときの知らせにも書く (前は処理ログの途中だけ)。"""
+    import convert_image_mode
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("the model is broken")
+
+    monkeypatch.setattr(convert_image_mode, "build", broken)
+    app = Headless()
+    (kind, text), log = build(app, [entry(tmp_path, figure=True, rendered=False, block=True)], tmp_path / "out.mcaddon")
+    assert kind == "success" and "the model is broken" in text and "badapple_img" not in text, log
+    assert app.building_guide["extra"] == []
+    # 次の作成には持ち越さない
+    (_, text), _ = build(app, [entry(tmp_path, figure=False, rendered=False, block=True)], tmp_path / "out.mcaddon")
+    assert "the model is broken" not in text
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("combine", [False, True])
+def test_a_build_with_both_modes_tells_both_commands(tmp_path, combine):
+    """ブロックモードと画像モードの両方を作ったら、画像モードのコマンドも知らせと案内に出す (前は処理ログの途中だけ)。"""
+    output = tmp_path / "out.mcaddon"
+    app = Headless()
+    app.image_combine_var = _Var(combine)
+    (kind, text), log = build(app, [entry(tmp_path, figure=True, rendered=False, block=True)], output)
+    assert kind == "success", log
+    app.last_output, app.last_guide = output, app.building_guide
+    file = output if combine else tmp_path / f"out{gui.IMAGE_MODE_SUFFIX}.mcaddon"
+    for shown in (text, gui.PackBuilderApp.play_guide_text(app)):
+        assert "/badapple:setup" in shown and "/badapple_img:setup" in shown and str(file) in shown
+    assert file.is_file()
+
+
 @needs_ffmpeg
 def test_a_still_image_is_left_out_of_image_mode_and_the_rest_is_built(tmp_path):
     """前は画像モードの変換が 1 枚の画像を読めず、「動画の長さを読めませんでした」で画像モードのアドオン全体が

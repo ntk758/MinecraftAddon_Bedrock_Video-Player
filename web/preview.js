@@ -14,7 +14,7 @@ const Preview = (() => {
   let drawn = -1;
   let loopId = 0;
   let ownClock = null; // 元の動画が無いときの再生: { start (ms), offset (秒) }
-  let sourceUrls = new Map(); // 動画 ID → 元の動画の URL
+  let sources = new Map(); // 動画 ID → 元の動画 { url, start, length } (start・length は変換した範囲。web/clip_edit.js の range)
 
   /** frame 番目の絵を canvas に描く (同じ番号なら描かない)。 */
   function draw(frame) {
@@ -32,8 +32,13 @@ const Preview = (() => {
   function tick() {
     if (current) {
       const source = $("previewSource");
-      if (sourceUrls.has(current.id)) {
-        draw(frameAt(source.currentTime));
+      const clip = sources.get(current.id);
+      if (clip) {
+        // 変換した範囲だけを再生する (編集で切り出した動画で、右のブロックが左の動画より切り出した分だけ先を出していた)
+        const { time, before, ended } = ClipEdit.playback(clip, source.currentTime);
+        if (before && !source.seeking) source.currentTime = clip.start;
+        if (ended && !source.paused) source.pause();
+        draw(frameAt(time));
       } else if (ownClock) {
         const seconds = ownClock.offset + (performance.now() - ownClock.start) / 1000;
         const length = current.count / current.fps;
@@ -80,12 +85,12 @@ const Preview = (() => {
     ownClock = null;
     const source = $("previewSource");
     source.pause();
-    const url = sourceUrls.get(current.id);
-    $("previewSourceBox").hidden = !url;
-    $("previewPlay").hidden = Boolean(url);
-    if (url) {
-      if (source.src !== url) source.src = url;
-      source.currentTime = 0;
+    const clip = sources.get(current.id);
+    $("previewSourceBox").hidden = !clip;
+    $("previewPlay").hidden = Boolean(clip);
+    if (clip) {
+      if (source.src !== clip.url) source.src = clip.url;
+      source.currentTime = clip.start;
     } else {
       source.removeAttribute("src");
       source.load();
@@ -94,11 +99,14 @@ const Preview = (() => {
     refreshText();
   }
 
-  /** プレビューを見せる。list は worker.js の previews、videos は app.js の動画の一覧 (元の動画の URL を引く)。 */
-  async function show(list, videos) {
+  /**
+   * プレビューを見せる。list は worker.js の previews、videos は app.js の動画の一覧 (元の動画の URL を引く)、
+   * rangeOf(動画) は変換した範囲 { start, length }。
+   */
+  async function show(list, videos, rangeOf) {
     if (!codec) codec = await import("./app/codec.js");
     items = list.map(({ id, title, frameData, ...spec }) => ({ id, title, frameData, spec, player: null }));
-    sourceUrls = new Map(videos.filter((v) => v.url).map((v) => [v.id, v.url]));
+    sources = new Map(videos.filter((v) => v.url).map((v) => [v.id, { url: v.url, ...rangeOf(v) }]));
     const selectBox = $("previewSelect");
     selectBox.innerHTML = "";
     for (const p of items) {
@@ -130,5 +138,8 @@ const Preview = (() => {
     });
   }
 
-  return { show, hide, refreshText, frameAt: (seconds) => (current ? frameAt(seconds) : 0) };
+  /** 選んでいる元の動画の、変換した範囲 { start, length } (元の動画が無ければ null)。操作の帯 (web/ui.js) が使う。 */
+  const clip = () => (current && sources.get(current.id)) || null;
+
+  return { show, hide, refreshText, clip, frameAt: (seconds) => (current ? frameAt(seconds) : 0) };
 })();

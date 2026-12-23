@@ -206,7 +206,7 @@
           <p id="usageNone" data-i18n="web.privacy_sent_none">Nothing.</p>
         </div>
       </div>
-      <p class="perf-note"><i data-lucide="cpu" class="icon" aria-hidden="true"></i><span data-i18n="web.howto_note">The first time, the page loads Python for the converter (about 20 MB), which takes a while.</span>
+      <p class="perf-note"><i data-lucide="cpu" class="icon" aria-hidden="true"></i><span data-i18n="web.howto_note">The first time, the page loads Python for the converter (about 30 MB), which takes a while.</span>
         <a href="https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest" rel="noopener" data-i18n="web.perf_windows">Get the Windows app</a></p>
     </div>
   </section>
@@ -230,6 +230,74 @@
               <span class="drop-formats">MP4, WebM, MOV, PNG, JPEG, WebP, GIF, MP3, WAV, OGG, M4A, .vox</span>
             </label>
             <ul id="videoList" class="file-list" aria-live="polite"></ul>
+            <!-- 編集: 切り出し・画面の形・字幕 (web/timeline.js)。一覧の「編集」で開く -->
+            <section id="clipEditor" class="clip" aria-labelledby="clipTitle" hidden>
+              <header class="clip-head">
+                <h4 id="clipTitle" tabindex="-1"></h4>
+                <button type="button" id="clipReset" class="button button-quiet" data-i18n="web.clip_reset">Undo edits</button>
+                <button type="button" id="clipClose" class="icon-button" aria-label="Close" data-i18n-title="web.clip_close"><i data-lucide="x" class="icon" aria-hidden="true"></i></button>
+              </header>
+              <p id="clipStatus" class="hint" role="status"></p>
+              <div id="clipBody" class="clip-body">
+                <div class="clip-picture">
+                  <figure class="clip-stage"><canvas id="clipCanvas" width="1" height="1"></canvas><figcaption id="clipCaption" class="clip-caption" hidden></figcaption></figure>
+                  <div class="clip-options">
+                    <div class="field"><span class="field-label" id="clipAspectLabel" data-i18n="web.clip_aspect">Screen shape</span>
+                      <div class="segmented segmented-grid" id="clipAspect" role="radiogroup" aria-labelledby="clipAspectLabel">
+                        <button type="button" role="radio" data-value="source" data-i18n="web.clip_aspect_source">Same as video</button>
+                        <button type="button" role="radio" data-value="16:9">16:9</button>
+                        <button type="button" role="radio" data-value="4:3">4:3</button>
+                        <button type="button" role="radio" data-value="1:1">1:1</button>
+                        <button type="button" role="radio" data-value="9:16">9:16</button>
+                      </div></div>
+                    <div class="field"><span class="field-label" id="clipFitLabel" data-i18n="web.clip_fit">Picture in the screen</span>
+                      <div class="segmented" id="clipFit" role="radiogroup" aria-labelledby="clipFitLabel">
+                        <button type="button" role="radio" data-value="contain" data-i18n="web.clip_fit_contain">Show all of it</button>
+                        <button type="button" role="radio" data-value="cover" data-i18n="web.clip_fit_cover">Fill, crop the edges</button>
+                      </div></div>
+                    <p id="clipSize" class="hint"></p>
+                  </div>
+                </div>
+                <div class="clip-play">
+                  <button type="button" id="clipPlay" class="icon-button" aria-label="Play"><i data-lucide="play" class="icon i-play" aria-hidden="true"></i><i data-lucide="pause" class="icon i-pause" aria-hidden="true"></i></button>
+                  <span id="clipTime" class="clip-time"></span>
+                </div>
+                <div class="clip-timeline">
+                  <div id="clipTrack" class="clip-track">
+                    <canvas id="clipStrip" class="clip-strip" aria-hidden="true"></canvas>
+                    <span id="clipBefore" class="clip-shade clip-shade-before"></span>
+                    <span id="clipAfter" class="clip-shade clip-shade-after"></span>
+                    <span id="clipPlayhead" class="clip-playhead" role="slider" tabindex="0" aria-label="Position"></span>
+                    <span id="clipStartHandle" class="clip-handle clip-handle-start" role="slider" tabindex="0" aria-label="Start"></span>
+                    <span id="clipEndHandle" class="clip-handle clip-handle-end" role="slider" tabindex="0" aria-label="End"></span>
+                  </div>
+                  <div id="clipCues" class="clip-cues" aria-hidden="true"></div>
+                </div>
+                <div class="clip-range">
+                  <label class="field"><span class="field-label" data-i18n="web.clip_start">Start (s)</span><input type="number" id="clipStart" step="any" inputmode="decimal"></label>
+                  <label class="field"><span class="field-label" data-i18n="web.clip_end">End (s)</span><input type="number" id="clipEnd" step="any" inputmode="decimal"></label>
+                  <p id="clipLength" class="hint"></p>
+                </div>
+                <div class="clip-subtitles">
+                  <div class="clip-subtitles-head">
+                    <strong data-i18n="web.clip_subtitles">Subtitles</strong>
+                    <div id="cueNav" class="clip-cue-nav" hidden>
+                      <button type="button" id="cuePrev" class="icon-button cue-prev"><i data-lucide="chevron-down" class="icon" aria-hidden="true"></i></button>
+                      <span id="cueCount"></span>
+                      <button type="button" id="cueNext" class="icon-button cue-next"><i data-lucide="chevron-down" class="icon" aria-hidden="true"></i></button>
+                    </div>
+                    <button type="button" id="cueAdd" class="button button-ghost" data-i18n="web.clip_cue_add">Add at this time</button>
+                  </div>
+                  <p id="cueNone" class="hint" data-i18n="web.clip_cue_none">No subtitles yet.</p>
+                  <div id="cueForm" class="clip-cue-form" hidden>
+                    <label class="field clip-cue-text"><span class="field-label" data-i18n="web.clip_cue_text">Text</span><textarea id="cueText" rows="2" maxlength="200"></textarea></label>
+                    <label class="field"><span class="field-label" data-i18n="web.clip_start">Start (s)</span><input type="number" id="cueStart" step="any" inputmode="decimal"></label>
+                    <label class="field"><span class="field-label" data-i18n="web.clip_end">End (s)</span><input type="number" id="cueEnd" step="any" inputmode="decimal"></label>
+                    <button type="button" id="cueRemove" class="button button-quiet" data-i18n="web.clip_cue_remove">Delete</button>
+                  </div>
+                </div>
+              </div>
+            </section>
             <div class="source-tools">
               <button type="button" id="cameraOpen" class="button button-ghost"><i data-lucide="camera" class="icon" aria-hidden="true"></i><span data-i18n="web.camera_open">Record with the camera</span></button>
             </div>
@@ -289,6 +357,7 @@
                     <div class="segmented segmented-grid" data-for="preset" role="radiogroup"></div>
                     <select id="preset">
                       <option value="" disabled>—</option>
+                      <option value="mobile" data-i18n="preset.mobile">Mobile &amp; Switch (64×36 / 10fps)</option>
                       <option value="light" data-i18n="preset.light">Light (64×64 / 20fps)</option>
                       <option value="standard" data-i18n="preset.standard">Standard (96×96 / 10fps)</option>
                       <option value="high" data-i18n="preset.high" selected>High (128×128 / 10fps)</option>
@@ -324,6 +393,7 @@
                         <option value="relief" data-i18n="mode.relief">3D relief (brightness = depth)</option>
                         <option value="extrude" data-i18n="mode.extrude">3D silhouette (bright parts extruded)</option>
                         <option value="inflate" data-i18n="mode.inflate">3D inflate (bright parts rounded)</option>
+                        <option value="person" data-i18n="mode.person">Cut out the person in 3D (AI)</option>
                       </select>
                     </label>
                     <label class="field"><span class="field-label"><span data-i18n="settings.depth">Depth (blocks)</span><button type="button" class="tip" data-i18n-title="web.tip_depth" title="How deep the 3D modes go."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></span>
@@ -376,6 +446,7 @@
                     </label>
                     <label class="switch"><input type="checkbox" id="imagePngOptimize"> <span data-i18n="image.png_optimize">Optimize PNG (smaller pack, slower)</span></label>
                     <label class="switch field-wide"><input type="checkbox" id="imageFullSize"> <span data-i18n="web.image_full_size">Make the image mode in high quality (takes longer)</span><button type="button" class="tip" data-i18n-title="web.image_full_size_hint" title="Picks the frame size the same way as the Windows version and reads the frames again. Needs more time and memory."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></label>
+                    <label class="switch field-wide depends" data-depends="imageFullSize"><input type="checkbox" id="imageBothTiers"> <span data-i18n="web.image_both_tiers">Add a smaller version for phones and consoles too</span><button type="button" class="tip" data-i18n-title="web.image_both_tiers_hint" title="For high quality only. Puts two picture sizes in one add-on, and each device picks the one that fits its memory. The add-on gets larger."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></label>
                   </div>
                 </div>
               </div>
@@ -407,6 +478,15 @@
                       <option value="legacy" data-i18n="web.target_legacy">1.21.80 to 1.26.0 (cheats needed)</option>
                     </select>
                   </label>
+                  <label class="field"><span class="field-label"><span data-i18n="world.label">World file (.mcworld)</span><button type="button" class="tip" data-i18n-title="web.tip_world" title="A flat creative world with the add-on already turned on. Open the file to import it; the venue is built and the first video plays when you enter."><i data-lucide="info" class="icon" aria-hidden="true"></i></button></span>
+                    <select id="worldFile">
+                      <option value="off" data-i18n="world.off">Don't make one</option>
+                      <option value="cinema" data-i18n="world.cinema">With a cinema</option>
+                      <option value="live" data-i18n="world.live">With a live stage</option>
+                      <option value="none" data-i18n="world.none">Flat world only</option>
+                    </select>
+                  </label>
+                  <p id="worldLegacy" class="hint" data-i18n="web.world_legacy" hidden>World files need 1.26.10 or newer.</p>
                 </div>
               </div>
 
@@ -457,6 +537,10 @@
               <div class="file-result" id="imageResult" hidden>
                 <div class="file-meta"><span class="file-name" id="imageDownloadName"></span><span class="file-size" id="imageDownloadSize"></span></div>
                 <a id="imageDownload" class="button button-ghost button-download" hidden><i data-lucide="download" class="icon" aria-hidden="true"></i><span data-i18n="web.image_download">Download the image-mode add-on</span></a>
+              </div>
+              <div class="file-result" id="worldResult" hidden>
+                <div class="file-meta"><span class="file-name" id="worldDownloadName"></span><span class="file-size" id="worldDownloadSize"></span></div>
+                <a id="worldDownload" class="button button-ghost button-download" hidden><i data-lucide="download" class="icon" aria-hidden="true"></i><span data-i18n="web.world_download">Download the world</span></a>
               </div>
             </div>
             <details class="disclosure log-box" id="logBox">
@@ -534,6 +618,8 @@
 <script src="mp4audio.js"></script>
 <script src="subtitle_match.js"></script>
 <script src="list_rules.js"></script>
+<script src="clip_edit.js"></script>
+<script src="cutout.js"></script>
 <script src="audio_only.js"></script>
 <script src="block_preview.js"></script>
 <script src="preview.js"></script>
@@ -544,6 +630,7 @@
 <script src="build_progress.js"></script>
 <script src="vendor/lucide/icons.js"></script>
 <script src="ui.js"></script>
+<script src="timeline.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

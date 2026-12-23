@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -16,6 +17,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
+from block_models import KINDS, geometry, texture as block_texture
 from gui_i18n import FALLBACK_LANGUAGE, LOCALES, MINECRAFT_LOCALES, addon_lang_files
 from mvcodec.fileio import write_file_atomic  # noqa: F401 (前からこのモジュールにあった名前。GUI・画像モードが使う)
 from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, clean_title, pack_name_problem
@@ -25,17 +27,20 @@ APP_DIR = Path(__file__).resolve().parent
 MANIFEST = APP_DIR / "manifest.json"
 MAIN_SCRIPT = APP_DIR / "main.js"
 CODEC_SCRIPT = APP_DIR / "codec.js"
-# スクリーンの管理 (複数のスクリーン) と、スクリーンブロックの操作画面。main.js が import する
-SCREEN_SYSTEM_SCRIPT = APP_DIR / "screen_system.js"
-SCREEN_UI_SCRIPT = APP_DIR / "screen_ui.js"
 # アドオンの scripts/ に入れるファイル (テストもこの一覧でモックの作業フォルダに並べる)
-FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
-ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js")
+# main.js と screen_system.js がいつも import するもの。旧版向けの出力にも入れる
+SHARED_SCRIPTS = ("screen_system.js", "film_shots.js", "playback_tuning.js", "screen_events.js", "screen_effects.js")
+# スクリーンブロックのときだけ import するもの (main.js の legacy:screen_imports の範囲)
+# 会場 (映画館・ライブの舞台)。画像モードのパック (convert_image_mode.py) にも入れる
+STAGE_SCRIPTS = ("world_area.js", "stage_runner.js", "stage_builder.js", "venue_shapes.js", "venue_cinema.js", "venue_live.js")
+SCREEN_BLOCK_SCRIPTS = ("screen_ui.js", "screen_links.js", "block_colors.js", *STAGE_SCRIPTS)
+ADDON_SCRIPTS = ("main.js", "codec.js", *SHARED_SCRIPTS, *SCREEN_BLOCK_SCRIPTS)
 # main.js にこの印があれば、スクリーンブロック (BP/blocks・テクスチャ・ブロック名) も入れる。旧版向けの出力
 # (legacy_target.py) は印の範囲ごと消すので、ブロックも入れない (カスタムコンポーネント V2 は Script API 2.x から)
 SCREEN_BLOCK_MARKER = "// <legacy:screens>"
-# カスタムブロックの定義の版 (カスタムコンポーネント V2 を書ける版)。アドオンの min_engine_version (1.26.10) より古い
-SCREEN_BLOCK_FORMAT = "1.21.90"
+# カスタムブロックの定義の版。minecraft:redstone_consumer を実験なしで使えるのは 1.26.0 から (Microsoft の Update 1.26.0)。
+# アドオンの min_engine_version (1.26.10) より古い
+SCREEN_BLOCK_FORMAT = "1.26.0"
 # スクリーンブロックのレシピの定義の版 (Microsoft の Troubleshooting Add-Ons にある minecraft:recipe_shaped の例と同じ)
 RECIPE_FORMAT = "1.21.40"
 
@@ -197,39 +202,84 @@ def _png_rgba(pixels: list[list[tuple[int, int, int, int]]]) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
-def screen_block_textures() -> dict[str, bytes]:
-    """スクリーンブロックのテクスチャ (16x16)。side は横 4 面 (画面と再生の印)、top は上と下。"""
-    frame, screen = (0x3A, 0x3A, 0x3A, 255), (0x10, 0x1A, 0x26, 255)
-    play, stand = (0x39, 0xC5, 0xE0, 255), (0x55, 0x55, 0x55, 255)
-    side = [[frame] * 16 for _ in range(16)]
-    for y in range(2, 13):
-        for x in range(2, 14):
-            side[y][x] = screen
-    for i, y in enumerate(range(4, 11)):
-        for x in range(7, 7 + min(i, 6 - i) + 1):
-            side[y][x] = play
-    for y in (14, 15):
-        side[y] = [stand] * 16
-    edge, face = (0x4A, 0x4A, 0x4A, 255), (0x2E, 0x2E, 0x2E, 255)
-    top = [[edge if x in (0, 15) or y in (0, 15) else face for x in range(16)] for y in range(16)]
-    return {"side": _png_rgba(side), "top": _png_rgba(top)}
-
-
-def projector_block_textures() -> dict[str, bytes]:
-    """プロジェクターのテクスチャ (16x16)。side は横 4 面 (レンズ。向きで面を変えないので 4 面とも同じ)、top は上と下。"""
-    body, rim, lens, glint = (0x5A, 0x5A, 0x60, 255), (0x2A, 0x2A, 0x2E, 255), (0x1C, 0x3C, 0x5C, 255), (0xB8, 0xE8, 0xF8, 255)
-    side = [[body] * 16 for _ in range(16)]
+def _round_texture(alpha) -> bytes:
+    """白い粒の絵 (16x16)。alpha(真ん中からの距離 0〜1) が不透明度 (0〜1)。色は粒の定義で付ける。"""
+    rows = []
     for y in range(16):
-        for x in range(16):
-            d2 = (x - 7.5) ** 2 + (y - 7.5) ** 2
-            if d2 <= 5.5 ** 2:
-                side[y][x] = rim if d2 > 4.2 ** 2 else lens
-    for x, y in ((6, 5), (5, 6), (6, 6)):
-        side[y][x] = glint
-    edge, face, vent = (0x4A, 0x4A, 0x50, 255), (0x3A, 0x3A, 0x40, 255), (0x22, 0x22, 0x26, 255)
-    top = [[edge if x in (0, 15) or y in (0, 15) else (vent if y % 3 == 0 and 3 <= x <= 12 else face) for x in range(16)]
-           for y in range(16)]
-    return {"side": _png_rgba(side), "top": _png_rgba(top)}
+        distances = [min(1.0, math.hypot(x - 7.5, y - 7.5) / 8) for x in range(16)]
+        rows.append([(255, 255, 255, round(255 * max(0.0, min(1.0, alpha(d))))) for d in distances])
+    return _png_rgba(rows)
+
+
+def _sparkle_texture() -> bytes:
+    """きらめきの絵 (16x16)。真ん中が明るい十字の光。"""
+    rows = []
+    for y in range(16):
+        across = [(abs(x - 7.5) / 8, abs(y - 7.5) / 8) for x in range(16)]
+        rows.append([(255, 255, 255, round(255 * max(0.0, 1 - 9 * a * b - max(a, b)))) for a, b in across])
+    return _png_rgba(rows)
+
+
+def _particle(identifier: str, texture: str, material: str, lifetime, size, color: list, speed=0, direction=None,
+              acceleration=None) -> dict:
+    """粒を 1 つ出して終わる粒の定義 (Microsoft の Smoke_particle の例と同じ形)。出す場所と数は screen_links.js が決める。"""
+    components = {
+        "minecraft:emitter_rate_instant": {"num_particles": 1},
+        "minecraft:emitter_lifetime_once": {"active_time": 1},
+        "minecraft:emitter_shape_point": {"direction": direction or [0, 1, 0]},
+        "minecraft:particle_initial_speed": speed,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": lifetime},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": acceleration or [0, 0, 0]},
+        "minecraft:particle_appearance_billboard": {
+            "size": size, "facing_camera_mode": "lookat_xyz",
+            "uv": {"texture_width": 16, "texture_height": 16, "uv": [0, 0], "uv_size": [16, 16]},
+        },
+        "minecraft:particle_appearance_tinting": {"color": color},
+    }
+    return {"format_version": "1.10.0", "particle_effect": {
+        "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
+        "components": components}}
+
+
+def screen_particle_files(namespace: str) -> dict:
+    """スクリーンの演出の粒 (screen_links.js が <接頭辞>:ambient_glow と <接頭辞>:fx_<種類> を出す) の定義と絵。"""
+    age = "variable.particle_age / variable.particle_lifetime"
+    fade = f"math.sin(180 * {age})"  # 出るときも消えるときも、ゆっくり
+    drift = ["math.random(-1, 1)", 1, "math.random(-1, 1)"]
+    kinds = {
+        # 画面の平均の色の、ぼんやりした光。色は variable.color.r / g / b で受け取る (MolangVariableMap.setColorRGB)
+        "ambient_glow": (_round_texture(lambda d: (1 - d) ** 2), dict(
+            material="particles_add", lifetime=1.6, size=[1.1, 1.1],
+            color=["variable.color.r", "variable.color.g", "variable.color.b", f"0.35 * {fade}"])),
+        "fx_sparkle": (_sparkle_texture(), dict(
+            material="particles_add", lifetime="math.random(0.6, 1.2)", size=[f"0.18 * {fade}", f"0.18 * {fade}"],
+            color=[1, 0.95, 0.7, fade], speed=0.3, direction=drift)),
+        "fx_smoke": (_round_texture(lambda d: 0.8 * (1 - d)), dict(
+            material="particles_blend", lifetime="math.random(1.5, 2.5)", size=[f"0.3 + 0.4 * {age}", f"0.3 + 0.4 * {age}"],
+            color=[0.8, 0.8, 0.85, f"0.35 * (1 - {age})"], speed=0.25, direction=drift, acceleration=[0, 0.15, 0])),
+        "fx_bubble": (_round_texture(lambda d: 0 if d >= 1 else 0.15 + max(0, 1 - abs(d - 0.8) * 6)), dict(
+            material="particles_blend", lifetime="math.random(1.5, 3)", size=[0.12, 0.12],
+            color=[0.75, 0.92, 1, 0.8], speed=0.35, direction=drift, acceleration=[0, 0.3, 0])),
+    }
+    files = {}
+    for kind, (png, look) in kinds.items():
+        texture = f"textures/particle/{namespace}_{kind}"
+        files[f"RP/{texture}.png"] = png
+        files[f"RP/particles/{namespace}_{kind}.json"] = json.dumps(
+            _particle(f"{namespace}:{kind}", texture, **look), ensure_ascii=False, indent=2) + "\n"
+    return files
+
+
+def with_spatial_sounds(sound_definitions: dict) -> dict:
+    """音の定義に、位置のある音 (<ID>.pos。同じファイル) を足したもの。スクリーンの「位置のある音」だけが使う。
+
+    ui の音には位置が無いので、record で鳴らす。画面からの距離で音を小さくするのは main.js なので、main.js が音を置く
+    距離 (screen_effects.js の SOUND_REACH) までは、ゲームでは小さくならないようにする。"""
+    result = dict(sound_definitions)
+    for key, definition in sound_definitions.items():
+        if not key.endswith(".pos"):
+            result[f"{key}.pos"] = {**definition, "category": "record", "min_distance": 16.0, "max_distance": 64.0}
+    return result
 
 
 def projector_block_recipe(block_id: str) -> dict:
@@ -272,8 +322,38 @@ def screen_block_recipe(block_id: str) -> dict:
     }
 
 
-def _screen_like_block(block_id: str, namespace: str, side: str, top: str, map_color: str) -> dict:
-    """スクリーンブロックとプロジェクターの定義 (同じカスタムコンポーネント・向き・形。テクスチャと色だけ違う)。"""
+def monitor_block_recipe(block_id: str) -> dict:
+    """モニターの作業台のレシピ (鉄インゴット 5・板ガラス 1・レッドストーン 1)。"""
+    return {
+        "format_version": RECIPE_FORMAT,
+        "minecraft:recipe_shaped": {
+            "description": {"identifier": block_id},
+            "tags": ["crafting_table"],
+            "pattern": ["IPI", "IRI", " I "],
+            "key": {
+                "I": {"item": "minecraft:iron_ingot"},
+                "P": {"item": "minecraft:glass_pane"},
+                "R": {"item": "minecraft:redstone"},
+            },
+            "unlock": [{"item": "minecraft:iron_ingot"}],
+            "result": {"item": block_id, "count": 1},
+        },
+    }
+
+
+# minecraft:cardinal_direction (置いた人が見ていた方向) → 形の手前 (-z = 北) をその方向へ向ける回し方。
+# Microsoft の multi_block・placement_direction の例と同じ
+FACING_TURNS = {"north": 0, "west": 90, "south": 180, "east": 270}
+
+
+def _screen_like_block(block_id: str, namespace: str, name: str, texture: str) -> dict:
+    """スクリーンブロック・プロジェクター・モニターの定義 (同じカスタムコンポーネントと向き。形と絵は block_models.py)。"""
+    model = KINDS[name]
+    turned = 180 if model.front == "viewer" else 0
+
+    def box(part: tuple) -> dict:
+        return {"origin": list(part[0]), "size": list(part[1])}
+
     return {
         "format_version": SCREEN_BLOCK_FORMAT,
         "minecraft:block": {
@@ -287,57 +367,72 @@ def _screen_like_block(block_id: str, namespace: str, side: str, top: str, map_c
             "components": {
                 # main.js の SCREEN_COMPONENT_ID。使う・置く・壊すと main.js が呼ばれる
                 f"{namespace}:screen_controller": {},
+                # 0 = 信号が消えたときも onRedstoneUpdate を呼ぶ (消えたら止める連動に要る)
+                "minecraft:redstone_consumer": {"min_power": 0, "propagates_power": False},
                 "minecraft:destructible_by_mining": {"seconds_to_destroy": 0.5},
                 "minecraft:destructible_by_explosion": {"explosion_resistance": 6},
-                "minecraft:map_color": map_color,
+                "minecraft:map_color": model.map_color,
+                "minecraft:light_emission": model.light,
+                # 立方体ではないので、まわりの光をさえぎらない
+                "minecraft:light_dampening": 0,
+                "minecraft:collision_box": box(model.collision),
+                "minecraft:selection_box": box(model.selection),
                 # material_instances だけでは Minecraft が「Block needs both a geometry and material instances component」で
-                # 定義ごと読まない (ブロックが無くなる。PC の実機で確認)。普通の立方体の形を書く
-                "minecraft:geometry": "minecraft:geometry.full_block",
+                # 定義ごと読まない (ブロックが無くなる。PC の実機で確認)
+                "minecraft:geometry": f"geometry.{namespace}.{name}",
+                # 1 つのブロックの中の render_method は 1 種類だけ。光る所 (glow) は、影と向きの暗さを付けない
                 "minecraft:material_instances": {
-                    "*": {"texture": side, "render_method": "opaque"},
-                    "up": {"texture": top, "render_method": "opaque"},
-                    "down": {"texture": top, "render_method": "opaque"},
+                    "*": {"texture": texture, "render_method": model.render_method, "face_dimming": True, "ambient_occlusion": 1.0},
+                    "glow": {"texture": texture, "render_method": model.render_method, "face_dimming": False, "ambient_occlusion": 0.0},
                 },
             },
+            "permutations": [
+                {"condition": f"q.block_state('minecraft:cardinal_direction') == '{facing}'",
+                 "components": {"minecraft:transformation": {"rotation": [0, (angle + turned) % 360, 0]}}}
+                for facing, angle in FACING_TURNS.items()],
         },
     }
 
 
-def screen_block_files(namespace: str, pack_name: str, projector: bool = True) -> dict:
-    """スクリーンブロック (<接頭辞>:video_screen) とプロジェクター (<接頭辞>:projector) の定義・テクスチャ・レシピ。
+# ブロックの種類 → (レシピ, 名前の翻訳のキー)。どれをパックに入れるかは呼び出し側が決める
+SCREEN_BLOCK_KINDS = {
+    "video_screen": (screen_block_recipe, "addon.screen.block_name"),
+    "projector": (projector_block_recipe, "addon.screen.projector_name"),
+    "monitor": (monitor_block_recipe, "addon.screen.monitor_name"),
+}
+# ブロックモードのパックに入るもの。画像モードは IMAGE_BLOCK_KINDS (プロジェクターは画像モードにはまだ無い。
+# モニターの画面は幅 1.8 ブロックで、ブロックでは絵にならない)
+BLOCK_MODE_KINDS = ("video_screen", "projector")
+IMAGE_BLOCK_KINDS = ("video_screen", "monitor")
+
+
+def screen_block_files(namespace: str, pack_name: str, kinds: tuple = BLOCK_MODE_KINDS) -> dict:
+    """映像ブロック (<接頭辞>:video_screen・projector・monitor) の定義・形・テクスチャ・レシピ。
     識別子とテクスチャの名前は接頭辞ごとに別にする (同じワールドに 2 つのアドオンを入れても、名前がぶつからない)。
     プロジェクターは置いた向きの先の壁に画面を立てる (main.js の projectorLayoutFor、SCREEN_SYSTEM.md の Phase 4)。
-    projector=False ならスクリーンブロックだけ (画像モードのパック。プロジェクターは画像モードにはまだ無い)。"""
-    files, texture_data = {}, {}
-    kinds = [("video_screen", "#1a2633", screen_block_textures(), screen_block_recipe)]
-    if projector:
-        kinds.append(("projector", "#5a5a60", projector_block_textures(), projector_block_recipe))
-    for name, color, textures, recipe in kinds:
-        block_id = f"{namespace}:{name}"
-        side, top = f"{namespace}_{name}_side", f"{namespace}_{name}_top"
-        block = _screen_like_block(block_id, namespace, side, top, color)
-        files[f"BP/blocks/{name}.json"] = json.dumps(block, ensure_ascii=False, indent=2) + "\n"
-        files[f"BP/recipes/{name}.json"] = json.dumps(recipe(block_id), ensure_ascii=False, indent=2) + "\n"
-        files[f"RP/textures/blocks/{side}.png"] = textures["side"]
-        files[f"RP/textures/blocks/{top}.png"] = textures["top"]
-        texture_data[side] = {"textures": f"textures/blocks/{side}"}
-        texture_data[top] = {"textures": f"textures/blocks/{top}"}
+    スクリーンの演出の粒も、ここで一緒に入れる。"""
+    files, texture_data = screen_particle_files(namespace), {}
+    for name in kinds:
+        recipe, _key = SCREEN_BLOCK_KINDS[name]
+        block_id, texture = f"{namespace}:{name}", f"{namespace}_{name}"
+        documents = {
+            f"BP/blocks/{name}.json": _screen_like_block(block_id, namespace, name, texture),
+            f"BP/recipes/{name}.json": recipe(block_id),
+            f"RP/models/blocks/{texture}.geo.json": geometry(name, f"geometry.{namespace}.{name}"),
+        }
+        files.update({path: json.dumps(document, ensure_ascii=False, indent=2) + "\n" for path, document in documents.items()})
+        files[f"RP/textures/blocks/{texture}.png"] = _png_rgba(block_texture(name)[2])
+        texture_data[texture] = {"textures": f"textures/blocks/{texture}"}
     terrain = {"resource_pack_name": pack_name, "texture_name": "atlas.terrain", "texture_data": texture_data}
     files["RP/textures/terrain_texture.json"] = json.dumps(terrain, ensure_ascii=False, indent=2) + "\n"
     return files
 
 
-def screen_block_lang_line(namespace: str, language: str, projector: bool = True) -> str:
-    """ブロックの名前の翻訳の行 (tile.<識別子>.name=...)。projector=False ならスクリーンブロックだけ。"""
+def screen_block_lang_line(namespace: str, language: str, kinds: tuple = BLOCK_MODE_KINDS) -> str:
+    """ブロックの名前の翻訳の行 (tile.<識別子>.name=...)。kinds はパックに入れるブロック。"""
     texts = LOCALES.get(language) or LOCALES[FALLBACK_LANGUAGE]
-
-    def text(key: str) -> str:
-        return texts.get(key) or LOCALES[FALLBACK_LANGUAGE][key]
-
-    line = f"tile.{namespace}:video_screen.name={text('addon.screen.block_name')}\n"
-    if projector:
-        line += f"tile.{namespace}:projector.name={text('addon.screen.projector_name')}\n"
-    return line
+    names = {name: SCREEN_BLOCK_KINDS[name][1] for name in kinds}
+    return "".join(f"tile.{namespace}:{name}.name={texts.get(key) or LOCALES[FALLBACK_LANGUAGE][key]}\n" for name, key in names.items())
 
 
 def _language_of_lang_file(relative_path: str, addon_language) -> str:
@@ -441,6 +536,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
                 "sounds": [{"name": f"sounds/music/{video_id}/chunk_{index}", "stream": True, "load_on_low_memory": True}],
             }
 
+    if with_screen_block:
+        sound_definitions = with_spatial_sounds(sound_definitions)
     if sound_definitions:
         put("RP/sounds/sound_definitions.json", json.dumps(
             {"format_version": "1.14.0", "sound_definitions": sound_definitions}, ensure_ascii=False, indent=2))
@@ -479,12 +576,10 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     # 再生速度は各動画データの fps から決まるので、main.js は接頭辞だけ差し替える
     put("BP/scripts/main.js", main_text.replace(NAMESPACE_LINE, f'const EVENT_NAMESPACE = "{namespace}";'))
     put("BP/scripts/codec.js", codec_text)
-    # main.js が import するので、旧版向けの出力にも入れる (スクリーンブロックを使わなくても読み込みに要る)
-    put("BP/scripts/screen_system.js", SCREEN_SYSTEM_SCRIPT.read_text(encoding="utf-8"))
-    # 撮影用のカメラ (/<接頭辞>:film) のショットの計算。main.js が import する (旧版向けの出力にも要る)
-    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
+    # 旧版向けの出力でも、main.js が import するものは入れる (スクリーンブロックを使わなくても読み込みに要る)
+    for name in SHARED_SCRIPTS + (SCREEN_BLOCK_SCRIPTS if with_screen_block else ()):
+        put(f"BP/scripts/{name}", (APP_DIR / name).read_text(encoding="utf-8"))
     if with_screen_block:
-        put("BP/scripts/screen_ui.js", SCREEN_UI_SCRIPT.read_text(encoding="utf-8"))
         for path, content in screen_block_files(namespace, pack_name).items():
             put(path, content)
     if icon is not None:

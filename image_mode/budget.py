@@ -181,6 +181,19 @@ def plan(durations: list[float], width: int, height: int, fps: float, priority: 
             "fits": nbytes <= budget and all(s > 0 for s in seconds)}
 
 
+def plan_tiers(durations: list[float], width: int, height: int, fps: float, tiers, **options) -> list[dict]:
+    """Tier ごとの plan (小さい順)。サブパックに分けられるよう、大きさだけを変える (なめらかさの優先)。同じ大きさの Tier は
+    1 つにする。長さも切らないと入らない Tier があれば分けられないので、いちばん小さい Tier の分だけを返す。"""
+    plans = [plan(durations, width, height, fps, "smooth", tier, **options) for tier in sorted(set(tiers))]
+    if any("length" in p["changed"] for p in plans):
+        return plans[:1]
+    distinct = plans[:1]
+    for p in plans[1:]:
+        if (p["width"], p["height"]) != (distinct[-1]["width"], distinct[-1]["height"]):
+            distinct.append(p)
+    return distinct
+
+
 def _mark(changed: list[str], item: str) -> None:
     if item not in changed:
         changed.append(item)

@@ -1,6 +1,7 @@
 """GUI の多言語対応。翻訳は locales/<言語コード>.json に置く (キーは en.json が基準)。"""
 from __future__ import annotations
 
+import contextlib
 import json
 import locale
 import os
@@ -112,24 +113,30 @@ def settings_path() -> Path:
 
 def load_settings(path: Path | None = None) -> dict:
     try:
-        return json.loads((path or settings_path()).read_text(encoding="utf-8"))
+        settings = json.loads((path or settings_path()).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return settings if isinstance(settings, dict) else {}
 
 
 def save_settings(settings: dict, path: Path | None = None) -> None:
+    """設定を保存する。隣に書いてから置き換えるので、途中で止まっても前の設定が残る (作るたびに履歴を保存する)。"""
     path = path or settings_path()
+    draft = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+        draft.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(draft, path)
     except OSError:
-        pass  # 保存できなくても GUI は動かす
+        # 保存できなくても GUI は動かす
+        with contextlib.suppress(OSError):
+            draft.unlink(missing_ok=True)
 
 
 def initial_language(settings: dict | None = None) -> str:
     """保存済みの言語 → OS の言語 → 英語 の順に決める。"""
     saved = (settings if settings is not None else load_settings()).get("language")
-    if saved in LOCALES:
+    if isinstance(saved, str) and saved in LOCALES:
         return saved
     return detect_system_language()
 

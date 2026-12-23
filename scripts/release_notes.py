@@ -25,6 +25,21 @@ def changelog_section(version, changelog=None):
     return match.group(1).strip()
 
 
+def base_version(version):
+    """タグ (vX.Y.Z-beta.N) から、CHANGELOG の見出しの版 (vX.Y.Z)。"""
+    return version.split("-", 1)[0]
+
+
+def prerelease_notice(version):
+    """プレリリースの説明文の先頭に置く断り。正式版なら空。"""
+    if version == base_version(version):
+        return ""
+    latest = f"{REPOSITORY}/releases/latest"
+    return (f"> **プレリリースです。** {base_version(version)} を出す前に試してもらうための版です。ふだん使う版は [最新のリリース]({latest}) です。"
+            "問題を見つけたら Issue で知らせてください。\n"
+            f"> **Pre-release** for testing {base_version(version)} before it is final. For everyday use, take the [latest release]({latest}).")
+
+
 def downloads(version):
     return "\n".join([
         "## ダウンロード / Downloads",
@@ -33,6 +48,16 @@ def downloads(version):
         f"- `BlockVideoPlayer-{version}-showcase.mcaddon`: ショーケース",
         "- `SHA256SUMS.txt`: チェックサム",
     ])
+
+
+REPOSITORY = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player"
+# コード (`…`) か、URL でもページの中 (#…) でもないリンク
+RELATIVE_LINK = re.compile(r"(`[^`\n]*`)|\]\((?![a-zA-Z][a-zA-Z+.-]*:|#|/)(?:\./)?([^)\s]+)\)")
+
+
+def absolute_links(text, version):
+    """リポジトリの中へのリンク (docs/… など) を、そのタグのファイルの URL にする。リリースのページでは相対のリンクが開かない (#261)。"""
+    return RELATIVE_LINK.sub(lambda m: m[1] or f"]({REPOSITORY}/blob/{version}/{m[2]})", text)
 
 
 CHECKS_HEADING = "## 確認したこと"
@@ -58,15 +83,16 @@ def replace_device_line(checks, device_check):
 
 
 def notes(version, checks="", changelog=None):
-    parts = [changelog_section(version, changelog), downloads(version)]
+    notice = prerelease_notice(version)
+    parts = [*([notice] if notice else []), changelog_section(base_version(version), changelog), downloads(version)]
     if checks.strip():
         parts.append(f"{CHECKS_HEADING}\n" + checks.strip())
-    return "\n\n".join(parts) + "\n"
+    return absolute_links("\n\n".join(parts) + "\n", version)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("version", help="vX.Y.Z")
+    parser.add_argument("version", help="vX.Y.Z か、プレリリースの vX.Y.Z-beta.N")
     parser.add_argument("--checks", default=None, help="「確認したこと」に入れる Markdown のファイル")
     parser.add_argument("--checks-from-notes", default=None,
                         help="今の説明文のファイル。その「確認したこと」をそのまま使う (--checks の代わり)")

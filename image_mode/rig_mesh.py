@@ -6,7 +6,10 @@ docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md の 1 章。今の�
 - 三角形のボーン: rig.triangle_bones の (一番強いボーン, 関節の相手)。まとめた先 (target) に直して載せる
 - 動かないボーンを親にまとめる: rig.MotionCheck を三角形の頂点の箱で使う (今の人物はボクセルの箱)
 - 関節の中間のボーン: 一番強いボーンと関節の相手が親子なら、その三角形は親子の組の中間のボーン (Joint) に載せる。
-  中間のボーンは子の初期位置に置き、親から見た子の変形の半分 (回転は単位との球面の補間 0.5、移動も半分) で動く
+  中間のボーンは子の初期位置に置き、親から見た子の変形の半分 (回転は単位との球面の補間 0.5、移動も半分) で動く。
+  これは伸び縮みするまとまりを使わないとき (pieces = 0) だけ
+- 伸び縮みするまとまり: 固いボーンに載せるとずれる三角形 (スカート・髪・袖など) は、まとまりごとのボーンに載せ、回転と
+  軸ごとの倍率を MMD の頂点の位置へ合わせる (image_mode/rig_stretch.py)
 - 使わない三角形: 面積 0 (mesh_geom.triangle_frame が平面を作れない) と、材質の diffuse のアルファが 0 (隠しの材質)
 """
 from __future__ import annotations
@@ -17,7 +20,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from PIL import Image
 
-from image_mode import mesh_geom, planes, rig, rig_face
+from image_mode import mesh_geom, planes, rig, rig_face, rig_stretch
 from mvcodec import mmd, mmd_render
 
 # 隠しの材質とみなす diffuse のアルファ (rig.surface_voxels と同じ)
@@ -36,6 +39,9 @@ WRITERS = ("plates", "polymesh")
 POLY_SPACE = "model"
 # 三角形の縁を広げる幅 (画素)。隣の三角形との間に隙間が見えないように、画素の中心が三角形の外でもこの距離までは塗る
 EDGE_GROW = 0.5
+# まとまりを使う人物の三角形の、細かさの下限 (人物の高さあたりのテクセル。シートに入る範囲で)。元のテクスチャが粗い所でも、
+# 透明で切り抜く輪郭が階段に見えないように
+OUTLINE_TEXELS = 600
 
 
 @dataclass(frozen=True)
@@ -66,11 +72,14 @@ class MeshRig:
     poses_checked: int
     skipped: dict[str, int]
     patches: tuple = ()
+    pieces: tuple[rig_stretch.Piece, ...] = ()     # 伸び縮みするまとまり (joints とどちらか片方だけ)
+    lining: np.ndarray | None = None               # 裏地の三角形か (pieces があるときだけ。rig_stretch.lining)
 
     def part_points(self, bone: int, surface_only: bool = True) -> np.ndarray:
         """部品 bone の三角形の頂点 (ボクセルの座標 (M, 3))。surface_only は今の人物と同じ形のためだけ (三角形は全部表面)。"""
-        chosen = self.face_vertices[self.owner == bone].reshape(-1)
-        return self.grid.to_voxel(self.vertices[chosen])
+        chosen = self.owner == bone
+        points = rig_stretch.turn_corners(self.vertices[self.face_vertices[chosen]], self.owner[chosen], self.pieces)
+        return self.grid.to_voxel(points.reshape(-1, 3))
 
 
 def _face_materials(model) -> np.ndarray:
@@ -94,9 +103,10 @@ def _flat(points: np.ndarray) -> np.ndarray:
 
 def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, tolerance: float = rig.DEFAULT_TOLERANCE,
                    posed=None, joints: bool = True, progress=None, check_rate: float = rig.DEFAULT_CHECK_RATE,
-                   margin: int = 2) -> MeshRig:
+                   margin: int = 2, pieces: int = rig_stretch.DEFAULT_PIECES) -> MeshRig:
     """MMD のモデル (と踊り) から、三角形の部品とボーンを決める。引数は rig.build_rig と同じ意味 (voxels は座標の枠の
-    細かさだけで、ボクセルは作らない。tolerance はまとめてよいずれ (ボクセル))。joints が偽なら中間のボーンを作らない。"""
+    細かさだけで、ボクセルは作らない。tolerance はまとめてよいずれ (ボクセル))。
+    pieces は伸び縮みするまとまりの数の上限。0 なら使わず、joints が真のとき関節の中間のボーンを作る。"""
     grid = rig.rest_grid(model, voxels, margin)
     poser = mmd.Poser(model)
     parent = poser.parent
@@ -115,6 +125,7 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
 
     errors = None
     checked = 0
+    samples = []
     motions = list(motions)
     if posed is not None or motions:
         points = vertices[faces[used]].reshape(-1, 3)
@@ -123,12 +134,15 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
             for skins in posed:
                 for skin in skins:
                     check.add(np.asarray(skin, np.float64))
+            samples = [skin for skins in posed for skin in _evenly(skins, rig_stretch.PIECE_SAMPLES // len(posed))]
         else:
             frames = [(tracks, f) for tracks in motions for f in rig.motion_frames(tracks, check_rate)]
             for number, (tracks, frame) in enumerate(frames):
-                check.add(poser.pose(tracks, frame))
+                samples.append(poser.pose(tracks, frame))
+                check.add(samples[-1])
                 if progress:
                     progress(number + 1, len(frames))
+        samples = _evenly(samples, rig_stretch.PIECE_SAMPLES)
         errors = check.errors()
         checked = check.poses
     else:   # 踊りが無ければ、どのボーンも動かないので全部まとめる (動かない人形)
@@ -141,7 +155,18 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
     owner = lookup[dominant]
     partner = np.where(second >= 0, lookup[np.maximum(second, 0)], -1)
     joint_list: list[Joint] = []
-    if joints:
+    found: list[rig_stretch.Piece] = []
+    if pieces > 0:
+        found, owner = rig_stretch.find_pieces(model, faces[used], owner, np.array(samples), len(parent),
+                                               parents=parents, limit=pieces)
+        holding = set()         # 三角形かまとまりを載せているボーンと、その先祖。ほかは動きを書いても見えないので外す
+        for bone in {*owner[owner < len(parent)].tolist(), *(piece.parent for piece in found)}:
+            while bone >= 0 and bone not in holding:
+                holding.add(bone)
+                bone = parents[bone]
+        kept = [b for b in kept if b in holding]
+        parents = {b: parents[b] for b in kept} | {piece.bone: piece.parent for piece in found}
+    elif joints:
         pairs = {}
         for t, (d, s) in enumerate(zip(owner.tolist(), partner.tolist())):
             if s < 0 or s == d:
@@ -160,13 +185,25 @@ def build_mesh_rig(model, motions=(), *, voxels: int = rig.DEFAULT_VOXELS, toler
             owner[pairs[pair]] = joint.bone
             parents[joint.bone] = joint.parent
 
+    lining = None
+    if found and getattr(model, "normals", None) is not None:
+        lining = rig_stretch.lining(faces[used], vertices, _face_materials(model)[used], np.asarray(model.normals, np.float64))
     rest = np.asarray(poser.rest, np.float64)
     if joint_list:
         rest = np.concatenate([rest, rest[[j.child for j in joint_list]]])
-    names = list(poser.names) + [f"{poser.names[j.parent]}~{poser.names[j.child]}" for j in joint_list]
-    return MeshRig(grid, kept + [j.bone for j in joint_list], parents, target, used, owner, faces[used], rest,
-                   tuple(joint_list), vertices, names, checked,
-                   {"degenerate": int(flat.sum()), "hidden": int(hidden.sum())})
+    if found:
+        rest = np.concatenate([rest, [piece.pivot for piece in found]])
+    names = (list(poser.names) + [f"{poser.names[j.parent]}~{poser.names[j.child]}" for j in joint_list]
+             + [f"{poser.names[piece.near]}+{piece.bone - len(parent)}" for piece in found])
+    return MeshRig(grid, kept + [part.bone for part in (*joint_list, *found)], parents, target, used, owner, faces[used],
+                   rest, tuple(joint_list), vertices, names, checked,
+                   {"degenerate": int(flat.sum()), "hidden": int(hidden.sum())}, pieces=tuple(found), lining=lining)
+
+
+def _evenly(items, limit: int) -> list:
+    """並びから等間隔に、多くても limit 個 (最初と最後を含む)。"""
+    picks = np.unique(np.linspace(0, len(items) - 1, min(len(items), max(2, limit))).round().astype(np.int64))
+    return [items[i] for i in picks]
 
 
 def _quaternions(m: np.ndarray) -> np.ndarray:
@@ -229,10 +266,37 @@ def extend_skins(skins: np.ndarray, mesh: MeshRig) -> np.ndarray:
     return np.concatenate(out, axis=1)
 
 
-def posed_vertices(mesh: MeshRig, skin_ext: np.ndarray) -> np.ndarray:
-    """部品の剛体の変形 (B + J, 4, 4。extend_skins の 1 フレーム) で動かした三角形の 3 点 (T, 3, 3。MMD)。"""
+def pose_parts(skins: np.ndarray, mesh: MeshRig, model) -> tuple[np.ndarray, np.ndarray | None]:
+    """ボーンの変形 (F, B, 4, 4) に仮想のボーンの変形を足したもの (F, B + J か P, 4, 4) と、伸び縮みするまとまりの倍率
+    (F, P, 3。まとまりを使っていなければ None)。"""
+    if not mesh.pieces:
+        return extend_skins(skins, mesh), None
+    rigid, scales = rig_stretch.pose_pieces(model, skins, mesh.face_vertices, mesh.owner, mesh.pieces)
+    return np.concatenate([skins, rigid], axis=1), scales
+
+
+def rest_corners(mesh: MeshRig) -> np.ndarray:
+    """geometry に入れる、三角形の 3 点の初期の位置 (T, 3, 3。MMD)。まとまりの三角形は倍率の軸に合わせて回してある。"""
+    return rig_stretch.turn_corners(mesh.vertices[mesh.face_vertices], mesh.owner, mesh.pieces)
+
+
+def seam_growth(mesh: MeshRig) -> np.ndarray:
+    """三角形を継ぎ目の側へ広げる行列 (T, 3, 3。rig_stretch.seam_growth)。まとまりを使わない人物は広げない。"""
+    if not mesh.pieces:
+        return np.broadcast_to(np.eye(3), (len(mesh.faces), 3, 3))
+    height = float(np.ptp(mesh.vertices[:, 1]))
+    return rig_stretch.seam_growth(mesh.face_vertices, mesh.vertices, mesh.owner, rig_stretch.SEAM_WIDTH * height,
+                                   still=mesh.lining)
+
+
+def posed_vertices(mesh: MeshRig, skin_ext: np.ndarray, scales: np.ndarray | None = None) -> np.ndarray:
+    """pose_parts の 1 フレーム (変形 (B + J か P, 4, 4) と倍率 (P, 3)) で動かした三角形の 3 点 (T, 3, 3。MMD)。"""
     m = np.asarray(skin_ext, np.float64)[mesh.owner]
-    points = mesh.vertices[mesh.face_vertices]
+    points = rest_corners(mesh)
+    if scales is not None:
+        chosen = np.flatnonzero(mesh.owner >= mesh.pieces[0].bone)
+        pivots = mesh.rest_positions[mesh.owner[chosen]][:, None]
+        points[chosen] = pivots + (points[chosen] - pivots) * scales[mesh.owner[chosen] - mesh.pieces[0].bone][:, None]
     return np.einsum("tij,tkj->tki", m[:, :3, :3], points) + m[:, None, :3, 3]
 
 
@@ -346,6 +410,8 @@ def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: flo
     if any(frame is None for frame in frames):
         raise ValueError("平面を作れない三角形があります (build_mesh_rig で飛ばすはずの三角形)")
     caps = _texture_caps(model, scene, faces, corners)
+    if mesh.pieces:
+        caps = np.maximum(caps, OUTLINE_TEXELS / rig.rest_height(model))
     density, texels, sizes, (positions, used) = _choose_density(frames, caps, unit, sheet, gutter, len(faces))
     pixels = [mesh_geom.triangle_pixels(frame, texel)[0] for frame, texel in zip(frames, texels)]
     log(f"三角形のシート: {used[0]}x{used[1]} 画素、細かさ {density:.2f} テクセル / MMD 単位 "
@@ -377,6 +443,10 @@ def mesh_sheet(mesh: MeshRig, model, base_dir, points_geo: np.ndarray, unit: flo
     orders = np.array([frame.order for frame in frames], np.int64)     # 画像の 3 点 → 元の頂点
     bary = np.zeros_like(weights)
     np.put_along_axis(bary, orders[tri], weights, axis=1)
+    if mesh.pieces:     # 広げた三角形の中の位置 → 元の三角形での位置 (広げた所は縁の色)
+        parts = np.flatnonzero(tri < len(mesh.faces))
+        bary[parts] = np.clip(np.einsum("nk,nkj->nj", bary[parts], seam_growth(mesh)[tri[parts]]), 0.0, None)
+        bary[parts] /= bary[parts].sum(axis=1, keepdims=True)
     normals = np.einsum("nk,nkj->nj", bary, vertex_normals[tri])
     colour, alpha = mmd_render.bake_colours(scene, faces[tri], bary, normals, shade=shade)
     rgba = np.round(np.clip(np.concatenate([colour, alpha[:, None]], axis=1), 0, 1) * 255).astype(np.uint8)
@@ -431,6 +501,28 @@ class MeshFacePatch:
     corners: np.ndarray | None = None    # faces の 3 頂点の番号 (N, 3)
 
 
+def _without_triangles(mesh: MeshRig, taken: np.ndarray) -> MeshRig:
+    """taken (T,) の三角形を抜いた MeshRig。三角形の無くなったまとまりは外し、残りの番号を詰める (動きは三角形から決めるので、
+    空のまとまりは計算できない)。"""
+    keep = ~taken
+    owner = mesh.owner[keep]
+    lining = None if mesh.lining is None else mesh.lining[keep]
+    mesh = replace(mesh, faces=mesh.faces[keep], owner=owner, face_vertices=mesh.face_vertices[keep], lining=lining)
+    left = [piece for piece in mesh.pieces if (owner == piece.bone).any()]
+    if len(left) == len(mesh.pieces):
+        return mesh
+    first = mesh.pieces[0].bone
+    old = [piece.bone for piece in left]
+    number = np.arange(len(mesh.names))
+    number[old] = np.arange(first, first + len(left))
+    rows = [*range(first), *old]
+    pieces = tuple(replace(piece, bone=first + k) for k, piece in enumerate(left))
+    bones = [bone for bone in mesh.bones if bone < first]
+    return replace(mesh, owner=number[owner], bones=bones + [piece.bone for piece in pieces],
+                   parents={bone: mesh.parents[bone] for bone in bones} | {piece.bone: piece.parent for piece in pieces},
+                   rest_positions=mesh.rest_positions[rows], names=[mesh.names[row] for row in rows], pieces=pieces)
+
+
 def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, states: int = rig_face.DEFAULT_STATES,
                        log=print) -> MeshRig:
     """表情の差し替えを作り、部品からその場所の三角形を抜いた MeshRig を返す (rig_face.build_patches と同じ考え方。
@@ -466,6 +558,7 @@ def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, stat
         # 載せるボーン: 抜いた三角形のボーンの多数決
         values, counts = np.unique(mesh.owner[chosen], return_counts=True)
         bone = int(values[np.argmax(counts)])
+        bone = next((piece.parent for piece in mesh.pieces if piece.bone == bone), bone)   # まとまりは伸び縮みするので親へ
         if bone not in mesh.parents:
             bone = mesh.bones[0]
         taken |= chosen
@@ -475,9 +568,7 @@ def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, stat
             f"{len(centres)} 通りの差し替えにしました (三角形 {int(chosen.sum())} 個)")
     if not patches:
         return mesh
-    keep = ~taken
-    return replace(mesh, faces=mesh.faces[keep], owner=mesh.owner[keep], face_vertices=mesh.face_vertices[keep],
-                   patches=tuple(patches))
+    return replace(_without_triangles(mesh, taken), patches=tuple(patches))
 
 
 # --- 書き出し ---
@@ -520,8 +611,8 @@ def _geo_directions(vectors_mmd: np.ndarray, mapping: planes.FaceMapping) -> np.
 
 def triangle_points_geo(mesh: MeshRig, placing: planes.Placing,
                         mapping: planes.FaceMapping = planes.DEFAULT_MAPPING) -> np.ndarray:
-    """部品の三角形 (rig.faces の順) の geometry の座標 (T, 3, 3)。"""
-    return _geo(mesh.grid.to_voxel(mesh.vertices[mesh.face_vertices]), placing, mapping)
+    """部品の三角形 (rig.faces の順) の geometry の座標 (T, 3, 3)。継ぎ目の側へ広げてある (seam_growth)。"""
+    return _geo(mesh.grid.to_voxel(seam_growth(mesh) @ rest_corners(mesh)), placing, mapping)
 
 
 def patch_points_geo(mesh: MeshRig, placing: planes.Placing,
@@ -587,7 +678,9 @@ def mesh_figure_dict(mesh: MeshRig, sheet: MeshSheet, *, writer: str, placing: p
                      mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
                      convention: mesh_geom.RotationConvention = mesh_geom.DEFAULT_CONVENTION) -> dict:
     """三角形の人物の geometry のボーンとシート (rig.rig_figure と同じ形)。ボーンは b<番号> (仮想のボーンも)、
-    表情の差し替えは e<場所>s<状態>。各ボーンの三角形は rig.faces の順。movers のボーンには移動のボーン m<番号> を足す。"""
+    表情の差し替えは e<場所>s<状態>。各ボーンの三角形は rig.faces の順。movers のボーンには移動のボーン m<番号> を足す。
+    伸び縮みするまとまりの三角形は、倍率だけを受け持つ子のボーン s<番号> に入れる (回転と倍率を同じボーンに入れたときの
+    順番に頼らない)。"""
     if writer not in WRITERS:
         raise ValueError(f"書き出し方は {' / '.join(WRITERS)} のどれかにしてください: {writer}")
     geometry_bones = []
@@ -605,6 +698,9 @@ def mesh_figure_dict(mesh: MeshRig, sheet: MeshSheet, *, writer: str, placing: p
         elif parent >= 0:
             entry["parent"] = rig.bone_name(parent)
         entry["pivot"] = pivot
+        if mesh.pieces and bone >= mesh.pieces[0].bone:
+            geometry_bones.append(entry)
+            entry = {"name": rig.scaler_name(bone), "parent": entry["name"], "pivot": pivot}
         entry.update(_shapes(np.flatnonzero(mesh.owner == bone), sheet, writer, mapping, convention, pivot))
         geometry_bones.append(entry)
     cursor = len(mesh.faces)

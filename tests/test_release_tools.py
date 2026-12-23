@@ -1,6 +1,7 @@
 """リリースの道具 (scripts/repack_addon.py・play_addon_mock.py・release_notes.py と .github/workflows/release.yml) のテスト。"""
 import io
 import json
+import re
 import shutil
 import sys
 import zipfile
@@ -17,6 +18,7 @@ import pack_builder  # noqa: E402
 import play_addon_mock  # noqa: E402
 import release_notes  # noqa: E402
 import repack_addon  # noqa: E402
+import pack_metadata  # noqa: E402
 from pack_metadata import version_text  # noqa: E402
 from test_main_js import make_scene_frames, run_convert  # noqa: E402
 
@@ -108,6 +110,39 @@ def test_release_notes_use_the_changelog_section(tmp_path):
     assert "BlockVideoPlayer-v9.9.9-windows-x64.zip" in text and "## 確認したこと\n- checked" in text
     with pytest.raises(ValueError):
         release_notes.changelog_section("v1.0.0", changelog)
+
+
+def test_release_notes_of_a_prerelease(tmp_path):
+    """プレリリース (vX.Y.Z-beta.N) は、X.Y.Z の変更点を使い、試すための版だと最初に書く。ファイル名はタグのまま。"""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## v9.9.9\n\n- new thing\n", encoding="utf-8")
+    text = release_notes.notes("v9.9.9-beta.1", "- checked", changelog)
+    assert text.startswith("> **プレリリース") and "Pre-release" in text.splitlines()[1] and "releases/latest" in text
+    assert "- new thing" in text and "BlockVideoPlayer-v9.9.9-beta.1-windows-x64.zip" in text
+    assert "プレリリース" not in release_notes.notes("v9.9.9", "", changelog)
+
+
+def test_a_prerelease_does_not_become_the_latest_release():
+    """公開の「最新のリリース」(README・サンプルの元) は、正式な版のまま。"""
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    create = text[text.index("- name: Create the release"):]
+    create = create[:create.index("\n\n")]
+    assert "--prerelease --latest=false" in create and "*-*" in create
+    assert "pack_metadata.release_text()" in text
+    # 版の枝でも CI が動く (リリースのワークフローは、そのコミットの CI の成功を確かめる)
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "branches: [ main, master, 'release/**' ]" in ci[:ci.index("pull_request:")]
+    # サイトは main からだけ公開する
+    pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "release/" not in pages[:pages.index("jobs:")]
+
+
+def test_the_release_text_names_the_prerelease(monkeypatch):
+    monkeypatch.setattr(pack_metadata, "PACK_VERSION", (9, 9, 9))
+    monkeypatch.setattr(pack_metadata, "PRERELEASE", "")
+    assert pack_metadata.release_text() == pack_metadata.version_text() == "9.9.9"
+    monkeypatch.setattr(pack_metadata, "PRERELEASE", "beta.1")
+    assert pack_metadata.release_text() == "9.9.9-beta.1" and pack_metadata.version_text() == "9.9.9"
 
 
 def test_release_notes_say_the_windows_zip_includes_ffmpeg():
@@ -293,3 +328,23 @@ def test_release_prefers_the_showcase_source_and_checks_its_image_part():
     check = check[:check.index("\n\n")]
     assert "python -m image_mode.pack_check out/*.mcaddon" in check
     assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v4\n        with:\n          name: samples")
+
+
+def test_links_in_the_notes_open_on_the_release_page(tmp_path):
+    """リリースのページでは相対のリンクが開かないので、そのタグのファイルへの URL にする (#261)。"""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## v9.9.9\n\n- [a](docs/A.md#top) [b](./README.md) [c](https://example.com/x) "
+                         "[d](#here) `[e](docs/E.md)`\n", encoding="utf-8")
+    text = release_notes.notes("v9.9.9-beta.2", "- [f](docs/TESTING.md)", changelog)
+    base = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/v9.9.9-beta.2/"
+    assert f"[a]({base}docs/A.md#top) [b]({base}README.md) [c](https://example.com/x) [d](#here)" in text
+    assert "`[e](docs/E.md)`" in text and f"- [f]({base}docs/TESTING.md)" in text
+    # 作り直しても (notes_only)、もう直してあるリンクは変わらない
+    assert release_notes.absolute_links(text, "v9.9.9-beta.2") == text
+
+
+def test_every_link_of_the_current_changelog_section_exists():
+    """今の版の部分のリンク先のファイルが、リポジトリにあること。"""
+    section = release_notes.changelog_section(f"v{pack_metadata.version_text()}")
+    links = [link for link in re.findall(r"\]\(([^)\s]+)\)", section) if "://" not in link and not link.startswith("#")]
+    assert links and not [link for link in links if not (ROOT / link.split("#")[0]).is_file()]

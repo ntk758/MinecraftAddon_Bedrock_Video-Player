@@ -18,7 +18,7 @@
 - **No experimental toggles**: the add-on works with every experimental option off, and cheats can stay off (Minecraft 1.26.10 or newer).
 - **Converts in your browser**: the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) runs on Windows, Mac, Linux, Chromebook and phones, with nothing to install.
 - **Open source**: MIT license, all the code is in this repository.
-- **Tested in game**: Minecraft Bedrock 1.26.65 on a Windows 11 PC. Phones and consoles are not tested yet.
+- **Tested in game**: Minecraft Bedrock 1.26.71 on a Windows 11 PC. Phones and consoles are not tested yet.
 
 **Videos in Minecraft Bedrock, as real blocks or as smooth 30 fps textures, with synced sound.** One tool builds both kinds of add-on: *block mode* draws the video with real blocks (flat screens, walk-around 3D holograms, a trompe-l'oeil dancer), and *image mode* plays it as textures on a screen. It can also turn an MMD model and dance into a dancing figure.
 
@@ -31,6 +31,20 @@
   <img src="docs/images/demo.gif" alt="Left: source video, right: the same video as 128×72 Minecraft blocks" width="800">
   <br>
   <sub>Left: the source video. Right: the same video converted to 128×72 blocks, rebuilt with the in-game rules</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="In-game recording: the cinema from outside, then its screen seen from the seats" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="In-game recording: the open-air live stage with glowing arches playing an MMD video" width="420">
+  <br>
+  <sub><b>A cinema or an open-air live stage with one command</b> (in-game recordings, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> and <code>/badapple_img:stage live</code> build the venue around the screen, play your video and move you to a seat</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="In-game recording: a Projector block putting a video made of blocks on a wall" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="The Monitor block on a desk playing live-action footage" width="420">
+  <br>
+  <sub><b>Projector and Monitor blocks</b> (recorded in game): the Projector puts a video made of blocks on the wall it faces, and the Monitor plays videos on a desk (image mode). The wall, the desk and the scenery were built for the pictures</sub>
 </p>
 
 <p align="center">
@@ -75,9 +89,16 @@ The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (
 
 You can also place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="From left: the Projector, Video Screen and Monitor blocks" width="560">
+  <br>
+  <sub>From left: the Projector, Video Screen and Monitor blocks</sub>
+</p>
+
 **B. Convert your own video in the browser (no install, beta)**
 - Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. It works on Windows, Mac, Linux, Chromebook and phones, and your videos never leave the browser.
 - Pictures (still block art), camera clips, MagicaVoxel animations (`.vox`) and MMD models with a dance (`.pmx` + `.vmd`) work too. After building, you can preview how it will look in Minecraft next to the original.
+- *Edit* on a video lets you trim it on a timeline, choose the shape of the screen and write subtitles before you build.
 - It converts on the CPU only, so the Windows app is faster for long videos. The page is in 10 languages and counts only page opens and finished add-ons (GoatCounter, no cookies, no file names or videos; you can turn it off on the page).
 
 **C. Convert on Windows (faster, more options)**
@@ -90,10 +111,10 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 Each file on the release page shows its SHA-256, and the value must match the one you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.47.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.48.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.47.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.48.0-windows-x64.zip
 ```
 
 ## 🕺 MMD dance
@@ -113,6 +134,12 @@ The showcase needs **both behavior packs** turned on (block mode and image mode)
 - **Web converter**: makes the block figure from a model (`.pmx` with its texture folder) and a dance (`.vmd`).
 - **Command line**: `convert_image_mode.py` (glass-case figure), `scripts/render_mmd.py` (rendered video), `scripts/mmd_to_vox.py` (block figure). Details in [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) (Japanese).
 - Use a model, dance and song only as their authors' terms allow. The showcase uses Alicia Solid (ニコニ立体ちゃん, [terms](https://3d.nicovideo.jp/alicia/rule.html)), a dance from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), and music made for this add-on.
+
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="In-game recording: an MMD figure with a smooth mesh dancing on a red carpet" width="480">
+  <br>
+  <sub>The Windows app can also make a figure with a smooth mesh (image mode, in-game recording). The showcase does not include this one</sub>
+</p>
 
 ## 🖼 Image mode
 
@@ -145,7 +172,9 @@ Sound plays in 4-second chunks, so after reopening a world it can be silent unti
 - 🪄 **Trompe-l'oeil**: a figure painted for your eye that looks solid from wherever you stand (correct for one viewer).
 - 🕺 **MMD dances** as a block figure, a glass-case figure or a rendered video.
 - 🖼 **Image mode**: smooth video as textures at up to 30 fps.
-- 📺 **Video Screen block**: place up to 16 screens, each with its own video, controlled from the screen or by commands.
+- 📺 **Video Screen block**: place up to 16 screens, each with its own video, controlled from the screen or by commands. Image mode also has a **Monitor** block, a desk-sized gaming monitor that plays videos inside its frame.
+- 🎚 **Redstone and effects**: a Video Screen can play while it has a redstone signal, light the room in the colors of the picture, give off particles and run commands at set times in the video.
+- 🎬 **Cinema and live stage**: build a venue around a screen with one command, or make a world file (`.mcworld`) that already has one.
 - 🧭 **Remote control**: play, pause, stop, seek, volume, next and previous video, video list.
 - 🔓 **No cheats and no experimental toggles**: only the stable Script API is used.
 - 🌐 **10 languages** in the add-on, the Windows app and the web converter.
@@ -172,6 +201,9 @@ Operators can use these commands (in a single-player world, that is you). `badap
 | `/badapple:film [speed] [seconds]` | Film the screen with preset camera moves; run again to stop |
 | `/badapple:subtitles [on\|off]` | Show or hide subtitles for you (anyone can use this one) |
 | `/badapple:myvolume [0-100]` | Set how loud the video sounds for you, 0 to 100; with nothing after it, show the current value (anyone can use this one) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Match playback to the devices nearby: `auto` (default) redraws the picture less often when a low-memory phone or console is near, `off` never does |
+| `/badapple:stage cinema\|live [video ID]` | Build a cinema or a live stage in front of you, with a screen that plays the video. Needs open, flat ground |
+| `/badapple:sync` | Line up sound and picture again for everyone, and show the server TPS and how late the picture was |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Control Video Screen blocks by number, the nearest one or all of them, also from command blocks ([screen commands](docs/SCREEN_COMMANDS.md), Japanese) |
 
 **Image mode** (`/badapple_img:`)
@@ -191,6 +223,7 @@ Operators can use these commands (in a single-player world, that is you). `badap
 | `/badapple_img:method a\|c` | Switch the frame method (`a` is the default) |
 | `/badapple_img:mmdcamera` | Watch from the MMD camera; run again to stop |
 | `/badapple_img:film [speed] [seconds]` | Film the screen with preset camera moves; run again to stop |
+| `/badapple_img:stage cinema\|live [video ID]` | Build a cinema or a live stage in front of you and play the video on its screen, enlarged up to 64 blocks wide. Needs open, flat ground |
 
 The old form `/scriptevent badapple:setup` still works, with cheats on.
 
@@ -227,5 +260,5 @@ python build_standalone.py      # the Windows EXE
 
 - MIT License ([LICENSE](LICENSE)).
 - The Windows app includes FFmpeg (GPLv3, the gyan.dev build). Its license and where to get the source are in `ffmpeg-license/` next to the EXE; the FFmpeg source is attached to the release.
-- Preview footage: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) and [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- Preview footage: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) and [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD in the showcase: Alicia Solid (ニコニ立体ちゃん, [terms](https://3d.nicovideo.jp/alicia/rule.html)); the add-on contains only what was made from the model, not the model file. Dance: the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

@@ -168,5 +168,5 @@ def test_web_refuses_a_too_long_namespace_before_the_worker_starts():
 
 def test_web_finish_uses_the_settings_the_build_started_with():
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    finish = app[app.index("function finish(msg)"):app.index("function failed(text)")]
+    finish = app[app.index("function finish()"):app.index("function failed(text)")]
     assert "buildSettings" in finish

@@ -65,8 +65,10 @@ glass            (ガラスケースの立体だけ) {"box": [幅, 奥行き, �
 
 - エンティティ: `<ns>:screen_<id>_<m>`
 - geometry: `geometry.<ns>.screen_<id>_<m>`、render controller: `controller.render.<ns>.screen_<id>_<m>`
-- プロパティ (BP の entity で client_sync: true、型はすべて int):
-  `<ns>:state` [0, 2] (0 停止・1 再生・2 一時停止)、`<ns>:frame` [0, frame_count - 1]、`<ns>:seq` [0, 1023]
+- プロパティ (BP の entity で client_sync: true、型は scale のほか int):
+  `<ns>:state` [0, 2] (0 停止・1 再生・2 一時停止)、`<ns>:frame` [0, frame_count - 1]、`<ns>:seq` [0, 1023]。
+  大きさを変えられる平面の動画 (`image_mode/rp.py` の `resizable`) だけ、`<ns>:scale` (float、[0.001, 16]、既定 1) も持つ。client_entity の
+  `scripts.scale` が読み、`image_screens.js` が書く (スクリーン 1〜4 倍、モニターは 1 より小さい)。このとき geometry の visible_bounds は 4 倍の絵を覆う
 - 音: `<ns>.img.<id>.chunk_<n>` (category "ui"、stream true、load_on_low_memory true)
 
 ## クライアントのコマの計算 (client_entity の scripts.pre_animation)

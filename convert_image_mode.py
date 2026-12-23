@@ -25,10 +25,11 @@ from mvcodec.fileio import work_dir
 from mvcodec.limits import MAX_ID_LENGTH, MAX_IMAGE_NAMESPACE_LENGTH, clean_title, pack_name_problem, shorten_id
 from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
+from image_mode.ambient import AmbientTrack
 from gui_i18n import LOCALES, addon_lang_files
-from image_mode.rp import LIGHTING_MODES, rp_files
-from pack_builder import (_language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
-                          write_file_atomic)
+from image_mode.rp import LIGHTING_MODES, resizable, rp_files, scale_script, visible_bounds
+from pack_builder import (IMAGE_BLOCK_KINDS, STAGE_SCRIPTS, _language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
+                          with_spatial_sounds, write_file_atomic)
 from pack_metadata import version_text
 
 APP_DIR = Path(__file__).resolve().parent
@@ -42,10 +43,20 @@ IMAGE_EXTRA_SCRIPTS = {
     "image_screens.js": APP_DIR / "image_mode" / "image_screens.js",
     "screen_system.js": APP_DIR / "screen_system.js",
     "screen_ui.js": APP_DIR / "screen_ui.js",
+    # 端末に合わせた重さ・レッドストーンと時刻の出来事・光と粒 (これもブロックモードと同じファイル)
+    "playback_tuning.js": APP_DIR / "playback_tuning.js",
+    "screen_events.js": APP_DIR / "screen_events.js",
+    "screen_effects.js": APP_DIR / "screen_effects.js",
+    "screen_links.js": APP_DIR / "screen_links.js",
+    # 会場 (映画館・ライブの舞台)
+    **{name: APP_DIR / name for name in STAGE_SCRIPTS},
 }
 # リモコンの画面 (screen_ui.js) の文は、ブロックモードと同じ locales の addon.screen.* を bvp.screen.* として入れる
+# 会場の知らせ (addon.stage.* → bvp.stage.*) も同じ
 SCREEN_KEY_PREFIX = "addon.screen."
 SCREEN_LANG_PREFIX = "bvp.screen."
+STAGE_KEY_PREFIX = "addon.stage."
+STAGE_LANG_PREFIX = "bvp.stage."
 
 DEFAULT_NAMESPACE = "bvpimg"
 # 立体 (.vox) の既定の fps (ブロックモードの立体と同じ 10)
@@ -70,6 +81,9 @@ MESH_DETAIL = "mesh"
 MESH_WRITERS = ("plates", "polymesh")
 MESH_SHEETS = (1024, 2048, 4096)
 DEFAULT_MESH_SHEET = 2048
+# なめらか (三角形) の、伸び縮みするまとまりの数の上限 (0 は使わない。v6.47.0 までと同じ作り方)。既定は image_mode/rig_stretch.py と同じ
+MAX_MESH_PIECES = 4096
+DEFAULT_MESH_PIECES = 512
 POLYMESH_NOTICE = ("注意: poly_mesh は Microsoft が廃止予定としている機能です。PC (Windows) だけで確かめています。"
                    "ほかの機種では映らないことがあり、コンテンツのログにエラーが出ます")
 DEFAULT_FIGURE_DETAIL = "high"
@@ -116,10 +130,11 @@ def lang_files(namespace: str | None = None) -> dict[str, str]:
     if namespace is None:
         return files
     screens = addon_lang_files(key_prefix=SCREEN_KEY_PREFIX, lang_prefix=SCREEN_LANG_PREFIX)
+    stages = addon_lang_files(key_prefix=STAGE_KEY_PREFIX, lang_prefix=STAGE_LANG_PREFIX)
     for path in list(files):
         if path.endswith(".lang"):
             language = _language_of_lang_file(path, None)
-            files[path] = files[path] + screens[path] + screen_block_lang_line(namespace, language, projector=False)
+            files[path] = files[path] + screens[path] + stages[path] + screen_block_lang_line(namespace, language, IMAGE_BLOCK_KINDS)
     return files
 
 
@@ -148,6 +163,10 @@ def default_id(path: Path, used: set[str]) -> str:
     return candidate
 
 
+# 画面の大きさ (image_screens.js が書き、クライアントの scripts.scale が読む)。モニターは 1 より小さく、会場は 1 より大きい
+SCALE_PROPERTY = {"type": "float", "range": [0.001, 16.0], "default": 1.0, "client_sync": True}
+
+
 def entity_json(video: dict, method: str, namespace: str) -> dict:
     """BP のエンティティ (画面)。動かない・落ちない・ぶつからない・押されない・ダメージを受けない・消えない。
 
@@ -155,6 +174,7 @@ def entity_json(video: dict, method: str, namespace: str) -> dict:
     client_sync でクライアントへ送り、リソースパック側の pre_animation がコマを計算する。
     """
     ns = namespace
+    size = {f"{ns}:scale": SCALE_PROPERTY} if resizable(video) else {}
     return {
         "format_version": "1.26.0",
         "minecraft:entity": {
@@ -169,6 +189,7 @@ def entity_json(video: dict, method: str, namespace: str) -> dict:
                     f"{ns}:frame": {"type": "int", "range": [0, max(video["frame_count"] - 1, 1)], "default": 0,
                                     "client_sync": True},
                     f"{ns}:seq": {"type": "int", "range": [0, 1023], "default": 0, "client_sync": True},
+                    **size,
                 },
             },
             "components": {
@@ -371,8 +392,11 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
         if views > 1 and sheet_format != "png":
             raise ConvertError(f"[{video_id}] 角度で絵を切り替える立体 (.vox) は背景を透かすので、シートは PNG だけです")
         deduper = FrameDeduper(dedup, near_threshold) if dedup != "off" else None
+        # スクリーンのまわりの光の色。角度で絵を切り替える立体は、スクリーンブロックでは選べないので要らない
+        ambient = AmbientTrack(fps) if views == 1 else None
         try:
-            sheets, layout = atlas.pack_sheets(deduper(frames()) if deduper else frames(), width, height, max_sheet,
+            stream = ambient(frames()) if ambient else frames()
+            sheets, layout = atlas.pack_sheets(deduper(stream) if deduper else stream, width, height, max_sheet,
                                                gutter, max_cells)
             frame_count = len(deduper.slots) if deduper else layout["frame_count"]
             slot_map = None
@@ -408,6 +432,7 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
             "audio_chunks": 0, "audio_chunk_seconds": audio_chunk_seconds, "methods": methods,
             "lighting": lighting,
             "memory": {"texels": texels, "bytes": texels * 4},
+            **({"ambient": ambient.text} if ambient else {}),
             # まとめたときだけ: マスの数と、コマ → マスの区間 (rp.pre_animation が使う)。無ければコマ = マス
             **({"cells": layout["frame_count"], "slot_map": slot_map} if slot_map else {}),
             # 角度で絵を切り替える立体 (image_mode/impostor.py): 向きの数と、終わりで頭へ戻すこと
@@ -483,7 +508,8 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
                 json.dumps(entity_json(video, method, namespace), ensure_ascii=False, indent=2) + "\n")
     if sound_definitions:
         put("RP/sounds/sound_definitions.json", json.dumps(
-            {"format_version": "1.14.0", "sound_definitions": sound_definitions}, ensure_ascii=False, indent=2) + "\n")
+            {"format_version": "1.14.0", "sound_definitions": with_spatial_sounds(sound_definitions)},
+            ensure_ascii=False, indent=2) + "\n")
     for relative, content in lang_files(namespace).items():
         put(f"RP/{relative}", content)
     bp_manifest, rp_manifest = manifests(namespace, pack_name)
@@ -496,12 +522,36 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     for name, source in IMAGE_EXTRA_SCRIPTS.items():
         put(f"BP/scripts/{name}", source.read_text(encoding="utf-8"))
-    # スクリーンブロック (プロジェクターは画像モードにはまだ無い)
-    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+    # スクリーンブロックとモニター (プロジェクターは画像モードにはまだ無い)
+    for path, content in screen_block_files(namespace, pack_name, IMAGE_BLOCK_KINDS).items():
         put(path, content)
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)
+
+
+def _add_scale(files: dict[str, bytes], namespace: str, videos: list[dict]) -> None:
+    """v6.47 までのパックの画面のエンティティに、大きさ (プロパティ <名前空間>:scale と scripts.scale) を足し、カリングの範囲を
+    一番大きい絵に合わせる。"""
+    for video in videos:
+        if not resizable(video):
+            continue
+        for method in video.get("methods") or ["a"]:
+            name = f"screen_{video['id']}_{method}"
+            for path, keys, extra in (
+                    (f"BP/entities/{name}.json", ("minecraft:entity", "description", "properties"), {f"{namespace}:scale": SCALE_PROPERTY}),
+                    (f"RP/entity/{name}.entity.json", ("minecraft:client_entity", "description", "scripts"), {"scale": scale_script(namespace)}),
+                    (f"RP/models/entity/{name}.geo.json", ("minecraft:geometry", 0, "description"), visible_bounds(video))):
+                if path not in files:
+                    continue
+                document = json.loads(files[path])
+                place = document
+                for key in keys:
+                    place = place[key]
+                if extra.items() <= place.items():
+                    continue
+                place.update(extra)
+                files[path] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
@@ -510,7 +560,7 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
     データ (シート・人物・音・一覧・サブパック) は同じ bytes のまま。UUID・名前空間・パック名・RP の subpacks は前のまま
     (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。"""
     files = dict(files)
-    namespace, _videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
+    namespace, videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
     old_bp = json.loads(files["BP/manifest.json"])
     old_rp = json.loads(files["RP/manifest.json"])
     pack_name = re.sub(r"\s+v\d+\.\d+\.\d+$", "", old_bp["header"]["name"])
@@ -530,10 +580,19 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
     files["BP/scripts/film_shots.js"] = FILM_SHOTS_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
     for name, source in IMAGE_EXTRA_SCRIPTS.items():
         files[f"BP/scripts/{name}"] = source.read_text(encoding="utf-8").encode("utf-8")
-    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+    # v6.47 までのスクリーンブロックの絵 (立方体の横と上)
+    for side in ("side", "top"):
+        files.pop(f"RP/textures/blocks/{namespace}_video_screen_{side}.png", None)
+    for path, content in screen_block_files(namespace, pack_name, IMAGE_BLOCK_KINDS).items():
         files[path] = content.encode("utf-8") if isinstance(content, str) else content
     for relative, content in lang_files(namespace).items():
         files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
+    _add_scale(files, namespace, videos)
+    sounds = "RP/sounds/sound_definitions.json"
+    if sounds in files:
+        document = json.loads(files[sounds])
+        document["sound_definitions"] = with_spatial_sounds(document["sound_definitions"])
+        files[sounds] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return files
 
 
@@ -927,6 +986,19 @@ def _build_subpacks(args: argparse.Namespace, inputs: list[Path], ids: list[str]
     return _write_output(args, files, report, log)
 
 
+def build_tiered_files(make_sources, sizes: list[tuple[int, int, int]], **options) -> tuple[dict, dict]:
+    """Tier ごとの大きさで build_files を呼び、サブパックに分ける (ブラウザ版。ffmpeg を使う Windows 版は _build_subpacks)。
+
+    make_sources(幅, 高さ) はその大きさのコマの sources、sizes は [(Tier, 幅, 高さ), ...] (小さい順)。1 つなら分けない。"""
+    builds = [(tier, *build_files(make_sources(width, height), width=width, height=height, **options))
+              for tier, width, height in sizes]
+    _tier, top_files, top_report = builds[-1]
+    if len(builds) == 1:
+        return top_files, top_report
+    files, subpacks = split_subpacks(builds)
+    return files, {**top_report, "subpacks": subpacks, "warnings": builds[0][2]["warnings"]}
+
+
 def split_subpacks(builds: list[tuple[int, dict, dict]]) -> tuple[dict, list[dict]]:
     """Tier ごとのファイル ([(Tier, ファイル, レポート)…]、Tier の小さい順) を 1 つのアドオンにまとめる。
     どの Tier でも同じ RP のファイルは本体に、違うものと一部の Tier にしか無いものは RP/subpacks/tier<n>/ に入れる。
@@ -1214,6 +1286,8 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
         if writer == "polymesh":
             log(POLYMESH_NOTICE)
         sheet = getattr(args, "figure_mesh_sheet", None) or DEFAULT_MESH_SHEET
+        pieces = getattr(args, "figure_mesh_pieces", None)
+        pieces = DEFAULT_MESH_PIECES if pieces is None else pieces
         log(f"[{video_id}] MMD の人物をなめらかな三角形にします ({'poly_mesh' if writer == 'polymesh' else '回した板'}、"
             f"シート {sheet}、物理 {physics}、表情 {'あり' if expressions else 'なし'})")
         try:
@@ -1223,7 +1297,7 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
                 seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
                 face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
                 expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
-                batched=batched, progress=progress)
+                batched=batched, pieces=pieces, progress=progress)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
         return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1292,7 +1366,7 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
     """普通の動画 (inputs) と、骨で動かす MMD の人物 (figures) を 1 つの画像モードのアドオンにする (Windows 版の画面)。
 
     figures の 1 つは {"id", "title", "pmx", "motion" (.vmd か None), "audio" (曲か None), "case_image" (奥の壁の絵か
-    None)}。人物はケース付き。動画の予算 (--priority) は、人物とケースのテクスチャを引いた残りで決める。"""
+    None), "case" (ケースを置くか。無ければ置く)}。動画の予算 (--priority) は、人物とケースのテクスチャを引いた残りで決める。"""
     from image_mode import glass, planes
 
     for path in inputs:
@@ -1324,7 +1398,9 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
                 args.progress("figure", figure["id"])
                 poses = functools.partial(args.progress, "pose")
             images = {"back": figure["case_image"]} if figure.get("case_image") else {}
-            case = glass.CaseOptions(margin=args.case_margin, images=images, frame=args.case_frame)
+            case = None
+            if figure.get("case", True):
+                case = glass.CaseOptions(margin=args.case_margin, images=images, frame=args.case_frame)
             entry = mmd_glass_entry(Path(figure["pmx"]), figure["id"], figure["title"], args, Path(temp), log,
                                     motion=figure.get("motion"), audio=figure.get("audio"), case=case,
                                     face_motions=figure.get("face_motions"), physics=figure.get("physics"),
@@ -1334,6 +1410,8 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
             entries.append(entry)
             sheet = entry["figure"]
             reserved += sheet["sheet_width"] * sheet["sheet_height"] * len(sheet["sheets"]) * 4
+            if case is None:
+                continue
             try:
                 texture, _uv, _frame = glass.case_texture(glass.case_box(sheet["size_blocks"], case), case, mapping,
                                                           args.gutter)
@@ -1688,6 +1766,10 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
     glass_group.add_argument("--pose", choices=("sequential", "batched"), default="sequential",
                              help="MMD の人物の姿勢の計算: sequential (1 コマずつ。既定)・batched (全コマの姿勢をまとめて"
                                   "計算する。速い。結果は丸めの差だけ違う)")
+    glass_group.add_argument("--figure-mesh-pieces", type=_bounded_int(0, MAX_MESH_PIECES), default=DEFAULT_MESH_PIECES,
+                             help="なめらか (三角形) の布や髪を、伸び縮みするまとまりいくつまでに分けるか (既定 "
+                                  f"{DEFAULT_MESH_PIECES}、0〜{MAX_MESH_PIECES})。多いほど裂け目が減り、ファイルが大きく重くなる。"
+                                  "0 は分けない (v6.47.0 までと同じ)")
     glass_group.add_argument("--face-motion", action="append", default=None, metavar="VMD",
                              help="MMD の人物の表情・口の動き (.vmd)。何個でも。--motion の VMD の表情のキーも使う")
     glass_group.add_argument("--camera-motion", default=None, metavar="VMD",

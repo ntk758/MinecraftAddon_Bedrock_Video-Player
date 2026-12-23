@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="Gravação no jogo: o cinema por fora e depois a tela vista das poltronas" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="Gravação no jogo: o palco ao vivo ao ar livre, com arcos iluminados, reproduz um vídeo MMD" width="420">
+  <br>
+  <sub><b>Um cinema ou um palco ao vivo ao ar livre com um só comando</b> (gravações no jogo, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> e <code>/badapple_img:stage live</code> constroem o espaço em volta da tela, reproduzem o seu vídeo e levam você até um assento</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="Gravação no jogo: um bloco Projetor mostra na parede um vídeo feito de blocos" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="O bloco Monitor em uma mesa reproduz imagens reais" width="420">
+  <br>
+  <sub><b>Blocos Projetor e Monitor</b> (gravados no jogo): o Projetor coloca um vídeo feito de blocos na parede para a qual aponta, e o Monitor reproduz vídeos em uma mesa (modo imagem). A parede, a mesa e o cenário foram construídos para as imagens</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="Gravação no jogo: uma dança MMD como figura de blocos reais" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="Gravação no jogo: uma figura MMD em uma vitrine com a câmera orbital" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="Gravação no jogo: um vídeo MMD renderizado com sombreamento e contornos" height="200">
@@ -69,9 +83,16 @@ A versão também traz amostras menores: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon
 
 Você também pode colocar um bloco **Tela de vídeo** pelo inventário do modo criativo (*Itens*) e usá-lo para escolher e reproduzir um vídeo sem comandos. Até 16 telas podem reproduzir cada uma o seu próprio vídeo ([Screen System](docs/SCREEN_SYSTEM.md), em japonês).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="Da esquerda para a direita: os blocos Projetor, Tela de vídeo e Monitor" width="560">
+  <br>
+  <sub>Da esquerda para a direita: os blocos Projetor, Tela de vídeo e Monitor</sub>
+</p>
+
 **B. Converta o seu próprio vídeo no navegador (sem instalar nada, beta)**
 - Abra o [conversor web](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), escolha os vídeos e clique em *Criar .mcaddon*. Funciona no Windows, Mac, Linux, Chromebook e celulares, e os seus vídeos nunca saem do navegador.
 - Imagens (arte de blocos estática), clipes de câmera, animações do MagicaVoxel (`.vox`) e modelos MMD com uma dança (`.pmx` + `.vmd`) também funcionam. Depois de criar o add-on, você pode ver uma prévia de como ele vai ficar no Minecraft ao lado do original.
+- Em *Editar* você pode, antes de criar o add-on, cortar um vídeo em uma linha do tempo, escolher o formato da tela e escrever legendas.
 - A conversão usa só a CPU, então o app para Windows é mais rápido para vídeos longos. A página está em 10 idiomas e conta apenas as aberturas da página e os add-ons concluídos (GoatCounter, sem cookies, sem nomes de arquivos nem vídeos; dá para desativar na própria página).
 
 **C. Converta no Windows (mais rápido, mais opções)**
@@ -108,6 +129,12 @@ O showcase precisa dos **dois pacotes de comportamento** ativados (modo blocos e
 - **Linha de comando**: `convert_image_mode.py` (figura na vitrine), `scripts/render_mmd.py` (vídeo renderizado), `scripts/mmd_to_vox.py` (figura de blocos). Detalhes em [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) (em japonês).
 - Use um modelo, uma dança e uma música somente como os termos dos seus autores permitirem. O showcase usa Alicia Solid (ニコニ立体ちゃん, [termos](https://3d.nicovideo.jp/alicia/rule.html)), uma dança do CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu) e uma música feita para este add-on.
 
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="Gravação no jogo: uma figura MMD com malha suave dança em um tapete vermelho" width="480">
+  <br>
+  <sub>O aplicativo do Windows também pode criar uma figura com malha suave (modo imagem, gravação no jogo). Ela não vem no showcase</sub>
+</p>
+
 ## 🖼 Modo imagem
 
 O modo imagem coloca os quadros do vídeo no pacote de recursos como folhas de textura e os mostra em uma entidade de tela plana. Quem troca os quadros é o cliente, então ele roda a até 30 fps e não coloca blocos. Crie com *Também cria o add-on de imagens* no app para Windows ou no conversor web, ou com `convert_image_mode.py` ([docs/IMAGE_MODE.md](docs/IMAGE_MODE.md), em japonês). Foi verificado no jogo em um PC com Windows 11.
@@ -139,7 +166,9 @@ O som toca em trechos de 4 segundos, então, ao reabrir um mundo, pode ficar em 
 - 🪄 **Trompe-l'oeil**: uma figura pintada para o seu olho que parece sólida de onde quer que você esteja (correta para um espectador).
 - 🕺 **Danças MMD** como figura de blocos, figura na vitrine ou vídeo renderizado.
 - 🖼 **Modo imagem**: vídeo suave como texturas a até 30 fps.
-- 📺 **Bloco Tela de vídeo**: coloque até 16 telas, cada uma com o seu vídeo, controladas pela própria tela ou por comandos.
+- 📺 **Bloco Tela de vídeo**: coloque até 16 telas, cada uma com o seu vídeo, controladas pela própria tela ou por comandos. O modo imagem também tem um bloco **Monitor**, um monitor gamer de mesa que reproduz os vídeos dentro da moldura.
+- 🎚 **Redstone e efeitos**: uma Tela de vídeo pode reproduzir enquanto recebe um sinal de redstone, iluminar a sala com as cores da imagem, soltar partículas e executar comandos em momentos marcados do vídeo.
+- 🎬 **Cinema e palco ao vivo**: construa um espaço em volta de uma tela com um só comando, ou crie um arquivo de mundo (`.mcworld`) que já vem com ele.
 - 🧭 **Controle**: reproduzir, pausar, parar, pular, volume, vídeo seguinte e anterior, lista de vídeos.
 - 🔓 **Sem trapaças e sem opções experimentais**: só a Script API estável é usada.
 - 🌐 **10 idiomas** no add-on, no app para Windows e no conversor web.
@@ -166,6 +195,9 @@ Os operadores podem usar estes comandos (em um mundo de um jogador, é você). `
 | `/badapple:film [speed] [seconds]` | Filma a tela com movimentos de câmera predefinidos; execute de novo para parar |
 | `/badapple:subtitles [on\|off]` | Mostra ou oculta as legendas para você (qualquer um pode usar este) |
 | `/badapple:myvolume [0-100]` | Ajusta o volume do vídeo só para você, de 0 a 100; sem valor mostra o atual (qualquer um pode usar este) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Adapta a reprodução aos aparelhos por perto: `auto` (padrão) redesenha a imagem com menos frequência se houver por perto um celular ou console com pouca memória, `off` nunca |
+| `/badapple:stage cinema\|live [ID do vídeo]` | Constrói à sua frente um cinema ou um palco ao vivo, com uma tela que reproduz o vídeo. Precisa de um terreno plano e livre |
+| `/badapple:sync` | Realinha o som e a imagem para todos, e mostra o TPS do servidor e o quanto a imagem estava atrasada |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Controla blocos Tela de vídeo pelo número, o mais próximo ou todos, também a partir de blocos de comando ([comandos de tela](docs/SCREEN_COMMANDS.md), em japonês) |
 
 **Modo imagem** (`/badapple_img:`)
@@ -185,6 +217,7 @@ Os operadores podem usar estes comandos (em um mundo de um jogador, é você). `
 | `/badapple_img:method a\|c` | Troca o método de quadros (`a` é o padrão) |
 | `/badapple_img:mmdcamera` | Assiste pela câmera do MMD; execute de novo para parar |
 | `/badapple_img:film [speed] [seconds]` | Filma a tela com movimentos de câmera predefinidos; execute de novo para parar |
+| `/badapple_img:stage cinema\|live [ID do vídeo]` | Constrói à sua frente um cinema ou um palco ao vivo e reproduz o vídeo na tela dele, ampliado até 64 blocos de largura. Precisa de um terreno plano e livre |
 
 A forma antiga `/scriptevent badapple:setup` ainda funciona, com as trapaças ativadas.
 
@@ -221,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - Licença MIT ([LICENSE](LICENSE)).
 - O app para Windows inclui o FFmpeg (GPLv3, a compilação do gyan.dev). A licença e onde obter o código-fonte estão em `ffmpeg-license/` ao lado do EXE; o código-fonte do FFmpeg vai anexado à versão publicada.
-- Imagens das prévias: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) e [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- Imagens das prévias: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) e [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD do showcase: Alicia Solid (ニコニ立体ちゃん, [termos](https://3d.nicovideo.jp/alicia/rule.html)); o add-on contém só o que foi feito a partir do modelo, não o arquivo do modelo. Dança: o CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

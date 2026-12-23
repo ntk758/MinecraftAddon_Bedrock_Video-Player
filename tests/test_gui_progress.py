@@ -59,6 +59,46 @@ def test_every_kind_of_input_and_option():
     assert both[-4:] == ["image:1:frames", "image:1:sheets", "image:2:frames", "image:2:sheets"]
 
 
+def test_people_found_for_the_colours_come_after_the_audio():
+    """「人物の色を優先 (AI)」は、音声の後に人物を探す (video_player_gui の _palette_weight_mask)。前に並べていたので、AI の時間が
+    音声の時間として履歴に残っていた (#255)。"""
+    job = {**JOB, "person": "photo", "person_late": True}
+    stages = gp.plan([job], OPTIONS)
+    assert ids(stages) == ["a:thumbnail", "a:audio", "a:person_start", "a:person", "a:start", "a:analyze", "a:convert", "assemble", "check"]
+    assert by_id(stages)["a:convert"]["key"] == "convert|screen:auto:weight|128x72|blue_noise|auto"
+    # 自動パレットでなければ、人物は探さない
+    fixed = gp.plan([job], {**OPTIONS, "palette": "standard"})
+    assert ids(fixed) == ids(gp.plan([JOB], OPTIONS)) and by_id(fixed)["a:convert"]["key"].startswith("convert|screen:standard|")
+
+    progress = build_progress.BuildProgress(stages, None, 0.0)
+    clock = iter([0.0, 0.2, 0.3, 10.0, 50.0, 60.0])
+    notes = gp.Reporter(lambda event: getattr(progress, event.op)(*event.args), 1, clock.__next__)
+    notes.video = "a"
+    notes.begin("thumbnail")
+    notes.begin("audio")
+    notes.begin("person_start")
+    notes.report("person", 1, 120)
+    notes.report("person", 120, 120)
+    notes.begin("start")
+    rates = dict(progress.records())
+    assert rates["audio|-|-|-|-"] == pytest.approx(0.1 / 12) and rates["person|photo|-|-|-"] == pytest.approx(50 / 120)
+
+
+def test_the_clip_is_counted_for_the_renderer_that_drew_it():
+    """MMD の動画の履歴が、変換の装置 (convert.py の知らせ) で書き換わり、CPU と GPU が混ざっていた (#259)。"""
+    doll = {**JOB, "id": "m", "kind": "mmd", "block": False, "clip_frames": 300, "clip_poses": 301, "clip": "mobile",
+            "clip_size": (854, 480), "clip_device": "gpu", "pose": "standard:gpu"}
+    progress = build_progress.BuildProgress(gp.plan([JOB, doll], OPTIONS), None, 0.0)
+    notes = gp.Reporter(lambda event: getattr(progress, event.op)(*event.args), 1, lambda: 0.0)
+    keys = lambda: {s["id"]: s["key"] for s in progress.stages}  # noqa: E731
+    notes.device("cpu")
+    assert keys()["a:convert"].endswith("|cpu") and keys()["m:clip"] == "clip|mobile|-|-|gpu"
+    clip = next(s for s in progress.stages if s["id"] == "m:clip")
+    fast = progress._default(clip)
+    notes.device("cpu", "clip")
+    assert keys()["m:clip"] == "clip|mobile|-|-|cpu" and progress._default(clip) > fast
+
+
 def test_the_check_of_a_figure_takes_longer_than_the_check_of_a_flat_video():
     """仕上がりの確認の初期値は、作るもの (平面・立体・MMD) ごとの時間を、コマの数で重みを付けて混ぜる。"""
     figure = {**JOB, "id": "m", "kind": "mmd", "mode": "vox", "size": "h64", "cells": 131072}

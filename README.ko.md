@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="게임 내 녹화: 영화관의 겉모습과, 객석에서 본 상영 중인 화면" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="게임 내 녹화: 빛나는 아치가 있는 야외 라이브 무대에서 MMD 동영상을 재생하는 모습" width="420">
+  <br>
+  <sub><b>명령어 하나로 짓는 영화관과 야외 라이브 무대</b>(게임 내 녹화, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> 또는 <code>/badapple_img:stage live</code>를 입력하면 화면 주위에 공연장을 짓고, 동영상을 재생하고, 객석으로 옮겨 줍니다</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="게임 내 녹화: 프로젝터 블록이 블록으로 된 동영상을 벽에 비추는 모습" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="책상 위의 모니터 블록에서 실사 영상을 재생하는 모습" width="420">
+  <br>
+  <sub><b>프로젝터와 모니터 블록</b>(게임 내에서 녹화): 프로젝터는 향한 벽에 블록으로 된 동영상을 비추고, 모니터는 책상 위에서 동영상을 재생합니다(이미지 모드). 벽과 책상, 주변 배경은 촬영을 위해 지은 것입니다</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="게임 내 녹화: 진짜 블록으로 만든 인물이 MMD 댄스를 춤추는 모습" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="게임 내 녹화: 궤도 카메라로 본 유리 케이스 안의 MMD 인물" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="게임 내 녹화: 음영과 윤곽선이 들어간 렌더링 MMD 동영상" height="200">
@@ -69,9 +83,16 @@
 
 크리에이티브 인벤토리(*아이템*)에서 **비디오 스크린** 블록을 놓으면 명령어 없이 동영상을 골라 재생할 수도 있습니다. 최대 16개의 화면이 각각 다른 동영상을 재생할 수 있습니다([스크린 시스템](docs/SCREEN_SYSTEM.md), 일본어).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="왼쪽부터 프로젝터, 비디오 스크린, 모니터 블록" width="560">
+  <br>
+  <sub>왼쪽부터 프로젝터, 비디오 스크린, 모니터 블록</sub>
+</p>
+
 **B. 브라우저에서 내 동영상 변환하기 (설치 없음, 베타)**
 - [웹 변환기](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/)를 열고 동영상을 고른 뒤 *.mcaddon 만들기*를 누릅니다. Windows, Mac, Linux, Chromebook, 스마트폰에서 동작하며, 동영상은 브라우저 밖으로 나가지 않습니다.
 - 사진(정지된 블록 아트), 카메라로 찍은 영상, MagicaVoxel 애니메이션(`.vox`), 댄스가 딸린 MMD 모델(`.pmx` + `.vmd`)도 쓸 수 있습니다. 만든 뒤에는 Minecraft에서 어떻게 보일지 원본과 나란히 미리 볼 수 있습니다.
+- 동영상의 *편집*을 누르면 만들기 전에 타임라인에서 자르고, 화면 모양을 고르고, 자막을 쓸 수 있습니다.
 - CPU로만 변환하므로 긴 동영상은 Windows 앱이 더 빠릅니다. 페이지는 10개 언어를 지원하며, 페이지를 연 횟수와 완성된 애드온 수만 집계합니다(GoatCounter, 쿠키 없음, 파일 이름이나 동영상은 보내지 않음. 페이지에서 끌 수 있습니다).
 
 **C. Windows에서 변환하기 (더 빠르고 옵션이 많음)**
@@ -108,6 +129,12 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 - **명령줄**: `convert_image_mode.py`(유리 케이스 인물), `scripts/render_mmd.py`(렌더링 동영상), `scripts/mmd_to_vox.py`(블록 입체). 자세한 내용은 [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md)(일본어)를 보세요.
 - 모델, 댄스, 노래는 각 제작자의 이용 약관이 허용하는 범위에서만 사용하세요. 쇼케이스는 Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)), CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu)의 댄스, 이 애드온을 위해 만든 음악을 사용합니다.
 
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="게임 내 녹화: 매끄러운 메시로 된 MMD 인물이 레드 카펫 위에서 춤추는 모습" width="480">
+  <br>
+  <sub>Windows 앱으로는 매끄러운 메시로 된 인물도 만들 수 있습니다(이미지 모드, 게임 내 녹화). 쇼케이스에는 들어 있지 않습니다</sub>
+</p>
+
 ## 🖼 이미지 모드
 
 이미지 모드는 동영상의 프레임을 텍스처 시트로 만들어 리소스 팩에 넣고, 평평한 화면 엔티티에 표시합니다. 프레임 전환은 클라이언트가 하므로 최대 30 fps로 재생되며, 블록을 놓지 않습니다. Windows 앱이나 웹 변환기에서 *텍스처 이미지 방식 애드온도 만들기*를 켜거나, `convert_image_mode.py`로 만듭니다([docs/IMAGE_MODE.md](docs/IMAGE_MODE.md), 일본어). Windows 11 PC의 게임 안에서 확인했습니다.
@@ -139,7 +166,9 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 - 🪄 **트릭아트**: 당신의 눈에 맞춰 그려서 어디에 서 있든 입체로 보이는 인물(한 명의 관람자 기준으로 정확).
 - 🕺 **MMD 댄스**: 블록 입체, 유리 케이스 인물, 렌더링 동영상으로.
 - 🖼 **이미지 모드**: 최대 30 fps의 텍스처로 보는 부드러운 동영상.
-- 📺 **비디오 스크린 블록**: 화면을 최대 16개 놓고 각각 다른 동영상을 재생하며, 화면에서 직접 또는 명령어로 조작합니다.
+- 📺 **비디오 스크린 블록**: 화면을 최대 16개 놓고 각각 다른 동영상을 재생하며, 화면에서 직접 또는 명령어로 조작합니다. 이미지 모드에는 책상에 놓는 크기의 게이밍 모니터 모양 **모니터** 블록도 있으며, 화면 틀 안에서 동영상이 재생됩니다.
+- 🎚 **레드스톤과 효과**: 비디오 스크린은 레드스톤 신호가 있는 동안 재생하고, 화면 색에 맞춰 방을 밝히고, 입자를 내보내고, 동영상의 정해진 시각에 명령어를 실행할 수 있습니다.
+- 🎬 **영화관과 라이브 무대**: 명령어 하나로 화면 주위에 공연장을 짓거나, 공연장이 들어 있는 월드 파일(`.mcworld`)을 만들 수 있습니다.
 - 🧭 **리모컨**: 재생, 일시 정지, 정지, 탐색, 음량, 다음·이전 동영상, 동영상 목록.
 - 🔓 **치트도 실험적 기능 토글도 필요 없음**: 안정판 Script API만 사용합니다.
 - 🌐 애드온, Windows 앱, 웹 변환기 모두 **10개 언어** 지원.
@@ -166,6 +195,9 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 | `/badapple:film [speed] [seconds]` | 미리 정한 카메라 움직임으로 화면 촬영. 다시 실행하면 정지 |
 | `/badapple:subtitles [on\|off]` | 자신에게 보이는 자막 켜기/끄기(이 명령어는 누구나 사용 가능) |
 | `/badapple:myvolume [0-100]` | 자신에게 들리는 동영상 음량을 0~100으로 설정(값이 없으면 현재 값 표시, 이 명령어는 누구나 사용 가능) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | 가까이 있는 기기에 맞춰 재생을 조절합니다. `auto`(기본값)는 메모리가 적은 휴대폰이나 게임기가 가까이 있으면 화면을 덜 자주 다시 그리고, `off`는 조절하지 않습니다 |
+| `/badapple:stage cinema\|live [video ID]` | 앞쪽에 영화관이나 라이브 무대를 짓고 그 화면에서 동영상을 재생합니다. 평평하고 빈 땅이 필요합니다 |
+| `/badapple:sync` | 모두의 소리와 화면을 다시 맞추고, 서버 TPS와 화면이 늦었던 시간을 표시합니다 |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | 비디오 스크린 블록을 번호로, 가장 가까운 것, 또는 전체를 조작. 명령 블록에서도 사용 가능([스크린 명령어](docs/SCREEN_COMMANDS.md), 일본어) |
 
 **이미지 모드** (`/badapple_img:`)
@@ -185,6 +217,7 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 | `/badapple_img:method a\|c` | 프레임 방식 전환(`a`가 기본값) |
 | `/badapple_img:mmdcamera` | MMD 카메라 시점으로 보기. 다시 실행하면 정지 |
 | `/badapple_img:film [speed] [seconds]` | 미리 정한 카메라 움직임으로 화면 촬영. 다시 실행하면 정지 |
+| `/badapple_img:stage cinema\|live [video ID]` | 앞쪽에 영화관이나 라이브 무대를 짓고 그 화면에서 동영상을 재생합니다. 화면은 너비 64블록까지 자동으로 커집니다. 평평하고 빈 땅이 필요합니다 |
 
 예전 형식인 `/scriptevent badapple:setup`도 치트를 켜면 그대로 쓸 수 있습니다.
 
@@ -221,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - MIT 라이선스([LICENSE](LICENSE)).
 - Windows 앱에는 FFmpeg(GPLv3, gyan.dev 빌드)가 들어 있습니다. 라이선스와 소스를 받는 곳은 EXE 옆의 `ffmpeg-license/`에 있고, FFmpeg 소스는 릴리스에 첨부되어 있습니다.
-- 미리보기 영상: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- 미리보기 영상: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - 쇼케이스의 MMD: Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)). 애드온에는 모델 파일이 아니라 모델로 만든 결과물만 들어 있습니다. 댄스: CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu).

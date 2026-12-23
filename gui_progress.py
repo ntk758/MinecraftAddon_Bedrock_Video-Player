@@ -50,7 +50,7 @@ BATCHED_POSE = 0.65             # 姿勢をまとめて計算するとき (GPU �
 MMD_VOXEL_RATE = 0.08
 ASSEMBLE_RATE = 0.0002
 CLIP_START_SECONDS = {"cpu": 5.0, "gpu": 0.5}
-FIGURE_SECONDS = {"standard": 5.0, "high": 9.0, "max": 19.0, "mesh": 9.0}   # 姿勢の後、部品とテクスチャを作る
+FIGURE_SECONDS = {"standard": 5.0, "high": 9.0, "max": 19.0, "mesh": 20.0}   # 姿勢の後、部品とテクスチャを作る
 FIGURE_FPS = 30                # 人物の踊りの姿勢を計算する速さ (image_mode.rig_anim.ANIMATION_RATE)
 
 
@@ -86,7 +86,7 @@ def plan(jobs, options) -> list[dict]:
 
     jobs の 1 つは {"id", "kind": video・still・vox・mmd, "seconds" (分からなければ None), "frames", "block": ブロックモードで
     作るか, "width", "height", "mode", "depth", "size" (.vox・MMD の大きさの名前), "cells" (.vox のマスの数), "anamorphic",
-    "person": 切り抜きのモデル, "audio", "song", "flat": 2D 版も, "background": {"seconds", "width", "height"},
+    "person": 切り抜きのモデル, "person_late": 切り抜くのは色を選ぶためだけ (自動パレットのとき、音声の後), "audio", "song", "flat": 2D 版も, "background": {"seconds", "width", "height"},
     "clip_frames": MMD を描くコマ数, "clip_poses": そのために姿勢を計算するコマ数, "clip": 描く段, "clip_size", "clip_device": cpu か gpu,
     "figure": MMD の人物の細かさ, "figure_seconds", "pose": 姿勢の計算の仕方 (物理:cpu か gpu)}。
     options は {"fps", "palette", "dither", "flat_dither", "device", "extra": 履歴を分ける設定の印, "image": {"width",
@@ -97,9 +97,14 @@ def plan(jobs, options) -> list[dict]:
     device = "cpu" if options["device"] == "cpu" else "auto"
     extra = options.get("extra", "")
 
-    def add(name, kind, units, default, key, label=None, video=None, group="python", frames=False):
+    def add(name, kind, units, default, key, label=None, video=None, group="python", frames=False, device_from="convert"):
         stages.append({"id": name, "kind": kind, "label": label or kind, "video": video, "units": units, "key": key,
-                       "default": default, "group": group, "frames": frames})
+                       "default": default, "group": group, "frames": frames, "device_from": device_from})
+
+    def person(job, video, count):
+        # モデルの読み込みは動画の長さに関係ないので、切り抜きとは別に数える (最初の知らせまで)
+        add(f"{job['id']}:person_start", "person_start", 1, PERSON_START_SECONDS, _key("person_start", job["person"]), "person", video, "ai")
+        add(f"{job['id']}:person", "person", count, PERSON_RATE, _key("person", job["person"]), video=video, group="ai", frames=True)
 
     def converter(job, video, prefix, label, count, mode, width, height, colours, marks=""):
         size = job.get("size", "-") if mode == "vox" else f"{width}x{height}"
@@ -136,14 +141,15 @@ def plan(jobs, options) -> list[dict]:
             add(f"{name}:mmd_voxels", "mmd_voxels", count, MMD_VOXEL_RATE, height.replace("mmd", "mmd_voxels", 1), video=video,
                 frames=True)
         add(f"{name}:thumbnail", "thumbnail", 1, THUMBNAIL_SECONDS, _key("thumbnail"), video=video, group="ffmpeg")
-        if job.get("person"):
-            # モデルの読み込みは動画の長さに関係ないので、切り抜きとは別に数える (最初の知らせまで)
-            add(f"{name}:person_start", "person_start", 1, PERSON_START_SECONDS, _key("person_start", job["person"]), "person", video, "ai")
-            add(f"{name}:person", "person", count, PERSON_RATE, _key("person", job["person"]), video=video, group="ai",
-                frames=True)
+        late = job.get("person_late", False)
+        cut_out = job.get("person") and (not late or palette == "auto")
+        if cut_out and not late:
+            person(job, video, count)
         if job.get("audio", True) and job["kind"] == "video" and not job.get("background"):
             add(f"{name}:audio", "audio", seconds, AUDIO_RATE, _key("audio"), video=video, group="ffmpeg")
-        marks = (":stage" if job.get("anamorphic") else "") + (":weight" if job.get("person") and mode == "screen" else "")
+        if cut_out and late:
+            person(job, video, count)
+        marks = (":stage" if job.get("anamorphic") else "") + (":weight" if cut_out and mode == "screen" else "")
         converter(job, video, "", None, count, mode, job["width"], job["height"], dither, marks)
         if job.get("song"):
             add(f"{name}:audio", "audio", seconds, AUDIO_RATE, _key("audio"), video=video, group="ffmpeg")
@@ -183,9 +189,9 @@ def plan(jobs, options) -> list[dict]:
             add(f"{job['id']}:clip_pose", "clip_pose", job.get("clip_poses"), _pose_rate(job["pose"]),
                 _key("clip_pose", job["pose"]), "clip", video, "mmd")
             add(f"{job['id']}:clip", "clip", job["clip_frames"],
-                _rate("clip", math.prod(job["clip_size"]))[job["clip_device"]]
-                + CLIP_START_SECONDS[job["clip_device"]] / job["clip_frames"],
-                _key("clip", job["clip"], device=job["clip_device"]), video=video, group="mmd")
+                {used: rate + CLIP_START_SECONDS[used] / job["clip_frames"]
+                 for used, rate in _rate("clip", math.prod(job["clip_size"])).items()},
+                _key("clip", job["clip"], device=job["clip_device"]), video=video, group="mmd", device_from="clip")
     for video, job in enumerate(jobs, 1):
         if job.get("figure"):
             length = job.get("figure_seconds")
@@ -247,6 +253,10 @@ class Reporter:
         self._sent[name] = now
         self._send("report", name, done, total, now)
 
+    def device(self, name, source="convert"):
+        """処理 source が実際に使った CPU/GPU (変換は convert.py、"clip" は MMD を動画に描く処理)。"""
+        self._send("device", name, source)
+
     def update(self, stage):
         """長さを調べて分かった量・条件を、段階に入れる。"""
         self._send("update", stage["id"], {key: stage[key] for key in ("units", "key", "default")})
@@ -286,7 +296,7 @@ class Reporter:
         except (ValueError, KeyError, TypeError):
             return True   # 途中で切れた行。次の知らせで追いつく
         if note.get("device"):
-            self._send("device", str(note["device"]))
+            self.device(str(note["device"]))
         if done == 0:
             self.begin(stage)
             if not total:

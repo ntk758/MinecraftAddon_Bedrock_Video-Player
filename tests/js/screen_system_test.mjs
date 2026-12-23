@@ -303,6 +303,22 @@ test("finished playback loops or stops at the end", async () => {
   assert.equal(m.get(b).playbackPosition, 60);
 });
 
+test("playing again after the end starts from the beginning, also after a restart", async () => {
+  const storage = memoryStorage();
+  const { m } = manager({ storage });
+  const id = m.create({ dimensionId: OVERWORLD, position: at(0) }).session.screenId;
+  await m.setMedia(id, "v");
+  m.play(id);
+  m.renderers.get(id).onFinished();
+  const reopened = manager({ storage }).m;
+  reopened.restore();
+  for (const each of [m, reopened]) {
+    each.play(id);
+    assert.deepEqual(each.renderers.get(id).calls.at(-1), ["play", true]);
+    assert.equal(each.get(id).playbackPosition, 0);
+  }
+});
+
 test("sessions survive a restart; playing ones come back paused", async () => {
   const storage = memoryStorage();
   const first = manager({ storage }).m;
@@ -551,6 +567,24 @@ test("a source that throws does not stop the others", () => {
   assert.deepEqual(log.map(([key]) => key).sort(), ["a", "a", "b", "b"]);
   assert.deepEqual(errors, [["a", "a broke"], ["a", "a broke"]]);
   assert.equal(scheduler.stats.errors, 2);
+});
+
+test("the work of every tick runs before the budget is shared, and only while something is drawn", () => {
+  const sys = fakeSystem();
+  const log = [];
+  let sources = [source("a", log)];
+  const errors = [];
+  const scheduler = new PlaybackScheduler({
+    runInterval: sys.runInterval, clearRun: sys.clearRun, now: () => 0, sources: () => sources, idleStopTicks: 9,
+    everyTick: () => { scheduler.budgetMs = 8; throw new Error("late"); }, onError: (src, e) => errors.push([src.key, e.message]),
+  });
+  scheduler.ensureRunning();
+  sys.tick();
+  assert.deepEqual(log, [["a", { timeMs: 8, maxYields: 8 }]]);
+  assert.deepEqual(errors, [["every_tick", "late"]]);
+  sources = [];
+  sys.tick();
+  assert.equal(errors.length, 1);
 });
 
 test("the manager's tick sources follow its renderers", async () => {
@@ -1006,4 +1040,79 @@ test("a projector keeps where it projects across a save, and a broken one is dro
   for (const broken of [[0, 64], "x", [0, 64, 91, 0, 64, 1.5], [0, 64, 91, 0, 64, 9e9]]) {
     assert.equal(ScreenSession.fromJSON({ ...saved, proj: broken }), null, JSON.stringify(broken));
   }
+});
+
+// --- 演出と連動 (レッドストーン・光・粒・位置のある音・時刻の出来事) ---
+
+const effectsOf = (s) => ({ redstone: s.redstone, ambient: s.ambient, particles: s.particles, spatial: s.spatial, cues: s.cues, lights: s.lights });
+const PLAIN = { redstone: "off", ambient: false, particles: "none", spatial: false, cues: [], lights: [] };
+
+test("a screen saved by an earlier version keeps every effect off, and a new screen follows redstone", () => {
+  const { m } = manager();
+  const { session } = m.create({ dimensionId: OVERWORLD, position: at(0) });
+  assert.deepEqual(effectsOf(session), { ...PLAIN, redstone: "follow" });
+  const json = JSON.parse(JSON.stringify(session.toJSON()));
+  assert.deepEqual(effectsOf(ScreenSession.fromJSON(json)), { ...PLAIN, redstone: "follow" });
+  for (const key of ["redstone", "ambient", "particles", "spatial", "cues", "lights"]) delete json[key];
+  assert.deepEqual(effectsOf(ScreenSession.fromJSON(json)), PLAIN);
+});
+
+test("a broken effect value is dropped on its own and the screen stays", () => {
+  const { m } = manager();
+  const { session } = m.create({ dimensionId: OVERWORLD, position: at(0) });
+  const json = { ...session.toJSON(), redstone: "yes", ambient: 1, particles: "fire", spatial: "on", cues: [[1]], lights: [[1, 2]] };
+  assert.deepEqual(effectsOf(ScreenSession.fromJSON(json)), PLAIN);
+});
+
+test("effects are checked, saved and read back", () => {
+  const { m, storage } = manager();
+  const { session } = m.create({ dimensionId: OVERWORLD, position: at(0) });
+  for (const [name, value] of [["redstone", "toggle"], ["ambient", true], ["particles", "smoke"], ["spatial", true]]) {
+    assert.equal(m.setEffect("s1", name, value).ok, true);
+    assert.equal(session[name], value);
+  }
+  for (const [name, value] of [["redstone", "x"], ["ambient", "yes"], ["particles", "fire"], ["spatial", 1], ["volume", 1], ["toJSON", true]]) {
+    assert.equal(m.setEffect("s1", name, value).reason, "invalid_effect", name);
+  }
+  assert.equal(m.setEffect("s9", "ambient", true).reason, "no_screen");
+  const again = manager({ storage }).m;
+  again.restore();
+  assert.deepEqual(effectsOf(again.get("s1")), { redstone: "toggle", ambient: true, particles: "smoke", spatial: true, cues: [], lights: [] });
+});
+
+test("cues are kept in order of time, limited in number and removable", () => {
+  const { m } = manager();
+  const { session } = m.create({ dimensionId: OVERWORLD, position: at(0) });
+  assert.equal(m.addCue("s1", 5, "say five").ok, true);
+  assert.equal(m.addCue("s1", 1.5, "say one").ok, true);
+  assert.deepEqual(session.cues, [[1.5, "say one"], [5, "say five"]]);
+  assert.equal(m.addCue("s1", -1, "x").reason, "invalid_cue");
+  assert.equal(m.addCue("s1", 1, "").reason, "invalid_cue");
+  assert.equal(m.removeCue("s1", 2).reason, "cue_bad_index");
+  assert.equal(m.removeCue("s1", 0).ok, true);
+  assert.deepEqual(session.cues, [[5, "say five"]]);
+  for (let i = 1; i < 32; i++) assert.equal(m.addCue("s1", i, "x").ok, true);
+  const full = m.addCue("s1", 99, "x");
+  assert.equal(full.reason, "too_many_cues");
+  assert.deepEqual(full.detail, [32]);
+  assert.equal(m.removeCue("s1", "all").ok, true);
+  assert.deepEqual(session.cues, []);
+});
+
+test("the manager tells where the clock jumped to: a start, a seek and a new lap, but not a resume", async () => {
+  const { m } = manager();
+  const { session } = m.create({ dimensionId: OVERWORLD, position: at(0) });
+  await m.setMedia("s1", "demo");
+  const jumps = [];
+  m.onChange = (event) => { if (event.type === "jump") jumps.push(event.at); };
+  m.play("s1");
+  m.pause("s1");
+  m.play("s1");
+  assert.deepEqual(jumps, [0]);
+  m.seek("s1", 12);
+  assert.deepEqual(jumps, [0, 12]);
+  m.setLoop("s1", true);
+  m.handleFinished("s1");
+  assert.deepEqual(jumps, [0, 12, 0]);
+  assert.equal(session.playbackState, PLAYBACK_STATES.PLAYING);
 });

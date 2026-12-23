@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import convert_image_mode  # noqa: E402
 from mmd_fixture import INDEX, write_doll  # noqa: E402
-from image_mode import budget, rig, rig_anim  # noqa: E402
+from image_mode import budget, rig, rig_anim, rig_mesh  # noqa: E402
 from mvcodec import mmd  # noqa: E402
 
 S45, C45 = math.sin(math.pi / 4), math.cos(math.pi / 4)
@@ -302,6 +302,39 @@ def test_inputs_can_be_left_out_only_by_callers_that_pass_figures(tmp_path):
         convert_image_mode.build(args)
 
 
+def test_figures_without_the_case_pass_no_case(monkeypatch, tmp_path):
+    """figure の "case" が偽なら、ケースを渡さず (None)、見積もりのケースのテクスチャも数えない。"case" の無い古い行はケースあり。"""
+    from types import SimpleNamespace
+    from image_mode import glass
+    received, built, textures = [], [], []
+
+    def fake_entry(_pmx, video_id, title, _args, _temp, _log, **options):
+        received.append(options["case"])
+        sheet = {"sheet_width": 1, "sheet_height": 1, "sheets": [None], "size_blocks": [1, 1, 1]}
+        return {"id": video_id, "title": title, "figure": sheet}
+
+    def fake_texture(*_args):
+        textures.append(1)
+        return SimpleNamespace(width=1, height=1), None, None
+
+    monkeypatch.setattr(convert_image_mode, "mmd_glass_entry", fake_entry)
+    monkeypatch.setattr(convert_image_mode, "build_glass_files",
+                        lambda entries, **_options: built.append(entries) or ({}, {}))
+    monkeypatch.setattr(convert_image_mode, "_write_output", lambda _args, _files, report, _log: report)
+    monkeypatch.setattr(convert_image_mode, "merge_image_files", lambda parts, **_options: parts[0])
+    monkeypatch.setattr(glass, "case_texture", fake_texture)
+    args = convert_image_mode.parse_args(["-o", str(tmp_path / "a.mcaddon")], allow_no_inputs=True)
+    base = {"pmx": "a.pmx", "motion": None, "audio": None, "case_image": None}
+    convert_image_mode.build(args, log=lambda *_: None, figures=[
+        {**base, "id": "off", "title": "off", "case": False},
+        {**base, "id": "on", "title": "on", "case": True},
+        {**base, "id": "old", "title": "old"}])
+    assert received[0] is None
+    assert all(isinstance(case, glass.CaseOptions) for case in received[1:]) and len(received) == 3
+    assert len(textures) == 2
+    assert len(built) == 1 and len(built[0]) == 3
+
+
 # --- 三角形の人物 (docs/superpowers/plans/2026-12-05-mmd-mesh-figure.md の Task 7) ---
 
 def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
@@ -312,7 +345,7 @@ def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
     poser = mmd.Poser(model)
     frames = rig_anim.song_frames(tracks)
     skins = rig_anim.pose_song(poser, tracks, frames)
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, posed=[skins])
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, posed=[skins], pieces=0)
     assert built.joints
     motion = rig_anim.Motion(built, rig_mesh.extend_skins(skins, built), poser, in_place=False)
     placing = rig_mesh.mesh_placing(built, 3, motion.extent)
@@ -327,9 +360,21 @@ def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
         assert np.abs(moved - truth).max() < 0.5
 
 
-def test_mesh_figure_animates_joint_bones(tmp_path):
+def test_mesh_figure_scales_the_pieces(tmp_path):
     pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
     figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024,
+                                  log=lambda _t: None)
+    channels = json.loads(figure["rig"]["animation"])["animations"][ID]["bones"]
+    scaled = [name for name in channels if name.startswith("s")]
+    assert scaled and all(set(channels[name]) == {"scale"} for name in scaled)
+    names = {bone["name"] for bone in figure["bones"]}
+    assert set(channels) <= names
+    assert figure["rig"]["keys"] == sum(figure["rig"]["stats"][k] for k in ("rotation_keys", "position_keys", "scale_keys"))
+
+
+def test_mesh_figure_animates_joint_bones(tmp_path):
+    pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
+    figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024, pieces=0,
                                   log=lambda _t: None)
     model, _materials = rig.load_model(pmx)
     joint = f"b{len(model.bones)}"

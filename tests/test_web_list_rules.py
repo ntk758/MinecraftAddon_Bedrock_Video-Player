@@ -4,6 +4,7 @@
 - 幅が負・FPS が 0 のとき、負荷の目安が「-0 blocks/s」になった
 """
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -42,6 +43,13 @@ def test_a_different_file_with_the_same_name_is_still_added():
     assert out == [{"fresh": ["test.mp4", "test.mp4"], "duplicates": []}]
 
 
+def test_downloads_have_a_readable_file_name():
+    """英数字の無いパック名 (日本語だけなど) では、ファイル名が「_.mcaddon」だけになっていた。接頭辞の名前にする。"""
+    out = run([["fileName", name, "my_movie"] for name in
+               ("Block & Image Video Player", "bad-apple v1.2", "テスト", "ライブ 2026!", "…", "  _x_ ")])
+    assert out == ["Block_Image_Video_Player", "bad-apple_v1.2", "my_movie", "2026", "my_movie", "x"]
+
+
 @pytest.mark.parametrize("settings, blocks", [
     ({"width": 64, "height": 36, "fps": 20, "mode": "screen"}, 46080),
     ({"width": 64, "height": 36, "fps": 20, "mode": "relief"}, 92160),
@@ -52,3 +60,21 @@ def test_a_different_file_with_the_same_name_is_still_added():
 ])
 def test_blocks_per_second_is_only_counted_for_usable_settings(settings, blocks):
     assert run([["blocksPerSecond", settings]]) == [blocks]
+
+
+@pytest.mark.parametrize("target, chosen, made", [
+    ("latest", "cinema", "cinema"), ("latest", "off", "off"), ("legacy", "cinema", "off"), ("legacy", "none", "off"),
+])
+def test_no_world_file_for_older_versions(target, chosen, made):
+    """古い版向けのアドオンはチートと /scriptevent で操作するが、ワールドのファイルはチートなしで、会場も無い (#254)。"""
+    assert run([["worldFile", target, chosen]]) == [made]
+
+
+@pytest.mark.parametrize("pre, shown", [("", "v9.8.7"), ("beta.1", "v9.8.7-beta.1"), ("rc.2", "v9.8.7-rc.2")])
+def test_the_version_on_the_page_names_the_prerelease(pre, shown):
+    """Windows 版 (pack_metadata.release_text) と同じ。前は PRERELEASE を読まず、正式な版に見えた (#264)。"""
+    source = (ROOT / "pack_metadata.py").read_text(encoding="utf-8")
+    source = source[:source.index("RELEASE_NOTES")]  # コマンドラインで渡せる長さにする
+    source = re.sub(r"(?m)^PACK_VERSION = .*$", "PACK_VERSION = (9, 8, 7)", source)
+    source = re.sub(r"(?m)^PRERELEASE = .*$", f'PRERELEASE = "{pre}"', source)
+    assert run([["versionText", source], ["versionText", "<html>"]]) == [shown, ""]

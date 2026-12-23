@@ -293,8 +293,8 @@ def test_render_mmd_cli_builds_an_addon_with_subpacks(tmp_path):
     for tier in ("tier1", "tier5"):
         assert any(n.startswith(f"RP/subpacks/{tier}/textures/") for n in names)
         assert any(n.startswith(f"RP/subpacks/{tier}/entity/") for n in names)
-    # シートはサブパックにだけ (本体の RP/textures/ にはスクリーンブロックのテクスチャと terrain_texture.json だけ)
-    assert not any(n.startswith("RP/textures/") and not n.startswith(("RP/textures/blocks/", "RP/textures/terrain_texture"))
+    # シートはサブパックにだけ (本体の RP/textures/ にはスクリーンブロックと演出の粒の絵だけ)
+    assert not any(n.startswith("RP/textures/") and not n.startswith(("RP/textures/blocks/", "RP/textures/particle/", "RP/textures/terrain_texture"))
                    for n in names)
     assert any(n.startswith("RP/sounds/bvp_image/") for n in names)  # 音声は本体に 1 つ
     import convert_image_mode
@@ -540,11 +540,48 @@ def test_unknown_renderer_or_pose_is_an_error(tmp_path):
 @needs_ffmpeg
 def test_gpu_renderer_falls_back_when_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(mmd_render_gpu, "unavailable_reason", lambda: "テストで GPU を無くした")
-    logs = []
-    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=logs.append)
+    logs, chosen = [], []
+    report = mmd_video.render_video(_job(tmp_path, renderer="gpu", seconds=0.5), log=logs.append, renderer_chosen=chosen.append)
+    assert chosen == ["cpu"]
     assert report["renderer_used"] == "cpu" and "テストで GPU を無くした" in report["renderer_fallback"]
     assert any("CPU で描きます" in str(line) for line in logs)
     assert report["probe"]["frames"] == report["frames"] == 5
+
+
+class _FakeGpu:
+    """GPU の描き手の代わり (GPU の無い CI でも動く)。どのコマも 1 色で塗るので、CPU のコマと見分けられる。"""
+
+    def __init__(self, job):
+        from mvcodec import mmd
+        self.scene = mmd_render.Scene(mmd.read_pmx(job.pmx), Path(job.pmx).parent)
+        width, height, _ = job.size()
+        self.image = np.full((height, width, 3), 9, np.uint8)
+
+    def render_one(self, task, writer):
+        return task[0], 0.0, 0, writer.submit(mmd_video._write_png, self.image, task[1])
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("gpu_works", [(False, True), (True, False)], ids=["cpu_then_gpu", "gpu_then_cpu"])
+def test_resume_never_mixes_cpu_and_gpu_frames(tmp_path, monkeypatch, gpu_works):
+    """renderer="gpu" の続きから描くとき、GPU が使えるかが前と変わっていたら、前のコマを使わない (#252)。
+
+    前は、頼んだ描き手 (gpu) を設定として残していたので、CPU で描いたコマと GPU で描いたコマが 1 本に混ざった。"""
+    job = _job(tmp_path, renderer="gpu", seconds=1.0, keep_frames=True)
+    frames = tmp_path / "doll.frames"
+    works = iter(gpu_works + gpu_works[-1:])
+    monkeypatch.setattr(mmd_video, "_gpu_drawer",
+                        lambda job, *_: (_FakeGpu(job), None) if next(works) else (None, "テストで GPU を無くした"))
+    mmd_video.render_video(job, log=lambda *_: None)
+    first = {p.name: p.read_bytes() for p in frames.glob("frame_*.png")}
+    for path in sorted(frames.glob("frame_*.png"))[5:]:
+        path.unlink()
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["renderer_used"] == ("gpu" if gpu_works[1] else "cpu") and report["frames_reused"] == 0
+    assert all(p.read_bytes() != first[p.name] for p in frames.glob("frame_*.png"))
+    # 同じ描き手のままなら、続きから描ける
+    sorted(frames.glob("frame_*.png"))[-1].unlink()
+    assert mmd_video.render_video(job, log=lambda *_: None)["frames_reused"] == len(first) - 1
 
 
 @needs_ffmpeg

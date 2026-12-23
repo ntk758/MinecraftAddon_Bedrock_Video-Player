@@ -2,6 +2,7 @@
 
 モデルと踊りは tests/mmd_fixture.py の箱の人形 (実在のモデルは使わない)。
 """
+import dataclasses
 import math
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mmd_fixture import INDEX, write_doll  # noqa: E402
-from image_mode import mesh_geom, planes, rig, rig_mesh  # noqa: E402
+from image_mode import mesh_geom, planes, rig, rig_mesh, rig_stretch  # noqa: E402
 from mvcodec import mmd  # noqa: E402
 
 S45, C45 = math.sin(math.pi / 4), math.cos(math.pi / 4)
@@ -99,7 +100,7 @@ def test_the_doll_without_the_ring_has_no_joint_bones(doll):
 
 def test_joint_bones_get_numbers_after_the_pmx_bones(knee_doll):
     model, _materials, tracks, ring = knee_doll
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, pieces=0)
     assert [(BONE_NAMES[j.parent], BONE_NAMES[j.child]) for j in built.joints] == [("左足", "左ひざD")]
     assert set(built.owner[np.isin(built.faces, ring)].tolist()) == {built.joints[0].bone}
     for k, joint in enumerate(built.joints):
@@ -111,7 +112,7 @@ def test_joint_bones_get_numbers_after_the_pmx_bones(knee_doll):
 
 def test_joint_skin_is_half_way(knee_doll):
     model, _materials, tracks, _ring = knee_doll
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, pieces=0)
     joint = built.joints[0]
     c0 = built.rest_positions[joint.child]
     skins = np.tile(np.eye(4), (1, len(model.bones), 1, 1))
@@ -138,7 +139,7 @@ def test_joint_bones_shrink_the_error_at_the_knee(knee_doll):
     truth = mmd.skin_vertices(model, skin)
 
     def error(joints):
-        built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=joints)
+        built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=joints, pieces=0)
         posed = rig_mesh.posed_vertices(built, rig_mesh.extend_skins(skin[None], built)[0])
         on_ring = np.isin(built.faces, ring)
         true = truth[np.asarray(model.faces)[built.faces[on_ring]]]
@@ -265,6 +266,14 @@ def test_density_is_capped_by_the_source_texture(tmp_path):
     assert any("テクセル" in line for line in lines)
 
 
+def test_a_coarse_texture_keeps_a_fine_outline(tmp_path):
+    """まとまりを使う人物では、粗いテクスチャの三角形も輪郭が階段に見えない細かさにする (実機の確認 2026-12-23: スカートの裏地)。"""
+    model, built = _textured_model(tmp_path)
+    piece = rig_stretch.Piece(0, 0, 0, (0.0, 0.0, 0.0), np.eye(3))
+    sheet = _sheet(model, dataclasses.replace(built, pieces=(piece,)), tmp_path, sheet=4096)
+    assert sheet.texels[0] * UNIT * rig.rest_height(model) == pytest.approx(rig_mesh.OUTLINE_TEXELS)
+
+
 def test_too_many_triangles_for_the_sheet_stops(doll, tmp_path):
     model, _materials, tracks = doll
     built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
@@ -322,14 +331,16 @@ def _cubes_in_order(figure, built):
     by_name = {b["name"]: b for b in figure["bones"]}
     cubes = []
     for bone in built.bones:
-        cubes += by_name[rig.bone_name(bone)].get("cubes", [])
+        cubes += by_name.get(rig.scaler_name(bone), by_name[rig.bone_name(bone)]).get("cubes", [])
     order = np.concatenate([np.flatnonzero(built.owner == bone) for bone in built.bones])
     return cubes, order
 
 
-def test_plate_corners_land_on_the_rest_triangles(knee_doll, tmp_path):
+@pytest.mark.parametrize("pieces", [0, 512])
+def test_plate_corners_land_on_the_rest_triangles(knee_doll, tmp_path, pieces):
     model, _materials, tracks, _ring = knee_doll
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, pieces=pieces)
+    assert bool(built.pieces) == bool(pieces)
     placing, sheet, figure = _figure(model, built, tmp_path, "plates")
     points = rig_mesh.triangle_points_geo(built, placing)
     cubes, order = _cubes_in_order(figure, built)

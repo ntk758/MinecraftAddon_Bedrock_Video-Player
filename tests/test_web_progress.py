@@ -82,6 +82,24 @@ def test_image_mode_stages():
 
 
 @needs_node
+def test_two_picture_sizes_are_two_rounds():
+    """小さい端末用の絵も入れると、並べる → 書き出すを小さい順に 2 回くり返す (worker.js の img_progress と同じ名前)。"""
+    both = {"imageMode": True, "imageFullSize": True, "imageBothTiers": True}
+    before = {s["id"]: s for s in plan([VIDEO], both)}
+    assert list(before)[-4:] == ["image:frames", "image:sheets", "image:2:frames", "image:2:sheets"]
+    assert before["image:frames"]["default"] < before["image:2:frames"]["default"]  # 小さいほうが先
+    chosen = {"width": 512, "height": 288, "fps": 20, "seconds": [10.0]}
+    table = {s["id"]: s for s in plan([VIDEO], both, {"imagePlan": {**chosen, "sizes": [[1, 192, 108], [3, 512, 288]]}})}
+    assert [(table[i]["units"], table[i]["key"].split("|")[2]) for i in ("image:sheets", "image:2:sheets")] == [
+        (200, "192x108"), (200, "512x288")]
+    # 1 つの大きさで足りたときと、予算を決められなかったときは、2 回目の段階を 0 にして残り時間から外す
+    single = {s["id"]: s for s in plan([VIDEO], both, {"imagePlan": {**chosen, "sizes": [[1, 512, 288]]}})}
+    failed = {s["id"]: s for s in plan([VIDEO], {**both, "imageFullSize": False})}
+    assert single["image:sheets"]["units"] == 200 and single["image:2:sheets"]["units"] == 0
+    assert failed["image:sheets"]["units"] == 120 and failed["image:2:frames"]["units"] == 0
+
+
+@needs_node
 def test_every_stage_has_a_default_and_a_name():
     stages = plan([{**VIDEO, "id": "secret"}, {"id": "secret_m", "kind": "mmd", "seconds": 1.0, "size": "h40"}],
                   {"mode": "extrude", "pairFlat": True, "anamorphic": True, "imageMode": True, "imageFullSize": True},
@@ -119,6 +137,7 @@ def test_the_page_and_the_worker_are_connected():
     assert '$("progress").value' not in app and "PROGRESS_HOOK" not in worker
     assert not re.search(r'post\("progress", \{ value', worker)
     assert "STAGE_HOOK = null" in worker
+    assert "ClipEdit.range(v, durationLimit(s)).length" in app  # 切り出した動画は、使う所の長さで見込む
     assert "BuildProgress.Tracker" in app and "UI.progress(" in app and "progress(" in ui
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert html.index('src="build_progress.js"') < html.index('src="ui.js"') < html.index('src="app.js"')

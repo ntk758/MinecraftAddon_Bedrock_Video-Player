@@ -23,6 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 import build_progress
 import conversion_profiles
 import gui_progress
+import mcworld
 from gui_i18n import (
     LOCALES, Translator, available_languages, fit_comboboxes, initial_language, load_settings, save_settings,
 )
@@ -46,7 +47,7 @@ from mvcodec.fileio import work_dir
 from gui_mmd import normalize_show
 from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, shorten_id
 from mvcodec.stage import stage_geometry
-from pack_metadata import PACK_VERSION, RELEASE_NOTES, version_text  # noqa: F401 (PACK_VERSION はテストが使う)
+from pack_metadata import PACK_VERSION, RELEASE_NOTES, release_text  # noqa: F401 (PACK_VERSION はテストが使う)
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -497,6 +498,9 @@ IMAGE_JPEG_QUALITY = 92
 IMAGE_LIGHTINGS = ("bright", "world")
 DEFAULT_IMAGE_LIGHTING = "bright"
 DEFAULT_IMAGE_TIER = "2"
+# アドオン入りのワールド (mcworld.py) も作るか。off = 作らない、ほかは最初に入ったときに建てる会場 (none = 会場なし)
+WORLD_CHOICES = ("off", *mcworld.STAGES)
+DEFAULT_WORLD = "off"
 IMAGE_MODE_FPS = 30
 # 画像モードの 1 コマの横の画素数 (convert_image_mode.py の既定と同じ)。縦は画面の縦横比から
 IMAGE_MODE_WIDTH = 512
@@ -849,6 +853,8 @@ class PackBuilderApp(tk.Tk):
         # 画像モードの明るさ・シートに多く詰める (--snap)・PNG の最適化 (convert_image_mode.py)
         self.image_lighting_key = DEFAULT_IMAGE_LIGHTING
         self.image_lighting_var = tk.StringVar()
+        self.world_key = DEFAULT_WORLD
+        self.world_var = tk.StringVar()
         self.image_snap_var = tk.BooleanVar(value=True)
         self.image_png_optimize_var = tk.BooleanVar(value=False)
         # 同じ絵のコマをまとめて長く入れる (--dedup near、P1-4)・シートを JPEG にする (P2-4)。どちらも既定は切る
@@ -900,6 +906,8 @@ class PackBuilderApp(tk.Tk):
         self.image_tier_key = tiers.get(self.image_tier_var.get(), self.image_tier_key)
         lightings = option_labels(self.tr, "image.lighting", IMAGE_LIGHTINGS)
         self.image_lighting_key = lightings.get(self.image_lighting_var.get(), self.image_lighting_key)
+        worlds = option_labels(self.tr, "world", WORLD_CHOICES)
+        self.world_key = worlds.get(self.world_var.get(), self.world_key)
 
     def _selected_values(self) -> tuple[str, str, str, str]:
         """現在の言語の表示名から (パレット, ディザ, デバイス, 表示モード) の値を得る。"""
@@ -937,6 +945,7 @@ class PackBuilderApp(tk.Tk):
         self.image_priority_var.set(self.tr(f"image.priority.{self.image_priority_key}"))
         self.image_tier_var.set(self.tr(f"image.tier.{self.image_tier_key}"))
         self.image_lighting_var.set(self.tr(f"image.lighting.{self.image_lighting_key}"))
+        self.world_var.set(self.tr(f"world.{self.world_key}"))
         self.language_var.set(dict(available_languages())[self.tr.language])
 
     def change_language(self, language: str) -> None:
@@ -1210,6 +1219,14 @@ class PackBuilderApp(tk.Tk):
                 row=row, column=0, columnspan=2, pady=(4, 0), sticky="w")
             ttk.Label(image_options, text=tr(f"{key}_hint"), foreground="gray", wraplength=360).grid(
                 row=row, column=2, columnspan=2, padx=(12, 0), pady=(4, 0), sticky="w")
+        # アドオン入りのワールドのファイル (.mcworld) も作るか
+        world_options = ttk.Frame(settings)
+        world_options.grid(row=12, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
+        ttk.Label(world_options, text=tr("world.label")).grid(row=0, column=0, padx=(0, 6))
+        world_box = ttk.Combobox(world_options, textvariable=self.world_var, state="readonly", width=34,
+                                 values=tuple(tr(f"world.{key}") for key in WORLD_CHOICES))
+        world_box.grid(row=0, column=1)
+        world_box.bind("<<ComboboxSelected>>", lambda _event: self._on_image_option_selected())
         # 再生負荷の目安 (幅・高さ・fps・表示モード・奥行きを変えるたびに更新)
         self.load_label = ttk.Label(settings, wraplength=720)
         self.load_label.grid(row=7, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
@@ -1218,7 +1235,7 @@ class PackBuilderApp(tk.Tk):
         # --- 説明文 ---
         ttk.Label(body, text=tr("info.description"), wraplength=740).grid(row=5, column=0, sticky="w", **pad)
 
-        version_info = tr("info.version", version=version_text())
+        version_info = tr("info.version", version=release_text())
         if tr.language == "ja":
             # リリースノートは日本語のみ
             version_info += "  |  " + " / ".join(RELEASE_NOTES[:2])
@@ -1253,7 +1270,7 @@ class PackBuilderApp(tk.Tk):
         self.progress_stage.grid(row=0, column=0, sticky="w")
         self.progress_status = ttk.Label(progress_box)
         self.progress_status.grid(row=0, column=1, sticky="e")
-        self.progress = ttk.Progressbar(progress_box, mode="indeterminate", maximum=100)
+        self.progress = ttk.Progressbar(progress_box, mode="determinate", maximum=100)  # 作り始めたら _start_progress が変える
         self.progress.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         ttk.Label(self, text=tr("log.label")).grid(row=9, column=0, sticky="w", padx=10, pady=(4, 0))
@@ -1735,6 +1752,8 @@ class PackBuilderApp(tk.Tk):
             else:
                 if anamorphic and mode != "screen":
                     job["width"], job["height"] = stage_figure_size(width, height)
+                # 人物を切り抜く表示モードは音声の前、色を選ぶためだけなら音声の後 (_palette_weight_mask) に人物を探す
+                job["person_late"] = mode not in PERSON_MODES
                 job["person"] = PERSON_MODES.get(mode) or ("photo" if self.palette_ai_var.get() else None)
                 job["flat"] = self.pair_flat_var.get() and mode != "screen"
                 job["flat_size"] = (width, height)
@@ -2135,6 +2154,7 @@ class PackBuilderApp(tk.Tk):
         pair_flat: bool = False, image_mode: bool = False,
     ) -> None:
         self.building_exports = []
+        self.image_failure = None    # 画像モードのアドオンを作れなかった理由 (_build_image_pack)
         notes = gui_progress.reporter_of(self)
         try:
             ffmpeg = get_ffmpeg_path()
@@ -2309,6 +2329,7 @@ class PackBuilderApp(tk.Tk):
                 # ブロックモードの動画が 1 本も無い (MMD の人物だけ) なら、画像モードのアドオンだけを作る
                 block_needed = bool(videos)
                 video_index_entries = []
+                image_output = None
                 notes.video = None
                 if block_needed:
                     notes.begin("assemble")
@@ -2369,7 +2390,9 @@ class PackBuilderApp(tk.Tk):
                 elif image_output and self.image_combine_var.get():
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
-                    # 何も作れなかった。描くのに失敗していれば、その理由を伝える
+                    # 何も作れなかった。画像モードのアドオンか、描くのに失敗していれば、その理由を伝える
+                    if self.image_failure is not None:
+                        raise self.image_failure
                     if failures:
                         raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
@@ -2377,13 +2400,25 @@ class PackBuilderApp(tk.Tk):
             # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)。
             # 数も並べた動画の数にする (前は一覧の行の数で、2D 版・動画に描いた MMD・一覧に出さない背景の映像とずれていた)
             guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
+            extra = []
+            if image_output and block_needed:
+                # 両方のモードを作ったときは、画像モードのファイルとコマンドも出す (1 つにまとめたら、まとめたファイル)
+                file = image_output if image_output.exists() else output
+                extra.append(self.tr("build.image_done", output=file, ns=f"{namespace}{IMAGE_NAMESPACE_SUFFIX}",
+                                     mib=f"{file.stat().st_size / 1024 / 1024:.1f}"))
+            problems = []
+            if block_needed and self.image_failure is not None:
+                problems.append(self.tr("build.image_failed", output=output.with_name(f"{output.stem}{IMAGE_MODE_SUFFIX}.mcaddon"),
+                                        error=str(self.image_failure)))
+            world, world_made = self._build_world(output, pack_name)
             shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
-            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids}
+            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids, "extra": extra + [world] * world_made}
             text = self.tr("build.success", output=output, videos=", ".join(shown_ids), count=len(shown_ids),
                            ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
+            text = "\n".join([text, *extra, *problems, *([world] if world else [])])
             self.messages.put(("success", text))
         except BuildCancelled:
             self.messages.put(("cancelled", self.tr("build.cancelled")))
@@ -2426,12 +2461,27 @@ class PackBuilderApp(tk.Tk):
             mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
                                    cancel=lambda: _cancelled(self),
                                    progress=lambda phase, done, total: notes.report(
-                                       "clip_pose" if phase == "pose" else "clip", done, total))
+                                       "clip_pose" if phase == "pose" else "clip", done, total),
+                                   renderer_chosen=lambda used: notes.device(used, "clip"))
         except mmd_video.RenderCancelled:
             raise BuildCancelled() from None
         stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
         notes.end("clip")
         return clip
+
+    def _build_world(self, output: Path, pack_name: str) -> tuple[str, bool]:
+        """選んでいれば、できたアドオンの隣にワールドのファイル (.mcworld) を作る。失敗してもアドオンはそのまま。
+
+        (できたときの知らせに足す 1 行、作れたか) を返す。作れなかったときの行は理由、選んでいなければ空。作れたときの行は
+        「再生のしかた」にも出す (前は処理ログの途中に出るだけだった)。"""
+        choice = getattr(self, "world_key", DEFAULT_WORLD)
+        if choice == DEFAULT_WORLD:
+            return "", False
+        try:
+            world = mcworld.write_world(output, name=pack_name, stage=choice)
+        except Exception as failure:  # noqa: BLE001
+            return self.tr("build.world_failed", error=str(failure)), False
+        return self.tr("build.world_done", output=world), True
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""
@@ -2477,7 +2527,7 @@ class PackBuilderApp(tk.Tk):
                                 "case_image": glass.get("case_image"), "face_motions": glass.get("face_motions"),
                                 "physics": glass.get("physics"), "expressions": glass.get("expressions"),
                                 "detail": glass.get("detail"), "camera_motion": glass.get("camera_motion"),
-                                "mesh_writer": glass.get("mesh_writer"),
+                                "mesh_writer": glass.get("mesh_writer"), "case": glass.get("case", True),
                                 "pose": "batched" if glass.get("gpu_fast") else None})
                 self.messages.put(self.tr("build.image_mmd", id=entry["video_id"]))
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):
@@ -2534,6 +2584,7 @@ class PackBuilderApp(tk.Tk):
             report = image_mode.build(args, log=lambda text: self.messages.put("  " + text) if text.startswith("注意") else None,
                                       figures=figures or None)
         except Exception as failure:  # noqa: BLE001 (別のアドオンなので、どんな失敗でもブロックモードを止めない)
+            self.image_failure = failure
             self.messages.put(self.tr("build.image_failed", output=image_output, error=str(failure)))
             return None
         plan = report.get("plan") or {}
@@ -2620,10 +2671,14 @@ class PackBuilderApp(tk.Tk):
                             self._append_log(self.tr(hint))
                     if self.wizard is not None:
                         self.wizard.build_finished(self.last_output, ok)
+                    # 親をメインの窓にすると、知らせを閉じたときにガイドがその後ろに隠れる
+                    guide = self.wizard is not None and self.wizard.window.winfo_exists()
+                    parent = self.wizard.window if guide else self
                     if ok:
-                        messagebox.showinfo(self.tr("build.done_title"), text + "\n" + self.tr("build.import_hint"))
+                        messagebox.showinfo(self.tr("build.done_title"), text + "\n" + self.tr("build.import_hint"),
+                                            parent=parent)
                     else:
-                        messagebox.showerror(self.tr("build.failed_title"), text)
+                        messagebox.showerror(self.tr("build.failed_title"), text, parent=parent)
                 else:
                     self._append_log(message)
                     # 失敗したときに原因を見分けるため、直前のログを少し覚えておく
@@ -2695,7 +2750,8 @@ class PackBuilderApp(tk.Tk):
         else:
             namespace, video_ids = self.namespace_var.get().strip() or "badapple", self.video_ids()
         commands = "\n".join("  " + command for command in play_commands(namespace, video_ids or ["<ID>"]))
-        return self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
+        text = self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
+        return "\n".join([text, *(guide or {}).get("extra", [])])
 
     def open_output_folder(self) -> None:
         from gui_wizard import open_folder
@@ -2857,7 +2913,7 @@ def device_report_text() -> str:
     try:
         from mvcodec import device_report
 
-        return device_report.report_markdown(device_report.collect(version_text()))
+        return device_report.report_markdown(device_report.collect(release_text()))
     except Exception as error:  # noqa: BLE001 (報告は付け足し。呼び出し元の結果を変えない)
         return f"device report: unavailable ({error})\n"
 
@@ -2893,7 +2949,7 @@ def self_check(argv: list[str]) -> int:
     report = device_report_text()
     encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
     print(report.encode(encoding, "replace").decode(encoding), end="")
-    print(f"self-check ok (v{version_text()})")
+    print(f"self-check ok (v{release_text()})")
     return 0
 
 

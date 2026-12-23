@@ -24,5 +24,26 @@
     return width * height * (mode === "screen" ? 1 : 2) * fps;
   }
 
-  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond };
+  /** ダウンロードするファイルの名前 (拡張子なし)。英数字の無いパック名 (日本語だけなど) では、コマンドの接頭辞にする。 */
+  function fileName(packName, namespace) {
+    return packName.replace(/[^\w.-]+/g, "_").replace(/^[_.-]+|[_.-]+$/g, "") || namespace;
+  }
+
+  /**
+   * 作るワールドのファイル。古い版向け (legacy) のアドオンはチートを有効にして /scriptevent で操作し、会場も無いので、
+   * チートなしのワールド (mcworld.py) に入れても操作できない。いつも "off" (#254)。
+   */
+  function worldFile(target, chosen) {
+    return target === "legacy" ? "off" : chosen;
+  }
+
+  /** app/pack_metadata.py の文から、画面に出す版。プレリリースなら「-beta.1」も付ける (pack_metadata.release_text と同じ)。 */
+  function versionText(source) {
+    const version = /^PACK_VERSION\s*=\s*\((\d+),\s*(\d+),\s*(\d+)\)/m.exec(source);
+    if (!version) return "";
+    const pre = /^PRERELEASE\s*=\s*"([^"]*)"/m.exec(source)?.[1];
+    return `v${version.slice(1, 4).join(".")}${pre ? `-${pre}` : ""}`;
+  }
+
+  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond, fileName, worldFile, versionText };
 })();

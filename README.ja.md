@@ -18,7 +18,7 @@
 - **実験的機能は不要**: 「試験的な機能」をすべて切ったまま動きます。チートも不要です (Minecraft 1.26.10 以降)。
 - **ブラウザで変換**: [ブラウザ版の変換ツール](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) は Windows・Mac・Linux・Chromebook・スマートフォンで動き、インストールはいりません。
 - **オープンソース**: MIT ライセンス。コードはすべてこのリポジトリにあります。
-- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.65。スマートフォン・ゲーム機はまだ確かめていません。
+- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.71。スマートフォン・ゲーム機はまだ確かめていません。
 
 **動画を、本物のブロックでも、なめらかな 30 fps の映像でも。** 1 つのツールで、ブロックで描く「ブロックモード」と、テクスチャで映す「画像モード」の両方のアドオンを作れます (1 つのファイルにまとめることもできます)。
 **Videos in Minecraft Bedrock — as real blocks, or as smooth 30 fps textures.** One tool builds both kinds of add-on (optionally in one file).
@@ -26,7 +26,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![Minecraft Bedrock](https://img.shields.io/badge/Minecraft-Bedrock-brightgreen.svg)](https://www.minecraft.net/)
-[![Release v6.47.0](https://img.shields.io/badge/Release-v6.47.0-blue.svg)](#-releases)
+[![Release v6.48.0](https://img.shields.io/badge/Release-v6.48.0-blue.svg)](#-releases)
 [![CI](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml/badge.svg)](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/actions/workflows/ci.yml)
 [![AI Generated](https://img.shields.io/badge/Made%20by-AI-blueviolet.svg)](#)
 
@@ -39,6 +39,22 @@
   <img src="docs/images/hologram_relief.gif" alt="3D ホログラム: 明るさを奥行きにした立体レリーフ (3D hologram, relief)" height="200">
   <br>
   <sub>3D ホログラム (inflate / relief)。変換したデータをゲーム内と同じ規則で組み立て、斜め上から描いた絵 — 3D holograms rebuilt with the in-game rules</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="ゲーム内の録画: 映画館の外観と、客席から見た上映中の画面 (In-game recording: the cinema from outside, then its screen seen from the seats)" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="ゲーム内の録画: 光るアーチのライブ会場で MMD の動画を再生 (In-game recording: the open-air live stage with glowing arches playing an MMD video)" width="420">
+  <br>
+  <sub><b>コマンド 1 つで映画館とライブ会場</b> (ゲーム内の録画、Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> か <code>/badapple_img:stage live</code> で、画面のまわりに会場を建てて動画を流し、客席へ移ります —
+  <b>A cinema or an open-air live stage with one command</b> (in-game recordings, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> and <code>/badapple_img:stage live</code> build the venue around the screen, play your video and move you to a seat</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="ゲーム内の録画: プロジェクターが壁に映した、ブロックの映像 (In-game recording: a Projector block putting a video made of blocks on a wall)" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="机の上のモニターのブロックで実写の映像を再生 (The Monitor block on a desk playing live-action footage)" width="420">
+  <br>
+  <sub><b>プロジェクターとモニターのブロック</b> (ゲーム内で撮影): プロジェクターは向けた壁にブロックの映像を映し、モニターは机の上で動画を流します (画像モード)。壁・机・まわりの物は、撮影のために置いたものです —
+  <b>Projector and Monitor blocks</b> (recorded in game): the Projector puts a video made of blocks on the wall it faces, and the Monitor plays videos on a desk (image mode). The wall, the desk and the scenery were built for the pictures</sub>
 </p>
 
 <p align="center">
@@ -83,7 +99,7 @@
   <b>How different kinds of footage look</b> (real in-game recordings, Windows 11, v6.37.0): source, block mode (128×72, 20 fps, <code>--flat-areas smooth</code>; <code>off</code> for space) and image mode (256×144, 30 fps). In v6.37.0 the image-mode screen faced sideways for about the first 1.5 s of a play (fixed in v6.37.1), so every clip starts after that point. All footage is CC0, public domain or CC BY from Wikimedia Commons (<a href="docs/images/genres/CREDITS.md">credits and licenses</a>)</sub>
 </p>
 
-**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.47.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.47.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.47.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.47.0-windows-x64.zip` (Python 不要) を使ってください。
+**▶ すぐ試す / Try it now:** [リリースページ](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.48.0.mcaddon` (サンプル映像入り) や `BlockVideoPlayer-sample-3d-v6.48.0.mcaddon` (3D ホログラムのサンプル) をダウンロードしてインポートするだけで再生できます。`BlockVideoPlayer-v6.48.0-showcase.mcaddon` (ショーケース) には、ブロックモードのデモと MMD の 3 つの見せ方 (ブロックの人形・ガラスケースの人物・描いた見せ場) が 1 つに入っています (ビヘイビアーパックを 2 つ有効にします。コマンドは [docs/curseforge/showcase.md](docs/curseforge/showcase.md))。自分の動画を変換するときは Windows 用の `BlockVideoPlayer-v6.48.0-windows-x64.zip` (Python 不要) を使ってください。
 Download the sample add-on or the Windows app (no Python needed) from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest).
 
 > **画像モード (30 fps のテクスチャ再生、新しい方式)** — Windows 版・ブラウザ版の「画像モードのアドオンも作る」か `convert_image_mode.py` で作れます。ブロックモードと同じ操作 (コマンド・時計のリモコン・音量・シーク・10 言語) に対応し、長い動画では画質・なめらかさ・長さのどれを優先するかを選べます。
@@ -94,7 +110,7 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 ## 🚀 クイックスタート / Quick start
 
 **A. サンプルを試す (変換は不要・約 3 分) / Try the sample (no conversion)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.47.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.47.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) から `BlockVideoPlayer-sample-v6.48.0.mcaddon` (平面) か `BlockVideoPlayer-sample-3d-v6.48.0.mcaddon` (3D) をダウンロードし、ダブルクリックで Minecraft (統合版) にインポートします。
    Download a sample `.mcaddon` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and double-click it to import it into Minecraft Bedrock.
 2. 新しいワールドを作り、**ビヘイビアーパックとリソースパックの両方** を有効にします (スーパーフラットがおすすめ)。**チートは不要** です (v6.31.0 以前の版はチートが必要)。
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
@@ -103,9 +119,15 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (v6.45.0 からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
    (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="左からプロジェクター、ビデオスクリーン、モニターのブロック (From left: the Projector, Video Screen and Monitor blocks)" width="560">
+  <br>
+  <sub>左からプロジェクター、ビデオスクリーン、モニターのブロック (From left: the Projector, Video Screen and Monitor blocks)</sub>
+</p>
+
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
-1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.47.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
-   Unzip `BlockVideoPlayer-v6.47.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
+1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.48.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
+   Unzip `BlockVideoPlayer-v6.48.0-windows-x64.zip` and run `BlockVideoPlayer.exe` (no Python needed). **FFmpeg is included**, so you do not need to install it (zips up to v6.44.0 need it separately: `winget install Gyan.FFmpeg`).
 2. 初めて起動すると **はじめてガイド** が開きます (左上のボタンでいつでも開けます): 環境 (FFmpeg・GPU・メモリ・AI の切り抜き・保存先の空き・Minecraft) を自動で調べ、動画を選ぶと勧める設定とアドオンの大きさの見込みを出し、作り終わると「保存先を開く」「Minecraft に読み込む」と再生のコマンドを案内します。ガイドを使わないときは「動画を追加」→「動画の縦横比に合わせる」→「.mcaddon を作成」。画面の **再生負荷の目安** が「重い」なら幅・高さ・fps を下げます。
    Add a video → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 3. できた `.mcaddon` を A の 2〜3 と同じように使います。うまくいかないときは [既知の問題](docs/KNOWN_ISSUES.md) を見てください。
@@ -114,10 +136,12 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
 **C. ブラウザで変換する (インストール不要、ベータ版) / Convert in your browser (no install, beta)**
 - [Web 版の変換ツール](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) を開き、動画を選んで「.mcaddon を作る」を押します。Windows 以外 (Mac・Linux・Chromebook) でも使え、動画はどこにも送信されません (ブラウザの中で、Windows 版と同じ変換のコードを Pyodide で動かします)。
   Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. Works on any OS; your videos never leave the browser.
-- CPU だけで変換するので、長い動画や大きな画面では Windows 版の方が速く変換できます。音声は Windows 版と同じ OGG (44.1 kHz ステレオ) です。初回は Python (約 20 MB) を読み込みます。
+- CPU だけで変換するので、長い動画や大きな画面では Windows 版の方が速く変換できます。音声は Windows 版と同じ OGG (44.1 kHz ステレオ) です。初回は Python (約 30 MB) を読み込みます。
   It converts on the CPU only, so the Windows app is faster for long videos. Audio is OGG, the same as the Windows app.
 - MagicaVoxel の立体アニメ (`.vox`) もそのまま追加できます (大きさとコマ数は `.vox` のまま、サムネイルは立体を斜め上から見た絵)。
   MagicaVoxel animations (`.vox`) can be added as well (size and frames are kept; the thumbnail is an isometric view).
+- 動画の「編集」で、作る前に、帯の上での切り出し・画面の形・字幕の書き込みができます。
+  *Edit* on a video lets you trim it, choose the shape of the screen and write subtitles before you build.
 - **作り終えると、ゲームの中での見え方をその場でプレビュー** できます (元の動画と並べて、音とシークに合わせて動く)。画像 (PNG・JPEG) は止まったブロックアート、カメラで撮った動画、MMD のモデルと踊り (.pmx + .vmd) も変換できます。
   After building, **preview how it looks in Minecraft** next to the original. Pictures (still block art), camera clips and MMD models with a dance also work.
 - 画面は 10 言語で表示します (ブラウザの言語で自動、右上で切り替え)。使う人の数を知るため、ページを開いた回数とアドオンを作った回数だけを GoatCounter で数えます (Cookie なし、ファイル名や動画は送らない、ページのチェックで止められます)。
@@ -141,10 +165,10 @@ Python で動かす方法・GPU の設定は [インストールと使い方](#-
 リリースページでは各ファイルの横に SHA-256 が表示されます (`SHA256SUMS.txt` が付いている版はそのファイルにも)。手元のファイルの値と一致すれば、壊れても書き換えられてもいません。
 Each file on the release page shows its SHA-256; it must match the value you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.47.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.48.0-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.47.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.48.0-windows-x64.zip
 ```
 
 ### 🖼 画像モード / Image mode
@@ -194,6 +218,12 @@ showcase では、ブロックモードと画像モードの **ビヘイビア�
 - **コマンドライン**: `convert_image_mode.py` (ガラスケースの人物)、`scripts/render_mmd.py` (描いた動画)、`scripts/mmd_to_vox.py` (ブロックの人形)。
 - モデル・踊り・曲は、それぞれの作者の利用規約で許された範囲で使ってください。showcase のモデルはニコニ立体ちゃん ([利用規約](https://3d.nicovideo.jp/alicia/rule.html))、踊りは CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu)、曲はこのアドオンのために作ったものです。
 
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="ゲーム内の録画: なめらかなメッシュの MMD の人物が赤いじゅうたんで踊る (In-game recording: an MMD figure with a smooth mesh dancing on a red carpet)" width="480">
+  <br>
+  <sub>Windows 版では、なめらかなメッシュの人物も作れます (画像モード、ゲーム内の録画)。showcase には入っていません — The Windows app can also make a figure with a smooth mesh (image mode, in-game recording). The showcase does not include this one</sub>
+</p>
+
 ## 日本語 (Japanese)
 
 ### 📖 概要 (Overview)
@@ -213,6 +243,10 @@ Minecraft Bedrock Edition（統合版）で、MP4 などの動画ファイルを
 - 🎞 **立体版と平面版をセットで**: 立体のモードで「通常の平面の動画もセットで入れる」にチェックすると、同じ動画の平面版 (`<動画ID>_flat`) も一緒に入れる。音声は共通で 1 回だけ入れるので、アドオンはほとんど大きくならない
 - 🪄 **視点に合わせただまし絵**: 立体をブロックで置かず、見ている人の目の位置から見たとおりに床と壁に描く。歩き回ると描き直すので、どこから見ても人物が立って見える (正しく見えるのは 1 人。[詳しく](#7-3d-ホログラム再生))
 - 🧱 **まとめ置き描画**: 同じ色の変化を箱 (`fillBlocks`) や色ごとの座標リストにまとめて置き、API 呼び出しを 1 フレーム数百〜千回 → **数回〜数百回** に。キーフレームでも変わったブロックだけを置き直す。実機で置き方の速さを計る `bench` と、再生の実効 fps・遅れたフレーム・映像の遅れを表示する `stats` コマンド付き ([性能](docs/PERFORMANCE.md))
+- 🎚 **レッドストーンと演出**: ビデオスクリーンを、信号がある間だけ再生・画面の色に合わせて部屋を照らす・粒を出す・動画の決まった時刻にコマンドを実行する、の設定で地図の仕掛けにできる ([スクリーンのコマンド](docs/SCREEN_COMMANDS.md))
+- 🖥 **モニターのブロック (画像モード)**: 机に置く大きさのゲーミングモニター。置いて使うと、枠の中で動画が流れる ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
+- 🎬 **映画館とライブ会場**: 画面のまわりに会場をコマンド 1 つで建てる (ブロックモードと画像モードのどちらでも)。会場入りのワールドのファイル (`.mcworld`) も作れる ([ワールドの出力](docs/WORLD_EXPORT.md))
+- 🧩 **ほかのアドオンから使う**: 自分のパックのスクリプトから動画を動かす部品 ([`packages/minecraft-video-engine`](packages/minecraft-video-engine/README.md))
 - 🎯 **かんたん設定**: 動画の縦横比に合わせた幅・高さをボタン 1 つで設定 (黒帯なし)、作る前に再生負荷の目安を表示、設定の誤りは項目ごとに説明
 - ⚡ **GPU 変換対応**: NVIDIA (CUDA)・AMD (ROCm / DirectML)・Intel (DirectML)。GPU が無くても CPU で変換可能
 - 🌐 **10 言語対応**: 日本語・English・简体中文・繁體中文・한국어・Español・Português (Brasil)・Français・Deutsch・Русский。GUI は画面右上で切り替え、ゲーム内のメッセージとリモコン画面は各プレイヤーの Minecraft の言語設定で表示
@@ -352,7 +386,10 @@ python video_player_gui.py
 | `/badapple:film [速さ] [秒]` | 打った人の視点で、画面を決まったカメラワーク (正面 → 回り込み → 寄り → 引き) で撮る。もう一度打つと止まる |
 | `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
 | `/badapple:myvolume [0-100]` | 自分に聞こえる動画の音量 (0〜100)。何も付けなければ今の値を出す (だれでも使える) |
-| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | 近くの端末に合わせて再生の重さを変える。`auto` (既定) は、メモリの少ないスマートフォンやゲーム機が画面の 64 ブロック以内にいるときだけ、絵の描き直しを 1 秒に 5〜10 回までにする (音と時計はそのまま)。`off` は変えない |
+| `/badapple:stage cinema\|live [動画ID]` | 目の前に映画館かライブ会場を建てて、その画面で動画を再生する。平らで空いた所が要る。画像モードは `/badapple_img:stage` で、画面を幅 64 ブロックまで自動で大きくする ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| `/badapple:sync` | 全員の音と映像をそろえ直し、サーバーの TPS と映像の遅れを出す。今の 10 秒の区切りの頭から鳴らし直すので、最大 10 秒戻る |
+| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`・`cues`・`cuedel 番号`・`cueclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`・`cue "秒 コマンド"`・`redstone`・`ambient`・`particles`・`spatial`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
 **描画方式**: `rect` は同じ色の変化を箱にまとめて `fillBlocks` で置き、`list` は色ごとの座標リストを `fillBlocks(ListBlockVolume)` で置き、`block` は 1 個ずつ置きます。既定の **`auto`** は、フレームごとに 3 つの方式の時間を見積もって一番速いものを選びます (細かい模様では座標リスト、大きな面や立体では箱になりやすい)。見積もりには「1 回の呼び出しの費用」と「1 ブロックの費用」を使い、初期値は Windows 版の実測値です。お使いの端末で `/badapple:bench` を一度実行すると、その端末で測った値に置き換わります (ワールドに保存)。描画方式を固定したいときは `render rect` などで選べます。
 
@@ -458,6 +495,13 @@ python build_standalone.py
 │   └── decode.py              #   Python reference decoder (benchmark / tests)
 ├── main.js                    # In-game player (Bedrock Script API)
 ├── codec.js                   # Minecraft-independent decoder shared by main.js and Node tests
+├── screen_system.js / screen_ui.js   # Video Screen blocks: state, schedule, menus (block mode and image mode)
+├── playback_tuning.js / screen_events.js / screen_effects.js / screen_links.js   # Device tuning, redstone and cues, light and particles
+├── stage_builder.js / venue_*.js     # Plans of the cinema and the live venue
+├── stage_runner.js / world_area.js   # Builds a venue in the world (block mode and image mode)
+├── block_models.py            # Shapes and textures of the Video Screen, projector and monitor blocks
+├── mcworld.py                 # .mcworld writer (level.dat, pack lists)
+├── packages/minecraft-video-engine/  # Library for other add-ons (copied from the modules above by scripts/build_sdk.py)
 ├── manifest.json              # Behavior Pack manifest template
 ├── pack_metadata.py           # Version and release notes
 ├── build_standalone.py        # PyInstaller build for the standalone EXE
@@ -655,8 +699,8 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 
 | 段階 | 機能 | 今の状態 | 中身 |
 |---|---|---|---|
-| **A. すぐ遊べる** | 劇場キット | 新規 | 暗い部屋・スクリーン・座席の `.mcstructure` を同梱し、読み込むだけで上映会場ができる |
-| | 端末ごとの推奨 | 一部 (プリセットはある) | `stats` の結果から「この端末なら幅・fps はここまで」と勧める。画像モードは TODO の P2-3 (Tier 別のサブパック) とまとめる |
+| **A. すぐ遊べる** | 劇場キット | 実装済み (PC の実機で確認) | `/badapple:stage cinema\|live` (画像モードは `/badapple_img:stage`) で会場を建てる。会場入りの `.mcworld` も作れる ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| | 端末ごとの調整 | 実装済み (スマホ・ゲーム機は未確認) | `/badapple:quality` (近くの端末のメモリの段階で描き直しの回数を決める) と、軽いプリセット「スマホ・Switch」、画像モードの「両方の大きさ」 |
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
 | **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek …`・`screenset`・`screennear`・`screenall` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
 | | プレイリスト | 実装済み (スクリーンブロック) | スクリーンごとに動画の並び・続けて再生・全体のループ。操作画面の「プレイリスト」と `/badapple:screen <番号> list` |
@@ -696,6 +740,7 @@ This project is licensed under the [MIT License](LICENSE).
 すべての版の変更点は [CHANGELOG.md](CHANGELOG.md) にあります / Full history: [CHANGELOG.md](CHANGELOG.md).
 
 
+- **v6.48.0**: レッドストーンで動くビデオスクリーン、画面の色に合わせた光・粒・位置のある音、時刻のコマンド (cue)、端末に合わせた重さの調整 (`/badapple:quality`)、アメリカの有名な会場をモチーフにした映画館とライブ会場 (`/badapple:stage`、画像モードは `/badapple_img:stage`)、投影台とプロジェクターの新しい形、画像モードのモニターのブロック、会場入りのワールドのファイル (`.mcworld`)、作っている間の進捗バーと残り時間、ブラウザ版の編集の画面と速い変換。MMD のなめらかな三角形の人物で、服と髪がちぎれて見えたのを直しました。[変更点](CHANGELOG.md)
 - **v6.47.0**: MMD の描いた動画と人物を GPU で速く作る (試験的。Windows 版の「GPU で速く作る」。EXE にも GPU の描き手を同梱)。減色を速くする設定 (`--palette-priority speed`)。Windows 版の窓を画面に収める (設定の欄をスクロール。高さ 1080 の画面で作るボタンが画面の外に出ていた)。Windows 版の「再生のしかた」に作った動画を全部出す・ブラウザ版で作る前に失敗したときに前のプレビューを消す・コマンドの接頭辞の長さを作り始める前に確かめる・だまし絵の背景の映像が無いときにアドオンを作るところで止める (#186・#193・#235・#236)。Windows 版のダイアログをメインの窓の上に開く。動画を選ばずに「字幕を選ぶ…」を押すと先頭の動画に付いていたのと、できたときの収録動画の数のずれを直す。
 - **v6.46.0**: プロジェクター (置いた向きの先の壁に画面を立てる)。画像モードにもビデオスクリーンのブロック。ビデオスクリーンの音を距離で小さく・人ごとの音量 (/<ns>:myvolume)。URL から動画を追加 (Windows 版・ブラウザ版)。ブラウザ版の画像モードを高画質で (選んだときだけ)。Windows 版に画像モードの設定と動作の報告。画像モードの stats に TPS。実機の確認の道具。
 - **v6.45.0**: MMD の人物をなめらかな三角形で出せるように (選んだときだけ、--figure-shape mesh)。ブラウザ版で音声だけのパックを作れるように。ビデオスクリーンのサバイバルのレシピ。Windows 版に FFmpeg 9.1 を同梱。README を 10 言語に。画像モードを正式な機能に。

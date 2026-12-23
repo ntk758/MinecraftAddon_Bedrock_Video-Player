@@ -2009,6 +2009,308 @@
     ]
    ],
    "comment": "同じ種類 (b) を測れたら、その 0.5 倍をそのまま使う: 7 × 0.5 + 10 × 0.5"
+  },
+  {
+   "name": "a stage that was left out comes back when it runs after all, and its time is not given to another stage",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "p",
+     "kind": "person",
+     "label": "person",
+     "video": 1,
+     "units": 10,
+     "key": "person|photo|-|-|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "s",
+     "kind": "audio",
+     "label": "audio",
+     "video": 1,
+     "units": 10,
+     "key": "audio|-|-|-|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "c",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": 10,
+     "key": "convert|k|-|-|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "person|photo|-|-|-": [
+     1
+    ],
+    "audio|-|-|-|-": [
+     1
+    ],
+    "convert|k|-|-|-": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "s",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 20
+     }
+    ],
+    [
+     "report",
+     "s",
+     10,
+     10,
+     10
+    ],
+    [
+     "begin",
+     "p",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "label": "person"
+     }
+    ],
+    [
+     "report",
+     "p",
+     10,
+     10,
+     40
+    ],
+    [
+     "begin",
+     "c",
+     40
+    ],
+    [
+     "tick",
+     40,
+     {
+      "label": "convert"
+     }
+    ],
+    [
+     "report",
+     "c",
+     10,
+     10,
+     50
+    ],
+    [
+     "finish",
+     50
+    ]
+   ],
+   "records": [
+    [
+     "audio|-|-|-|-",
+     1
+    ],
+    [
+     "person|photo|-|-|-",
+     3
+    ],
+    [
+     "convert|k|-|-|-",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "the device of the converter does not change what another program drew",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "c",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": 10,
+     "key": "convert|k|-|-|auto",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "m",
+     "kind": "clip",
+     "label": "clip",
+     "video": 2,
+     "units": 10,
+     "key": "clip|hd|-|-|gpu",
+     "default": {
+      "cpu": 2,
+      "gpu": 1
+     },
+     "group": "mmd",
+     "device_from": "clip"
+    }
+   ],
+   "history": {
+    "clip|hd|-|-|cpu": [
+     7
+    ]
+   },
+   "ops": [
+    [
+     "device",
+     "cpu"
+    ],
+    [
+     "begin",
+     "c",
+     0
+    ],
+    [
+     "report",
+     "c",
+     10,
+     10,
+     10
+    ],
+    [
+     "begin",
+     "m",
+     10
+    ],
+    [
+     "device",
+     "cpu",
+     "clip"
+    ],
+    [
+     "update",
+     "m",
+     {
+      "units": 20,
+      "key": "clip|hd|-|-|gpu"
+     }
+    ],
+    [
+     "tick",
+     10,
+     {
+      "seconds": 140
+     }
+    ],
+    [
+     "report",
+     "m",
+     20,
+     20,
+     50
+    ],
+    [
+     "finish",
+     50
+    ]
+   ],
+   "records": [
+    [
+     "convert|k|-|-|cpu",
+     1
+    ],
+    [
+     "clip|hd|-|-|cpu",
+     2
+    ]
+   ]
+  },
+  {
+   "name": "a stage that has ended keeps the device it ran on",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": 10,
+     "key": "convert|k|-|-|auto",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": 2,
+     "units": 10,
+     "key": "convert|k|-|-|auto",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "ops": [
+    [
+     "device",
+     "gpu"
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     10,
+     10,
+     10
+    ],
+    [
+     "end",
+     "a",
+     10
+    ],
+    [
+     "device",
+     "cpu"
+    ],
+    [
+     "begin",
+     "b",
+     10
+    ],
+    [
+     "report",
+     "b",
+     10,
+     10,
+     40
+    ],
+    [
+     "finish",
+     40
+    ]
+   ],
+   "records": [
+    [
+     "convert|k|-|-|gpu",
+     1
+    ],
+    [
+     "convert|k|-|-|cpu",
+     3
+    ]
+   ]
   }
  ],
  "minutes": [

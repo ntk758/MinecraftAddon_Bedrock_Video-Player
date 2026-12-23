@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    # release/** は、main に入れる前に出すプレリリースの枝 (docs/RELEASING.md)
+    branches: [ main, master, 'release/**' ]
   pull_request:
     branches: [ main, master ]
 

@@ -17,6 +17,8 @@ try {
 
 // 音声だけの項目の決まり (web/audio_only.js。画面と同じもの)
 importScripts("audio_only.js");
+// 区間符号 (mvcodec/rangecode.py と 1 バイトも違わない結果。Python のままだと実写の変換時間の 4〜7 割を占める)
+importScripts("range_coder.js");
 
 const post = (type, extra, transfer = []) => self.postMessage({ type, ...extra }, transfer);
 const log = (text) => post("log", { text });
@@ -64,6 +66,19 @@ import sys
 sys.path.insert(0, "/app")
 import convert, pack_builder  # noqa: F401
 `);
+  pyodide.globals.set("js_pack_range", (gop, spans) => {
+    try {
+      return RangeCoder.pack(gop, spans);
+    } catch (e) {
+      log(`range_coder.js: ${e.message}`); // Python 版で続ける
+      return null;
+    }
+  });
+  pyodide.runPython(`
+from pyodide.ffi import to_js
+from mvcodec import web_speed
+web_speed.install(js_pack_range, to_js)
+`);
   say("web.ready");
   return pyodide;
 }
@@ -93,6 +108,8 @@ const IMAGE_NAMESPACE_SUFFIX = "_img";
 const IMAGE_AUDIO_CHUNK_SECONDS = 4;
 // 画面の「平らな面のムラを減らす」で渡す --flat-areas の値 (video_player_gui.py の FLAT_AREAS_CHOICE と同じ)
 const FLAT_AREAS_CHOICE = "smooth";
+// 人物を切り抜いて立体にする表示モード (video_player_gui.py の PERSON_MODES と同じ名前)
+const PERSON_MODE = "person";
 
 function figureSize(s) {
   if (!s.anamorphic || s.mode === "screen") return [s.width, s.height];
@@ -100,14 +117,16 @@ function figureSize(s) {
   return [Math.max(1, Math.round(s.width * scale)), Math.max(1, Math.round(s.height * scale))];
 }
 
-function convertArgs(s, framesDir, out, lang) {
+// 人物の切り抜き (web/cutout.js): 人物の範囲の画像 (maskDir) の形をふくらませた立体にする (Windows 版の人物のモードと同じ)
+function convertArgs(s, framesDir, out, lang, maskDir = null) {
   const [width, height] = figureSize(s);
   return ["--frames-dir", framesDir, "--output", out, "--width", String(width), "--height", String(height),
           "--fps", String(s.fps), "--palette", s.palette, "--dither-method", s.dither, "--device", "cpu",
           "--keyframe-interval", String(s.keyframe), ...(s.perceptual ? [] : ["--no-perceptual"]),
           // 平らな面のムラを減らす (Windows 版の FLAT_AREAS_CHOICE と同じ値)
           ...(s.flatAreas ? ["--flat-areas", FLAT_AREAS_CHOICE] : []),
-          "--threads", "1", "--mode", s.mode, "--depth", String(s.depth), "--lang", lang,
+          "--threads", "1", "--mode", s.mode === PERSON_MODE ? "inflate" : s.mode, "--depth", String(s.depth), "--lang", lang,
+          ...(maskDir ? ["--mask-dir", maskDir] : []),
           ...viewArgs(s, s.mode !== "screen")];
 }
 
@@ -158,6 +177,46 @@ mmd_to_vox(**dict(mmd_args), progress=mmd_progress, voxel_progress=mmd_voxel_pro
   return voxPath;
 }
 
+// アドオン入りのワールド (mcworld.py)。作れなくてもアドオンはそのまま出す。作れなければ null。
+// addon は Python の bytes のまま渡す (写しを作らない)。もう要らない変換の結果は、先に捨ててメモリを空ける (#256)
+function buildWorld(pyodide, s, addon) {
+  try {
+    pyodide.globals.set("world_addon", addon);
+    pyodide.globals.set("world_settings", pyodide.toPy({ name: s.packName, stage: s.worldFile }));
+    const proxy = pyodide.runPython(`
+import mcworld
+videos = js_videos = v = text = data = img_jobs = _files = None
+mcworld.world_from_addon(world_addon, str(world_settings["name"]), str(world_settings["stage"]))
+`);
+    const bytes = proxy.toJs();
+    proxy.destroy();
+    return bytes;
+  } catch (e) {
+    say("build.world_failed", { error: errorText(e) });
+    return null;
+  }
+}
+
+/**
+ * 出来たファイルを、出来た順に画面へ渡す。ブロックモードのアドオンを先に渡すので、その後の画像モードのアドオンや
+ * ワールドでメモリが足りずに worker が止まっても、アドオンは保存できる (#256)。
+ */
+function deliver(pyodide, s, jobs, addonProxy, previews, skipped) {
+  const send = (kind, bytes, extra) => post("file", { kind, bytes, ...extra }, [bytes.buffer]);
+  send("addon", addonProxy.toJs(), { previews, skipped });
+  // 画像モードのアドオンは別ファイルなので、失敗してもブロックモードのアドオンはそのまま出す
+  const imageAddon = s.imageMode ? buildImageAddon(pyodide, s, jobs) : null;
+  if (imageAddon) send("imageAddon", imageAddon);
+  // 古い版向けのアドオンのワールドは作らない (チートなしでは操作できない。web/list_rules.js の worldFile。#254)
+  const world = s.worldFile && s.worldFile !== "off" && s.target !== "legacy" ? buildWorld(pyodide, s, addonProxy) : null;
+  if (world) send("world", world);
+  if (!pythonDied) {
+    pyodide.globals.delete("world_addon");
+    addonProxy.destroy();
+  }
+  post("done", { restart: pythonDied });
+}
+
 // 画像モード (convert_image_mode.py の build_files) のアドオンを、ブロックモードと同じコマ (PPM) と音声から作る。
 // ブラウザには ffmpeg が無いので、コマは Pillow で読む。.vox と MMD は元の映像のコマが無いので使わない。
 // 画像モードは Minecraft 1.26.10 以降だけ (古い版向けを選んでいるときは作らない)。作れなければ null
@@ -190,18 +249,23 @@ function buildImageAddon(pyodide, s, jobs) {
   try {
     pyodide.globals.set("img_jobs", usable);
     pyodide.globals.set("img_chunk_seconds", chunkSeconds);
-    pyodide.globals.set("img_size", plan ? pyodide.toPy([plan.width, plan.height]) : null);
+    // [[Tier, 横, 縦], …] (小さい順)。コマはいちばん大きいものを取ってある。2 つならサブパックに分ける
+    pyodide.globals.set("img_sizes", plan ? pyodide.toPy(plan.sizes) : null);
     pyodide.globals.set("img_settings", pyodide.toPy({ fps: s.fps, packName: s.packName,
                                                       namespace: s.namespace + IMAGE_NAMESPACE_SUFFIX,
                                                       lighting: s.imageLighting || "bright",
                                                       pngOptimize: !!s.imagePngOptimize }));
-    // シートに並べたコマ (frames) と、書き出したコマ (sheets) を数える
+    // シートに並べたコマ (frames) と、書き出したコマ (sheets) を数える。大きさが 2 つなら、並べる → 書き出すを 2 回くり返す
     let phase = null;
     let counted = 0;
+    let round = 0;
     pyodide.globals.set("img_progress", (name, amount) => {
-      if (name !== phase) { phase = name; counted = 0; note(`image:${name}`); }
+      const begins = name !== phase;
+      if (begins) { phase = name; counted = 0; if (name === "frames") round += 1; }
+      const stage = round > 1 ? `image:${round}:${name}` : `image:${name}`;
+      if (begins) note(stage);
       counted += amount;
-      note(`image:${name}`, counted);
+      note(stage, counted);
     });
     const proxy = pyodide.runPython(`
 import io
@@ -210,8 +274,12 @@ from PIL import Image
 import convert_image_mode as cim
 
 def _fit(image, size):
-    # 高画質のとき、取り直さなかった動画 (画像・音声だけの項目) のコマを、予算の大きさにそろえる
-    return image if size is None or image.size == size else image.resize(size, Image.Resampling.BICUBIC)
+    # 高画質のとき、取り直さなかった動画 (画像・音声だけの項目) のコマを、予算の大きさにそろえる。小さい端末用のシートは
+    # 大きいコマを縮めて作る (面積平均。Windows 版の縮小と同じ考え方)
+    if size is None or image.size == size:
+        return image
+    smaller = size[0] <= image.size[0] and size[1] <= image.size[1]
+    return image.resize(size, Image.Resampling.BOX if smaller else Image.Resampling.BICUBIC)
 
 def _frames(job, size):
     if job.full:
@@ -225,25 +293,33 @@ def _frames(job, size):
         yield np.asarray(_fit(Image.open(io.BytesIO(ppm.to_bytes())).convert("RGB"), size))
 
 _s = img_settings.to_py() if hasattr(img_settings, "to_py") else dict(img_settings)
-_size = tuple(int(v) for v in img_size) if img_size is not None else None
-_first = np.zeros((_size[1], _size[0], 3)) if _size else np.asarray(Image.open(io.BytesIO(img_jobs[0].frames[0].to_bytes())))
-_sources = []
-for _job in img_jobs:
-    _sounds = [(int(i), str(ext), data.to_bytes()) for i, ext, data in _job.sounds]
-    _sources.append({"id": str(_job.id), "title": str(_job.title), "fps": float(_job.fps), "frames": _frames(_job, _size),
-                     "audio": (lambda seconds, _sounds=_sounds: _sounds)})
-_files, _report = cim.build_files(_sources, width=int(_first.shape[1]), height=int(_first.shape[0]), methods=["a"],
-                                  namespace=str(_s["namespace"]), pack_name=str(_s["packName"]) + " (Image)",
-                                  audio_chunk_seconds=float(img_chunk_seconds),
-                                  log=lambda _text: None, lighting=str(_s["lighting"]),
-                                  png_optimize=bool(_s["pngOptimize"]), progress=img_progress)
+if img_sizes is not None:
+    _sizes = [tuple(int(v) for v in row) for row in img_sizes]
+else:
+    _first = np.asarray(Image.open(io.BytesIO(img_jobs[0].frames[0].to_bytes())))
+    _sizes = [(0, int(_first.shape[1]), int(_first.shape[0]))]
+
+def _sources(width, height):
+    result = []
+    for job in img_jobs:
+        sounds = [(int(i), str(ext), data.to_bytes()) for i, ext, data in job.sounds]
+        result.append({"id": str(job.id), "title": str(job.title), "fps": float(job.fps),
+                       "frames": _frames(job, (width, height) if img_sizes is not None else None),
+                       "audio": (lambda seconds, sounds=sounds: sounds)})
+    return result
+
+_files, _report = cim.build_tiered_files(_sources, _sizes, methods=["a"],
+                                         namespace=str(_s["namespace"]), pack_name=str(_s["packName"]) + " (Image)",
+                                         audio_chunk_seconds=float(img_chunk_seconds),
+                                         log=lambda _text: None, lighting=str(_s["lighting"]),
+                                         png_optimize=bool(_s["pngOptimize"]), progress=img_progress)
 cim.zip_bytes(_files)
 `);
     const bytes = proxy.toJs();
     proxy.destroy();
     return bytes;
   } catch (e) {
-    say("web.image_failed", { error: String(e && e.message ? e.message : e) });
+    say("web.image_failed", { error: errorText(e) });
     return null;
   } finally {
     clearImageFrames(pyodide);
@@ -275,8 +351,13 @@ import json
 from image_mode import budget
 _r = plan_request.to_py() if hasattr(plan_request, "to_py") else dict(plan_request)
 _source = tuple(int(v) for v in _r["sourceSize"]) if _r.get("sourceSize") else None
-json.dumps(budget.plan([float(d) for d in _r["durations"]], int(_r["width"]), int(_r["height"]), float(_r["fps"]),
-                       str(_r["priority"]), int(_r["tier"]), snap=bool(_r["snap"]), source_size=_source))
+_request = ([float(d) for d in _r["durations"]], int(_r["width"]), int(_r["height"]), float(_r["fps"]))
+_options = {"snap": bool(_r["snap"]), "source_size": _source}
+if _r.get("tiers"):
+    _plans = budget.plan_tiers(*_request, [int(t) for t in _r["tiers"]], **_options)
+else:
+    _plans = [budget.plan(*_request, str(_r["priority"]), int(_r["tier"]), **_options)]
+json.dumps({**_plans[-1], "sizes": [[p["target_tier"], p["width"], p["height"]] for p in _plans]})
 `);
   return JSON.parse(text);
 }
@@ -288,8 +369,27 @@ function clearWorkDir(pyodide, dir) {
   for (const name of names) if (/\.(ppm|vox)$/.test(name)) pyodide.FS.unlink(`${dir}/${name}`);
 }
 
+/** 人物の範囲 (web/cutout.js。1 画素 1 バイト、白 = 人物) を、convert.py の --mask-dir が読む連番の画像 (P5) にする。 */
+function writeMasks(pyodide, s, job, dir) {
+  try { pyodide.FS.mkdirTree(dir); } catch (e) { /* 既にある */ }
+  clearWorkDir(pyodide, dir);
+  const header = new TextEncoder().encode(`P5\n${s.width} ${s.height}\n255\n`);
+  job.masks.forEach((mask, i) => {
+    const file = new Uint8Array(header.length + mask.length);
+    file.set(header);
+    file.set(mask, header.length);
+    pyodide.FS.writeFile(`${dir}/mask_${String(i).padStart(6, "0")}.ppm`, file);
+    job.masks[i] = null;
+  });
+  return dir;
+}
+
+// Pyodide が止まった (Wasm のメモリが足りないなど)。この worker では、もう何も作れない。画面に起動し直してもらう
+let pythonDied = false;
+
 /** Python のトレースバックは最後の 1 行にする (全文はログへ。#173)。 */
 function errorText(e) {
+  if (e?.pyodide_fatal_error) pythonDied = true;
   const text = String(e && e.message ? e.message : e);
   if (!/Traceback \(most recent call last\)/.test(text)) return text;
   log(text);
@@ -306,6 +406,20 @@ self.onmessage = async (event) => {
       post("imagePlan", { plan: planImage(pyodide, event.data.request) });
     } catch (e) {
       post("imagePlan", { error: errorText(e) });
+    }
+    return;
+  }
+  // 編集の画面 (web/timeline.js): 字幕のファイルを、作るときと同じ読み方で並びにする
+  if (event.data.type === "readSubtitles") {
+    const { request, name, bytes } = event.data;
+    try {
+      const pyodide = await ready;
+      pyodide.globals.set("subtitle_bytes", pyodide.toPy(bytes));
+      pyodide.globals.set("subtitle_name", name);
+      const text = pyodide.runPython("import json, subtitles\njson.dumps(subtitles.load_subtitles(bytes(subtitle_bytes), subtitle_name)[0])");
+      post("subtitles", { request, cues: JSON.parse(text) });
+    } catch (e) {
+      post("subtitles", { request, error: errorText(e) });
     }
     return;
   }
@@ -331,6 +445,7 @@ self.onmessage = async (event) => {
       const dir = `/work/${job.id}`;
       try { pyodide.FS.mkdirTree(dir); } catch (e) { /* 既にある */ }
       clearWorkDir(pyodide, dir);
+      const maskPath = `/work/.mask_${job.id}`; // 動画 ID に「.」は無いので、ほかの動画のフォルダとぶつからない
       const before = videos.length;
       try {
       job.frames.forEach((ppm, i) => {
@@ -342,7 +457,8 @@ self.onmessage = async (event) => {
       });
       say("web.converting", { index: n + 1, total: jobs.length, title: job.title });
       const out = `/work/frames_${job.id}.js`;
-      let args = convertArgs(s, dir, out, lang);
+      const maskDir = job.masks ? writeMasks(pyodide, s, job, maskPath) : null;
+      let args = convertArgs(s, dir, out, lang, maskDir);
       if (job.mmd) job.voxPath = mmdToVox(pyodide, s, job, dir);
       if (job.vox || job.voxPath) {
         const voxPath = job.voxPath || `${dir}/${job.id}.vox`;
@@ -375,7 +491,8 @@ self.onmessage = async (event) => {
       // 字幕は立体版 (か 1 本だけの動画) に付ける。平面版はゲームの中で subtitles_from (立体版) の字幕を使う
       videos.push({ id: job.id, title: pair ? `${job.title} (3D)` : job.title, frames_js: framesJs,
                     thumbnail: job.thumbnail, sounds: job.sounds, width: figureSize(s)[0], height: figureSize(s)[1],
-                    subtitle: job.subtitle ?? null, subtitle_name: job.subtitleName ?? null });
+                    subtitle: job.subtitle ?? null, subtitle_name: job.subtitleName ?? null,
+                    subtitle_cues: job.subtitleCues ?? null, subtitle_clip: job.subtitleClip ?? null });
       if (flat) videos.push(flat);
       if (backgroundId) videos.push(convertBackground(pyodide, s, background, backgroundId, framesJs, lang, `${job.id}:bg.`));
       } catch (e) {
@@ -387,6 +504,7 @@ self.onmessage = async (event) => {
         post("dropped", { id: job.id });
       } finally {
         clearWorkDir(pyodide, dir);
+        clearWorkDir(pyodide, maskPath);
       }
     }
     if (videos.length === 0) throw new Error(skipped.length ? skipped[0].error : "no videos");
@@ -418,6 +536,12 @@ for n, v in enumerate(js_videos):
     if subtitle is not None:
         v["subtitles"] = subtitles.cues_from_upload(bytes(subtitle), str(subtitle_name or "subtitles.srt"),
                                                     lambda text: print("  " + text))
+    # 画面で直した字幕の並びと、切り出した所 (始まり, 長さ。ミリ秒) に合わせた時刻 (web/clip_edit.js)
+    cues, clip = v.pop("subtitle_cues", None), v.pop("subtitle_clip", None)
+    if cues is not None:
+        v["subtitles"] = subtitles.edited_cues(cues)
+    if clip is not None and v.get("subtitles"):
+        v["subtitles"] = subtitles.trim_cues(v["subtitles"], *clip)
     videos.append(v)
     text = v["frames_js"]
     data = json.loads(text[text.index("{"):text.rindex("}") + 1])
@@ -447,7 +571,6 @@ begin_assembling()
 (pack_builder.build_addon_bytes(videos, pack_name, namespace, **build_options), previews)
 `);
     const [addonProxy, previewProxy] = result.toJs({ depth: 1 });
-    const addon = addonProxy.toJs ? addonProxy.toJs() : addonProxy;
     const previews = [];
     for (const item of previewProxy) {
       const p = item.toJs({ dict_converter: Object.fromEntries });
@@ -457,14 +580,11 @@ begin_assembling()
       previews.push(p);
       item.destroy();
     }
-    if (addonProxy.destroy) addonProxy.destroy();
     previewProxy.destroy();
     result.destroy();
-    // 画像モードのアドオンは別ファイルなので、失敗してもブロックモードのアドオンはそのまま出す
-    const imageAddon = s.imageMode ? buildImageAddon(pyodide, s, jobs) : null;
-    const transfer = imageAddon ? [addon.buffer, imageAddon.buffer] : [addon.buffer];
-    post("done", { addon, previews, imageAddon, skipped }, transfer);
+    deliver(pyodide, s, jobs, addonProxy, previews, skipped);
   } catch (e) {
-    post("error", { text: errorText(e) });
+    const text = errorText(e);
+    post("error", { text, restart: pythonDied });
   }
 };

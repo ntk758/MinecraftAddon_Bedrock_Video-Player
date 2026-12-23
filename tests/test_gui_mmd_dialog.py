@@ -127,3 +127,32 @@ def test_the_dialog_returns_gpu_fast_and_keeps_it_usable_without_the_video(root)
     again = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd", "gpu_fast": True})
     assert again.gpu_fast.get() is True
     again.destroy()
+
+
+def test_the_case_check_is_on_by_default_and_saved(root):
+    d = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd"})
+    assert d.settings()["case"] is True
+    assert gui_mmd.glass_settings(d.settings())["case"] is True
+    d.case.set(False)
+    assert d.settings()["case"] is False
+    assert gui_mmd.glass_settings(d.settings())["case"] is False
+    d.destroy()
+
+
+def test_old_rows_without_case_read_as_on():
+    assert gui_mmd.glass_settings({})["case"] is True
+
+
+def test_case_off_turns_off_the_back_picture(root):
+    d = dialog(root, {"pmx": "C:/m/a.pmx", "motion": "C:/m/a.vmd", "case_image": "C:/m/wall.png"})
+    assert all(str(w.cget("state")) != "disabled" for w in d.case_image_widgets)
+    assert not d.case_image_notice.grid_info()
+    d.case.set(False)
+    d.update_idletasks()
+    assert all(str(w.cget("state")) == "disabled" for w in d.case_image_widgets)
+    assert d.case_image_notice.grid_info()
+    assert d.settings()["case_image"] is None
+    d.case.set(True)
+    d.update_idletasks()
+    assert d.settings()["case_image"] == "C:/m/wall.png"
+    d.destroy()
