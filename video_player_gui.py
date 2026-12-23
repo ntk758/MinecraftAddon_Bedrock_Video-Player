@@ -2507,7 +2507,7 @@ class PackBuilderApp(tk.Tk):
                                 "case_image": glass.get("case_image"), "face_motions": glass.get("face_motions"),
                                 "physics": glass.get("physics"), "expressions": glass.get("expressions"),
                                 "detail": glass.get("detail"), "camera_motion": glass.get("camera_motion"),
-                                "mesh_writer": glass.get("mesh_writer"),
+                                "mesh_writer": glass.get("mesh_writer"), "case": glass.get("case", True),
                                 "pose": "batched" if glass.get("gpu_fast") else None})
                 self.messages.put(self.tr("build.image_mmd", id=entry["video_id"]))
             elif path.suffix.lower() in (VOX_SUFFIX, PMX_SUFFIX):

@@ -53,6 +53,8 @@
   "mmd.camera": "Camera (.vmd, optional)",
   "mmd.song": "Song (optional)",
   "mmd.case_image": "Picture behind the case (optional)",
+  "mmd.case": "Put the case (floor and walls) around the figure",
+  "mmd.case_image_needs_case": "The back wall picture needs the case",
   "mmd.choose": "Choose",
   "mmd.clear": "Clear",
   "mmd.show": "Ways to show (pick any)",

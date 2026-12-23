@@ -50,7 +50,7 @@ BATCHED_POSE = 0.65             # 姿勢をまとめて計算するとき (GPU �
 MMD_VOXEL_RATE = 0.08
 ASSEMBLE_RATE = 0.0002
 CLIP_START_SECONDS = {"cpu": 5.0, "gpu": 0.5}
-FIGURE_SECONDS = {"standard": 5.0, "high": 9.0, "max": 19.0, "mesh": 9.0}   # 姿勢の後、部品とテクスチャを作る
+FIGURE_SECONDS = {"standard": 5.0, "high": 9.0, "max": 19.0, "mesh": 20.0}   # 姿勢の後、部品とテクスチャを作る
 FIGURE_FPS = 30                # 人物の踊りの姿勢を計算する速さ (image_mode.rig_anim.ANIMATION_RATE)
 
 

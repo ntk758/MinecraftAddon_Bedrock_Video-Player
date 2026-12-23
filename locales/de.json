@@ -53,6 +53,8 @@
   "mmd.camera": "Kamera (.vmd, optional)",
   "mmd.song": "Lied (optional)",
   "mmd.case_image": "Bild hinter der Vitrine (optional)",
+  "mmd.case": "Vitrine (Boden und Wände) um die Figur stellen",
+  "mmd.case_image_needs_case": "Das Bild an der Rückwand braucht die Vitrine",
   "mmd.choose": "Wählen",
   "mmd.clear": "Leeren",
   "mmd.show": "Darstellung (beliebig viele)",

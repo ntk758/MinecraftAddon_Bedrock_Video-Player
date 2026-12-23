@@ -37,7 +37,7 @@ KIND_KEYS = (("figure", "kind.show_figure"), ("rendered", "kind.show_video"), ("
 def default_settings() -> dict:
     """新しく追加するときの選択 (水槽の人物だけ・高精細・表情あり・物理は標準。動画に描くなら 720p の 15 秒)。"""
     return {"pmx": "", "motion": "", "face_motions": [], "camera_motion": None, "audio": None, "case_image": None,
-            "figure": True, "rendered": False, "block": False,
+            "case": True, "figure": True, "rendered": False, "block": False,
             "render_preset": DEFAULT_RENDER, "clip_start": 0.0, "clip_seconds": DEFAULT_CLIP_SECONDS,
             "edges": True, "shadows": True, "background": DEFAULT_BACKGROUND,
             "detail": DEFAULT_DETAIL, "mesh_writer": "plates", "expressions": True, "physics": DEFAULT_PHYSICS,
@@ -94,6 +94,7 @@ def clip_estimate(clip_seconds: float, preset: str, tier: int, priority: str, fi
 def glass_settings(settings: dict) -> dict:
     """動画リストの行に持たせる、画像モードの人物の設定 (_build_image_pack の figure に渡す形)。"""
     return {"audio": settings.get("audio") or None, "case_image": settings.get("case_image") or None,
+            "case": bool(settings.get("case", True)),
             "face_motions": list(settings.get("face_motions") or []), "physics": settings.get("physics", DEFAULT_PHYSICS),
             "camera_motion": settings.get("camera_motion") or None,
             "expressions": bool(settings.get("expressions", True)), "detail": settings.get("detail", DEFAULT_DETAIL),
@@ -129,6 +130,8 @@ class MmdDialog(tk.Toplevel):
         self.audio = tk.StringVar(value=settings["audio"] or "")
         self.camera = tk.StringVar(value=settings["camera_motion"] or "")
         self.case_image = tk.StringVar(value=settings["case_image"] or "")
+        self.case = tk.BooleanVar(value=bool(settings.get("case", True)))
+        self.file_widgets = {}
         self.face_motions = list(settings["face_motions"])
         self.figure = tk.BooleanVar(value=settings["figure"])
         self.rendered = tk.BooleanVar(value=settings["rendered"])
@@ -172,6 +175,14 @@ class MmdDialog(tk.Toplevel):
         row += 1
         for key, variable, types in files[2:]:
             row = self._file_row(row, key, variable, types, clearable=True)
+        # ケース (床と壁) を置くか。外すと奥の壁の絵は使えない
+        self.case_image_widgets = self.file_widgets["mmd.case_image"]
+        ttk.Checkbutton(self, text=tr("mmd.case"), variable=self.case).grid(row=row, column=1, sticky="w", padx=4)
+        row += 1
+        self.case_image_notice = ttk.Label(self, text=tr("mmd.case_image_needs_case"), foreground="#555")
+        self.case_image_notice_row = row
+        row += 1
+        self.case.trace_add("write", lambda *_: self._case_changed())
 
         show = ttk.LabelFrame(self, text=tr("mmd.show"))
         show.grid(row=row, column=0, columnspan=3, sticky="ew", padx=8, pady=(8, 4))
@@ -242,12 +253,14 @@ class MmdDialog(tk.Toplevel):
         fit_comboboxes(self)
         self._show_changed()
         self._detail_changed()
+        self._case_changed()
         place_over(self, parent)
         self.grab_set()
 
     def _file_row(self, row, key, variable, types, clearable=False):
         ttk.Label(self, text=self.tr(key)).grid(row=row, column=0, sticky="w", padx=8, pady=3)
-        ttk.Entry(self, textvariable=variable, width=48).grid(row=row, column=1, sticky="ew", padx=4)
+        entry = ttk.Entry(self, textvariable=variable, width=48)
+        entry.grid(row=row, column=1, sticky="ew", padx=4)
         frame = ttk.Frame(self)
         frame.grid(row=row, column=2, sticky="e", padx=8)
         all_files = (self.tr("dialog.all_files"), "*.*")
@@ -256,9 +269,12 @@ class MmdDialog(tk.Toplevel):
             path = filedialog.askopenfilename(parent=self, title=self.tr(key), filetypes=[*types, all_files])
             if path:
                 variable.set(path)
-        ttk.Button(frame, text=self.tr("mmd.choose"), command=choose).pack(side="left")
+        widgets = [entry, ttk.Button(frame, text=self.tr("mmd.choose"), command=choose)]
+        widgets[-1].pack(side="left")
         if clearable:
-            ttk.Button(frame, text=self.tr("mmd.clear"), command=lambda: variable.set("")).pack(side="left", padx=(4, 0))
+            widgets.append(ttk.Button(frame, text=self.tr("mmd.clear"), command=lambda: variable.set("")))
+            widgets[-1].pack(side="left", padx=(4, 0))
+        self.file_widgets[key] = widgets
         return row + 1
 
     def _add_faces(self):
@@ -285,6 +301,16 @@ class MmdDialog(tk.Toplevel):
             else:
                 widget.configure(state="normal" if on else "disabled")
         self.refresh_estimate()
+
+    def _case_changed(self):
+        """ケースを置かないときは、奥の壁の絵の欄とボタンを止め、そのわけを出す (選んだ絵は消さずに持っておく)。"""
+        on = bool(self.case.get())
+        for widget in self.case_image_widgets:
+            widget.configure(state="normal" if on else "disabled")
+        if on:
+            self.case_image_notice.grid_remove()
+        else:
+            self.case_image_notice.grid(row=self.case_image_notice_row, column=1, columnspan=2, sticky="w", padx=4)
 
     def _choose_background(self):
         from tkinter import colorchooser
@@ -340,7 +366,8 @@ class MmdDialog(tk.Toplevel):
         return {"pmx": self.pmx.get().strip(), "motion": self.motion.get().strip(),
                 "face_motions": list(self.face_motions), "audio": self.audio.get().strip() or None,
                 "camera_motion": self.camera.get().strip() or None,
-                "case_image": self.case_image.get().strip() or None, "block": bool(self.block.get()),
+                "case_image": (self.case_image.get().strip() or None) if self.case.get() else None,
+                "case": bool(self.case.get()), "block": bool(self.block.get()),
                 "figure": bool(self.figure.get()), "rendered": bool(self.rendered.get()),
                 "render_preset": self._preset(), "clip_start": self._number(self.clip_start, -1.0),
                 "clip_seconds": self._number(self.clip_seconds, 0.0), "edges": bool(self.edges.get()),

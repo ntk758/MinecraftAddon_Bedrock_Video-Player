@@ -53,6 +53,8 @@
   "mmd.camera": "カメラ (.vmd、なくてよい)",
   "mmd.song": "曲 (なくてよい)",
   "mmd.case_image": "ケースの奥の絵 (なくてよい)",
+  "mmd.case": "ケース (床と壁) を置く",
+  "mmd.case_image_needs_case": "奥の壁の絵は、ケースを置くときだけ使えます",
   "mmd.choose": "選ぶ",
   "mmd.clear": "消す",
   "mmd.show": "見せ方 (いくつでも)",

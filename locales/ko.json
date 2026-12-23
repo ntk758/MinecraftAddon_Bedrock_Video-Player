@@ -53,6 +53,8 @@
   "mmd.camera": "카메라 (.vmd, 없어도 됨)",
   "mmd.song": "곡 (없어도 됨)",
   "mmd.case_image": "케이스 안쪽 그림 (없어도 됨)",
+  "mmd.case": "케이스(바닥과 벽) 놓기",
+  "mmd.case_image_needs_case": "안쪽 벽 그림은 케이스를 놓을 때만 쓸 수 있습니다",
   "mmd.choose": "선택",
   "mmd.clear": "지우기",
   "mmd.show": "보여 주는 방식 (여러 개 선택 가능)",

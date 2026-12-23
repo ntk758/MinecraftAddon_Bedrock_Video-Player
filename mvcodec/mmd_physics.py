@@ -552,17 +552,22 @@ def _colour_groups(pairs, dynamic):
 
 
 def _inertia(body, mass):
-    """剛体の形からの慣性の対角 (剛体の座標)。"""
+    """剛体の慣性の対角 (剛体の座標)。形からの 3 軸の値の一番大きいものに、どの軸もそろえる。
+
+    細いカプセル (アホ毛・リボンなど) は軸のまわりの慣性がとても小さく (半径 0.02 で横の軸の約 1/17)、ジョイントの
+    位置の直しが、その軸の高速の回転に化けて速さに残り、1 コマで約 180° 裏返っていた (2026-12-07、
+    docs/superpowers/specs/2026-12-07-mmd-mesh-tearing-design.md)。"""
     size = np.abs(body["size"])
     if body["shape"] == mmd.SHAPE_SPHERE:
         r = max(size[0], 1e-3)
         return np.full(3, 0.4 * mass * r * r)
     if body["shape"] == mmd.SHAPE_CAPSULE:
         r, h = max(size[0], 1e-3), max(size[1], 0.0)
-        side = mass * (3 * r * r + h * h) / 12
-        return np.array([side, 0.5 * mass * r * r, side])
-    x, y, z = (max(v, 1e-3) * 2 for v in size)
-    return mass / 12 * np.array([y * y + z * z, x * x + z * z, x * x + y * y])
+        values = np.array([mass * (3 * r * r + h * h) / 12, 0.5 * mass * r * r])
+    else:
+        x, y, z = (max(v, 1e-3) * 2 for v in size)
+        values = mass / 12 * np.array([y * y + z * z, x * x + z * z, x * x + y * y])
+    return np.full(3, values.max())
 
 
 class RigidPhysics:
@@ -583,13 +588,17 @@ class RigidPhysics:
         self.mode = np.array([b["mode"] for b in bodies])
         self.bone = np.array([b["bone"] for b in bodies], np.int64)
         self.dynamic = self.mode != mmd.RIGID_FOLLOW_BONE
+        rest_q = np.array([quat_from_matrix(euler_matrix(b["rotation"])) for b in bodies])
+        rest_x = np.array([b["position"] for b in bodies], np.float64)
+        self.welds = self._find_welds(model.joints, rest_q, rest_x)
+        self.welded = np.zeros(count, bool)
+        for weld in self.welds:
+            self.welded[weld[0]] = True
+        self.dynamic &= ~self.welded
         mass = np.array([max(b["mass"], 1e-3) for b in bodies])
         self.inv_mass = np.where(self.dynamic, 1.0 / mass, 0.0)
         inertia = np.array([_inertia(b, m) for b, m in zip(bodies, mass)])
-        self.inv_inertia = np.where(self.dynamic[:, None], 1.0 / np.maximum(inertia, 1e-9), 0.0)
         # 剛体の初期姿勢 (モデルの座標) と、ボーンからのずれ (ボーンの初期の向きは回転なし)
-        rest_q = np.array([quat_from_matrix(euler_matrix(b["rotation"])) for b in bodies])
-        rest_x = np.array([b["position"] for b in bodies], np.float64)
         bone_rest = np.where(self.bone[:, None] >= 0, rest[np.maximum(self.bone, 0)], 0.0)
         self.offset_q = rest_q
         self.offset_x = rest_x - bone_rest
@@ -611,6 +620,15 @@ class RigidPhysics:
         self.frame_b_q = quat_mul(quat_conj(rest_q[self.joint_b]), joint_q) if joints else np.zeros((0, 4))
         self.frame_a_x = quat_rotate(quat_conj(rest_q[self.joint_a]), joint_x - rest_x[self.joint_a]) if joints else joint_x
         self.frame_b_x = quat_rotate(quat_conj(rest_q[self.joint_b]), joint_x - rest_x[self.joint_b]) if joints else joint_x
+        # 慣性の下限: ジョイントの位置までの長さ L の棒 (長さ 2L) と同じ m L^2 / 3。剛体がジョイントの間より
+        # ずっと小さい (細い髪の剛体の真ん中から 1 離れた所にジョイントがある) と、位置の直しがほとんど回転に回り、
+        # 剛体の真ん中が戻らないまま回転だけが大きくなって、髪が 1 コマで約 170° 回り続けていた (2026-12-07)
+        reach = np.zeros(count)
+        if joints:
+            np.maximum.at(reach, self.joint_a, np.linalg.norm(self.frame_a_x, axis=1))
+            np.maximum.at(reach, self.joint_b, np.linalg.norm(self.frame_b_x, axis=1))
+        inertia = np.maximum(inertia, (mass * reach * reach / 3)[:, None])
+        self.inv_inertia = np.where(self.dynamic[:, None], 1.0 / np.maximum(inertia, 1e-9), 0.0)
         self.move_lower = np.array([j["move_lower"] for j in joints]).reshape(-1, 3)
         self.move_upper = np.array([j["move_upper"] for j in joints]).reshape(-1, 3)
         self.turn_lower = np.array([j["rotate_lower"] for j in joints]).reshape(-1, 3)
@@ -639,6 +657,51 @@ class RigidPhysics:
         self.w = np.zeros((count, 3))
         self.targets = None
         self.bone_positions = None
+
+    # --- 固めたジョイント ---
+
+    def _find_welds(self, joints, rest_q, rest_x):
+        """6 軸とも下限 = 上限のジョイントで、ボーンに付いて動く剛体 (か、そうして固まった剛体) につながった動く剛体。
+
+        相手が動かないので、Bullet で直しきった形はその剛体が相手に固く付いて動くこと。動く剛体どうしのまま少ない回数で
+        直すと直しきれず、マンハッタンカフェ私服の髪_F・右髪・左髪・髪_B・ベルトの鎖が頭や上半身に対して 1 コマで
+        13〜41° 揺れ、頭の剛体に当たって裏返っていた (2026-12-07)。そこで相手から毎回そのまま置く。
+        返すのは置く順の (剛体, 相手, ジョイントの相手側の向き, 相手側の位置, 剛体側の向き, 剛体側の位置, 固めた向き, 固めた位置)。
+        """
+        placed = ~self.dynamic
+        locked = [j for j in joints if np.array_equal(j["rotate_lower"], j["rotate_upper"])
+                  and np.array_equal(j["move_lower"], j["move_upper"])]
+        welds = []
+        grown = True
+        while grown:
+            grown = False
+            for joint in locked:
+                a, b = joint["a"], joint["b"]
+                if placed[a] == placed[b]:
+                    continue
+                body, other = (b, a) if placed[a] else (a, b)
+                joint_q = quat_from_matrix(euler_matrix(joint["rotation"]))
+                joint_x = np.asarray(joint["position"], np.float64)
+                lock_q = quat_from_euler_xyz(np.asarray(joint["rotate_lower"], np.float64))
+                lock_x = np.asarray(joint["move_lower"], np.float64)
+                if body == a:
+                    # 相手が B 側: A の枠 = B の枠 × 固めた向きの逆、A の点 = B の点 − A の枠で回した固めた位置
+                    lock_q = quat_conj(lock_q)
+                    lock_x = -quat_rotate(lock_q, lock_x)
+                frames = [(quat_mul(quat_conj(rest_q[k]), joint_q), quat_rotate(quat_conj(rest_q[k]), joint_x - rest_x[k]))
+                          for k in (other, body)]
+                welds.append((body, other, *frames[0], *frames[1], lock_q, lock_x))
+                placed[body] = True
+                grown = True
+        return welds
+
+    def _place_welded(self):
+        """固めたジョイントの剛体を、相手の今の姿勢から置く (置く順に、相手が先に置かれている)。"""
+        for body, other, other_q, other_x, own_q, own_x, lock_q, lock_x in self.welds:
+            frame = quat_mul(self.q[other], other_q)
+            point = self.x[other] + quat_rotate(self.q[other], other_x) + quat_rotate(frame, lock_x)
+            self.q[body] = _normalize_quat(quat_mul(quat_mul(frame, lock_q), quat_conj(own_q)))
+            self.x[body] = point - quat_rotate(self.q[body], own_x)
 
     # --- ボーンに付いて動く剛体の位置 ---
 
@@ -682,6 +745,7 @@ class RigidPhysics:
             # ボーンに付いて動く剛体は、ボーンの所へ置く
             self.x[~dyn] = kx[~dyn]
             self.q[~dyn] = kq[~dyn]
+            self._place_welded()
             # 進める
             previous_x, previous_q = self.x.copy(), self.q.copy()
             self.v[dyn] += GRAVITY * h
@@ -699,8 +763,9 @@ class RigidPhysics:
             dq = quat_mul(self.q[dyn], quat_conj(previous_q[dyn]))
             dq = np.where(dq[:, 3:4] < 0, -dq, dq)
             self.w[dyn] = 2.0 * dq[:, :3] / h * keep_w[dyn, None]
-            # 物理 + ボーンの位置 (種類 2): 位置はボーンに合わせる (向きは物理のまま)
-            follow = self.mode == mmd.RIGID_PHYSICS_BONE_POSITION
+            # 物理 + ボーンの位置 (種類 2): 位置はボーンに合わせる (向きは物理のまま)。ボーンの無い剛体は合わせる所が
+            # 無いので物理のまま (種類 1 と同じ)
+            follow = (self.mode == mmd.RIGID_PHYSICS_BONE_POSITION) & (self.bone >= 0) & dyn
             if np.any(follow):
                 bone_q = quat_mul(self.q[follow], quat_conj(self.offset_q[follow]))
                 anchor = before[2][follow] + (after[2][follow] - before[2][follow]) * t
@@ -829,7 +894,7 @@ class RigidPhysics:
         剛体のジョイントを直しきれなかった分で節の間が離れて見えないようにする (standard で揺れの途中に 0.19 離れていた。2026-11-23)。
         """
         found = {}
-        for k in np.flatnonzero(self.dynamic & (self.bone >= 0)):
+        for k in np.flatnonzero((self.dynamic | self.welded) & (self.bone >= 0)):
             bone = int(self.bone[k])
             if bone in found:
                 continue

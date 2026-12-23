@@ -53,6 +53,8 @@
   "mmd.camera": "Cámara (.vmd, opcional)",
   "mmd.song": "Canción (opcional)",
   "mmd.case_image": "Imagen detrás de la vitrina (opcional)",
+  "mmd.case": "Poner la vitrina (suelo y paredes) alrededor de la figura",
+  "mmd.case_image_needs_case": "La imagen de la pared del fondo necesita la vitrina",
   "mmd.choose": "Elegir",
   "mmd.clear": "Quitar",
   "mmd.show": "Formas de mostrarlo (las que quieras)",
