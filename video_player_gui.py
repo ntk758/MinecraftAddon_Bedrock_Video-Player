@@ -1270,7 +1270,7 @@ class PackBuilderApp(tk.Tk):
         self.progress_stage.grid(row=0, column=0, sticky="w")
         self.progress_status = ttk.Label(progress_box)
         self.progress_status.grid(row=0, column=1, sticky="e")
-        self.progress = ttk.Progressbar(progress_box, mode="indeterminate", maximum=100)
+        self.progress = ttk.Progressbar(progress_box, mode="determinate", maximum=100)  # 作り始めたら _start_progress が変える
         self.progress.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         ttk.Label(self, text=tr("log.label")).grid(row=9, column=0, sticky="w", padx=10, pady=(4, 0))
@@ -2386,7 +2386,9 @@ class PackBuilderApp(tk.Tk):
                 elif image_output and self.image_combine_var.get():
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
-                    # 何も作れなかった。描くのに失敗していれば、その理由を伝える
+                    # 何も作れなかった。画像モードのアドオンか、描くのに失敗していれば、その理由を伝える
+                    if getattr(self, "image_failure", None) is not None:
+                        raise self.image_failure
                     if failures:
                         raise failures[-1][1]
                     raise RuntimeError(self.tr("build.image_none"))
@@ -2394,14 +2396,16 @@ class PackBuilderApp(tk.Tk):
             # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)。
             # 数も並べた動画の数にする (前は一覧の行の数で、2D 版・動画に描いた MMD・一覧に出さない背景の映像とずれていた)
             guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
-            self._build_world(output, pack_name)
+            world = self._build_world(output, pack_name)
             shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
-            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids}
+            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids, "world": self.building_world}
             text = self.tr("build.success", output=output, videos=", ".join(shown_ids), count=len(shown_ids),
                            ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
+            if world:
+                text += "\n" + world
             self.messages.put(("success", text))
         except BuildCancelled:
             self.messages.put(("cancelled", self.tr("build.cancelled")))
@@ -2451,17 +2455,21 @@ class PackBuilderApp(tk.Tk):
         notes.end("clip")
         return clip
 
-    def _build_world(self, output: Path, pack_name: str) -> None:
-        """選んでいれば、できたアドオンの隣にワールドのファイル (.mcworld) を作る。失敗してもアドオンはそのまま。"""
+    def _build_world(self, output: Path, pack_name: str) -> str:
+        """選んでいれば、できたアドオンの隣にワールドのファイル (.mcworld) を作る。失敗してもアドオンはそのまま。
+
+        できたときの知らせに足す 1 行 (作れなかったときは理由、選んでいなければ空) を返す。作れたときの行は
+        building_world にも入れ、「再生のしかた」に出す (前は処理ログの途中に出るだけだった)。"""
+        self.building_world = ""
         choice = getattr(self, "world_key", DEFAULT_WORLD)
         if choice == DEFAULT_WORLD:
-            return
+            return ""
         try:
             world = mcworld.write_world(output, name=pack_name, stage=choice)
         except Exception as failure:  # noqa: BLE001
-            self.messages.put(self.tr("build.world_failed", error=str(failure)))
-            return
-        self.messages.put(self.tr("build.world_done", output=world))
+            return self.tr("build.world_failed", error=str(failure))
+        self.building_world = self.tr("build.world_done", output=world)
+        return self.building_world
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""
@@ -2490,6 +2498,7 @@ class PackBuilderApp(tk.Tk):
         作れなかったときはログに理由を出して None を返す (ブロックモードのアドオンはもうできている)。
         """
         import convert_image_mode as image_mode
+        self.image_failure = None
         image_output = output.with_name(f"{output.stem}{IMAGE_MODE_SUFFIX}.mcaddon")
         sources = []
         figures = []
@@ -2564,6 +2573,7 @@ class PackBuilderApp(tk.Tk):
             report = image_mode.build(args, log=lambda text: self.messages.put("  " + text) if text.startswith("注意") else None,
                                       figures=figures or None)
         except Exception as failure:  # noqa: BLE001 (別のアドオンなので、どんな失敗でもブロックモードを止めない)
+            self.image_failure = failure
             self.messages.put(self.tr("build.image_failed", output=image_output, error=str(failure)))
             return None
         plan = report.get("plan") or {}
@@ -2650,10 +2660,14 @@ class PackBuilderApp(tk.Tk):
                             self._append_log(self.tr(hint))
                     if self.wizard is not None:
                         self.wizard.build_finished(self.last_output, ok)
+                    # 親をメインの窓にすると、知らせを閉じたときにガイドがその後ろに隠れる
+                    guide = self.wizard is not None and self.wizard.window.winfo_exists()
+                    parent = self.wizard.window if guide else self
                     if ok:
-                        messagebox.showinfo(self.tr("build.done_title"), text + "\n" + self.tr("build.import_hint"))
+                        messagebox.showinfo(self.tr("build.done_title"), text + "\n" + self.tr("build.import_hint"),
+                                            parent=parent)
                     else:
-                        messagebox.showerror(self.tr("build.failed_title"), text)
+                        messagebox.showerror(self.tr("build.failed_title"), text, parent=parent)
                 else:
                     self._append_log(message)
                     # 失敗したときに原因を見分けるため、直前のログを少し覚えておく
@@ -2725,7 +2739,9 @@ class PackBuilderApp(tk.Tk):
         else:
             namespace, video_ids = self.namespace_var.get().strip() or "badapple", self.video_ids()
         commands = "\n".join("  " + command for command in play_commands(namespace, video_ids or ["<ID>"]))
-        return self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
+        text = self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
+        world = (guide or {}).get("world")
+        return f"{text}\n{world}" if world else text
 
     def open_output_folder(self) -> None:
         from gui_wizard import open_folder

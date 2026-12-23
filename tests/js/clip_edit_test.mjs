@@ -113,3 +113,14 @@ test("元に戻す", () => {
 test("時刻の書き方", () => {
   assert.deepEqual([0, 5.04, 65.25, 3600].map(ClipEdit.timeLabel), ["0:00.0", "0:05.0", "1:05.3", "60:00.0"]);
 });
+
+test("プレビューは、元の動画の切り出した所だけを、できあがりの 0 秒から数える", () => {
+  const clip = { start: 5, length: 7.5 };
+  assert.deepEqual(ClipEdit.playback(clip, 5), { time: 0, before: false, ended: false });
+  assert.deepEqual(ClipEdit.playback(clip, 6.25), { time: 1.25, before: false, ended: false });
+  assert.deepEqual(ClipEdit.playback(clip, 12.5), { time: 7.5, before: false, ended: true });
+  assert.deepEqual(ClipEdit.playback(clip, 20), { time: 7.5, before: false, ended: true });
+  assert.deepEqual(ClipEdit.playback(clip, 0), { time: 0, before: true, ended: false });
+  // 切り出していない動画は、今までと同じ位置
+  assert.deepEqual(ClipEdit.playback({ start: 0, length: 30 }, 12), { time: 12, before: false, ended: false });
+});

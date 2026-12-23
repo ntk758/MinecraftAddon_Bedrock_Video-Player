@@ -707,13 +707,16 @@ const UI = (() => {
     let seeking = false;
     let loop = 0;
     const hasSource = () => Boolean(source.getAttribute("src")) && !$("previewSourceBox").hidden;
+    // 帯の時刻は、変換した範囲の始まりから数える (編集で切り出した動画・長さを決めた動画)
+    const clip = () => Preview.clip() ?? { start: 0, length: source.duration };
     const update = () => {
-      const duration = source.duration;
-      $("glassTime").textContent = formatTime(source.currentTime);
-      $("glassLength").textContent = formatTime(duration);
-      if (!seeking && Number.isFinite(duration) && duration > 0) {
-        seek.value = String(Math.round((source.currentTime / duration) * 1000));
-        seek.style.setProperty("--fill", `${(source.currentTime / duration) * 100}%`);
+      const { start, length } = clip();
+      const { time } = ClipEdit.playback({ start, length }, source.currentTime);
+      $("glassTime").textContent = formatTime(time);
+      $("glassLength").textContent = formatTime(length);
+      if (!seeking && Number.isFinite(length) && length > 0) {
+        seek.value = String(Math.round((time / length) * 1000));
+        seek.style.setProperty("--fill", `${(time / length) * 100}%`);
       }
       play.classList.toggle("is-playing", !source.paused);
       const label = t(source.paused ? "web.preview_play" : "web.preview_pause");
@@ -730,7 +733,12 @@ const UI = (() => {
       placeIndicator(view);
       update();
     };
-    const toggle = () => { if (source.paused) source.play().catch(() => {}); else source.pause(); };
+    const toggle = () => {
+      if (!source.paused) { source.pause(); return; }
+      const range = clip();
+      if (ClipEdit.playback(range, source.currentTime).ended) source.currentTime = range.start;   // 終わりからは最初に戻す
+      source.play().catch(() => {});
+    };
     play.addEventListener("click", toggle);
     source.addEventListener("click", toggle);
     source.addEventListener("play", () => { cancelAnimationFrame(loop); tick(); });
@@ -740,9 +748,11 @@ const UI = (() => {
     source.addEventListener("emptied", layout);
     seek.addEventListener("input", () => {
       seeking = true;
-      if (Number.isFinite(source.duration)) source.currentTime = (Number(seek.value) / 1000) * source.duration;
+      const { start, length } = clip();
+      const time = Number.isFinite(length) ? (Number(seek.value) / 1000) * length : 0;
+      if (Number.isFinite(length)) source.currentTime = start + time;
       seek.style.setProperty("--fill", `${Number(seek.value) / 10}%`);
-      $("glassTime").textContent = formatTime(source.currentTime);
+      $("glassTime").textContent = formatTime(time);
     });
     seek.addEventListener("change", () => { seeking = false; update(); });
     // 並べる・元だけ・Minecraft だけ

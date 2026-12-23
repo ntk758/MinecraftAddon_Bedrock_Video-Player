@@ -142,6 +142,19 @@ def test_an_image_only_build_tells_the_image_mode_commands(tmp_path):
     assert "/badapple:" not in guide
 
 
+def test_an_image_only_build_reports_why_it_failed(tmp_path, monkeypatch):
+    """画像モードのアドオンだけを作るとき、失敗したら本当の理由を伝える (前は「画像モードでは作れる動画がありません」)。"""
+    import convert_image_mode
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("the model is broken")
+
+    monkeypatch.setattr(convert_image_mode, "build", broken)
+    (kind, text), log = build(Headless(), [entry(tmp_path, figure=True, rendered=False, block=False)],
+                              tmp_path / "out.mcaddon")
+    assert kind == "error" and "the model is broken" in text, log
+
+
 @needs_ffmpeg
 def test_a_still_image_is_left_out_of_image_mode_and_the_rest_is_built(tmp_path):
     """前は画像モードの変換が 1 枚の画像を読めず、「動画の長さを読めませんでした」で画像モードのアドオン全体が

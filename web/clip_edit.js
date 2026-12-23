@@ -21,6 +21,14 @@
     return { start, length: Math.min(end - start, limit) };
   }
 
+  /**
+   * できあがりのプレビューで、元の動画の再生位置 (seconds) が、変換した範囲 (range の戻り値) のどこか。
+   * time はできあがりの時刻、before は範囲より前、ended は範囲の終わり。
+   */
+  function playback({ start, length }, seconds) {
+    return { time: clamp(seconds - start, 0, length), before: seconds < start - 1e-3, ended: seconds >= start + length - 1e-3 };
+  }
+
   function setRange(v, start, end) {
     const shortest = Math.min(MIN_SECONDS, v.duration);
     const from = clamp(Number.isFinite(start) ? start : 0, 0, v.duration - shortest);
@@ -115,6 +123,6 @@
     return `${Math.floor(tenths / 600)}:${String(Math.floor((tenths % 600) / 10)).padStart(2, "0")}.${tenths % 10}`;
   }
 
-  globalThis.ClipEdit = { MIN_SECONDS, ASPECTS, range, setRange, isTrimmed, fitOf, setFit, placement, sizeFor, aspectOf, addCue, changeCue,
+  globalThis.ClipEdit = { MIN_SECONDS, ASPECTS, range, playback, setRange, isTrimmed, fitOf, setFit, placement, sizeFor, aspectOf, addCue, changeCue,
                           removeCue, cueAt, cuesOf, setCues, subtitleJob, isEdited, reset, timeLabel };
 })();

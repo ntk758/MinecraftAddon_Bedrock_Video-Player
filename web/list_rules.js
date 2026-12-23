@@ -24,5 +24,10 @@
     return width * height * (mode === "screen" ? 1 : 2) * fps;
   }
 
-  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond };
+  /** ダウンロードするファイルの名前 (拡張子なし)。英数字の無いパック名 (日本語だけなど) では、コマンドの接頭辞にする。 */
+  function fileName(packName, namespace) {
+    return packName.replace(/[^\w.-]+/g, "_").replace(/^[_.-]+|[_.-]+$/g, "") || namespace;
+  }
+
+  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond, fileName };
 })();

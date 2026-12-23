@@ -873,7 +873,7 @@ function finish(msg) {
   link.href = lastDownloadUrl;
   const s = buildSettings || settings();
   // 旧版向けはファイル名で分かるようにする (パック名は変えないので、取り込み直すと同じパックとして置き換わる)
-  link.download = `${s.packName.replace(/[^\w.-]+/g, "_")}${s.target === "legacy" ? "-mc1.21.80" : ""}.mcaddon`;
+  link.download = `${ListRules.fileName(s.packName, s.namespace)}${s.target === "legacy" ? "-mc1.21.80" : ""}.mcaddon`;
   link.hidden = false;
   if (msg.imageAddon) {
     // 画像モードのアドオンは別ファイルなので、別のダウンロードのリンクを出す
@@ -882,7 +882,7 @@ function finish(msg) {
     lastImageUrl = URL.createObjectURL(imageBlob);
     const imageLink = $("imageDownload");
     imageLink.href = lastImageUrl;
-    imageLink.download = `${s.packName.replace(/[^\w.-]+/g, "_")}${IMAGE_MODE_SUFFIX}.mcaddon`;
+    imageLink.download = `${ListRules.fileName(s.packName, s.namespace)}${IMAGE_MODE_SUFFIX}.mcaddon`;
     imageLink.hidden = false;
     log(t("web.image_done", { size: (imageBlob.size / 1024).toFixed(0) }));
     log("  " + t("web.image_howto", { ns: s.namespace + IMAGE_NAMESPACE_SUFFIX }));
@@ -910,7 +910,7 @@ function finish(msg) {
   window.lastResult = msg; // テスト用
   if (msg.previews && msg.previews.length) {
     // プレビューが出せなくてもアドオンはできている (ダウンロードはそのまま)
-    Preview.show(msg.previews, videos).catch((e) => log(t("web.preview_failed", { error: e?.message || String(e) })));
+    Preview.show(msg.previews, videos, (v) => ClipEdit.range(v, durationLimit(buildSettings))).catch((e) => log(t("web.preview_failed", { error: e?.message || String(e) })));
   }
   if (lastBuild) {
     Usage.event("build-done");

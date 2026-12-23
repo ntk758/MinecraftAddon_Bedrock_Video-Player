@@ -42,6 +42,13 @@ def test_a_different_file_with_the_same_name_is_still_added():
     assert out == [{"fresh": ["test.mp4", "test.mp4"], "duplicates": []}]
 
 
+def test_downloads_have_a_readable_file_name():
+    """英数字の無いパック名 (日本語だけなど) では、ファイル名が「_.mcaddon」だけになっていた。接頭辞の名前にする。"""
+    out = run([["fileName", name, "my_movie"] for name in
+               ("Block & Image Video Player", "bad-apple v1.2", "テスト", "ライブ 2026!", "…", "  _x_ ")])
+    assert out == ["Block_Image_Video_Player", "bad-apple_v1.2", "my_movie", "2026", "my_movie", "x"]
+
+
 @pytest.mark.parametrize("settings, blocks", [
     ({"width": 64, "height": 36, "fps": 20, "mode": "screen"}, 46080),
     ({"width": 64, "height": 36, "fps": 20, "mode": "relief"}, 92160),

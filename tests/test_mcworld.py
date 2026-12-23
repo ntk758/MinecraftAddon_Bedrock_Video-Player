@@ -182,22 +182,28 @@ def test_the_windows_app_writes_the_world_next_to_the_addon(tmp_path):
 
     source = addon(tmp_path)
     app = SimpleNamespace(tr=Translator("en"), messages=queue.Queue(), world_key="live")
-    gui.PackBuilderApp._build_world(app, source, "My videos")
+    line = gui.PackBuilderApp._build_world(app, source, "My videos")
     files = names((tmp_path / "demo.mcworld").read_bytes())
     assert files["levelname.txt"] == b"My videos"
     assert b'WORLD_STAGE = "live"' in files["behavior_packs/pack0/scripts/videos.js"]
-    assert "demo.mcworld" in app.messages.get_nowait()
+    # できたときの知らせと「再生のしかた」に出す 1 行 (前は処理ログの途中に出るだけで、できたことに気づけなかった)
+    assert "demo.mcworld" in line and app.building_world == line
     # 作れなくても、アドオンはできているので止めない
     broken = tmp_path / "broken.mcaddon"
     broken.write_bytes(b"not a zip")
-    gui.PackBuilderApp._build_world(app, broken, "x")
-    assert "world" in app.messages.get_nowait() and not (tmp_path / "broken.mcworld").exists()
+    line = gui.PackBuilderApp._build_world(app, broken, "x")
+    assert "world" in line and app.building_world == "" and not (tmp_path / "broken.mcworld").exists()
     # 既定では作らない
     assert gui.DEFAULT_WORLD == "off" and gui.WORLD_CHOICES == ("off", *mcworld.STAGES)
     app.world_key = gui.DEFAULT_WORLD
     (tmp_path / "demo.mcworld").unlink()
-    gui.PackBuilderApp._build_world(app, source, "x")
-    assert not (tmp_path / "demo.mcworld").exists() and app.messages.empty()
+    assert gui.PackBuilderApp._build_world(app, source, "x") == ""
+    assert not (tmp_path / "demo.mcworld").exists() and app.building_world == ""
+    # 案内: ワールドを作ったときだけ、最後にその 1 行を足す
+    app.last_output, app.last_guide = source, {"namespace": "badapple", "ids": ["a"], "world": "World file: demo.mcworld"}
+    assert gui.PackBuilderApp.play_guide_text(app).endswith("\nWorld file: demo.mcworld")
+    app.last_guide["world"] = ""
+    assert "World file" not in gui.PackBuilderApp.play_guide_text(app)
 
 
 def test_the_web_page_offers_the_same_choices_and_makes_none_by_default():

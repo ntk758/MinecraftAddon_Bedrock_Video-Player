@@ -50,6 +50,10 @@ def test_the_page_passes_the_edits_to_the_conversion():
     assert app.count("ClipEdit.range(v") >= 3
     assert "ClipEdit.subtitleJob(" in app
     assert "subtitles.edited_cues(" in worker and "subtitles.trim_cues(" in worker
+    # プレビューの元の動画も、変換した範囲だけを再生する (切り出した動画で、左の動画と右のブロックの時刻がずれていた)
+    preview, ui = ((WEB / name).read_text(encoding="utf-8") for name in ("preview.js", "ui.js"))
+    assert "Preview.show(msg.previews, videos, (v) => ClipEdit.range(v, durationLimit(buildSettings)))" in app
+    assert "ClipEdit.playback(" in preview and "ClipEdit.playback(" in ui and "Preview.clip()" in ui
     timeline = (WEB / "timeline.js").read_text(encoding="utf-8")
     for forbidden in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "http://", "https://", "innerHTML"):
         assert forbidden not in timeline, forbidden

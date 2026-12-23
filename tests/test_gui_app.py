@@ -614,6 +614,29 @@ def test_the_wizard_shows_the_same_progress(building):
     assert wizard.progress_status.cget("text") == "" and float(wizard.progress.cget("value")) == 0
 
 
+@pytest.mark.parametrize("kind", ["success", "error"])
+def test_the_result_belongs_to_the_open_guide(app, monkeypatch, kind):
+    """はじめてガイドを開いているときは、作り終えた知らせの親をガイドにする。親がメインの窓だと、知らせを閉じたときに
+    メインの窓が前に出て、「Minecraft で再生する」の案内が出たガイドが後ろに隠れていた (v6.48.0-beta.1 の EXE の確認)。"""
+    parents = []
+    for name in ("showinfo", "showerror"):
+        monkeypatch.setattr(gui.messagebox, name, lambda *_args, **kw: parents.append(kw.get("parent")))
+    while not app.messages.empty():
+        app.messages.get()
+    app._open_wizard()
+    app.messages.put((kind, "x"))
+    app._drain_messages()
+    app.wizard.window.destroy()
+    app.messages.put((kind, "x"))
+    app._drain_messages()
+    assert parents == [app.wizard.window, app]
+
+
+def test_the_progress_bar_is_empty_before_the_first_build(app):
+    """作り始める前のバーに、動いているような緑のかけらを出さない。"""
+    assert str(app.progress.cget("mode")) == "determinate" and float(app.progress.cget("value")) == 0
+
+
 def test_the_machine_lines_are_asked_for_only_while_converting(app, monkeypatch):
     """convert.py を起動するときだけ環境変数を付け、機械用の行はログに出さない。ほかのコマンドは今までどおり。"""
     import gui_progress
