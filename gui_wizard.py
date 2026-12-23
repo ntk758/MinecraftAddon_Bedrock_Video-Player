@@ -317,6 +317,11 @@ class SetupWizard:
         self.build_button.grid(row=0, column=0, padx=6, pady=6, sticky="w")
         self.build_label = ttk.Label(build, text=tr("wizard.build_hint"), wraplength=480)
         self.build_label.grid(row=0, column=1, sticky="w", padx=6)
+        # 作っている間の段階・％と残り時間 (メインの画面と同じ値。show_progress)
+        build.columnconfigure(1, weight=1)
+        self.progress_stage = ttk.Label(build)
+        self.progress_status = ttk.Label(build)
+        self.progress = ttk.Progressbar(build, mode="determinate", maximum=100)
 
         # 4. できたら
         done = ttk.LabelFrame(self.window, text=tr("wizard.step_play"))
@@ -415,6 +420,18 @@ class SetupWizard:
         self.app.start_build_from_wizard()
         # 設定の誤りなどで作り始めなかったときは「作っています」にしない
         self.build_label.configure(text=self.app.tr("wizard.building" if self.app.building else "wizard.build_hint"))
+
+    def show_progress(self, percent, stage, status):
+        """メインの画面と同じ進み具合を出す。percent が None なら、まだ残り時間を計算できていない。"""
+        if not self.window.winfo_exists():
+            return
+        if not self.progress.winfo_ismapped():
+            self.progress_stage.grid(row=1, column=0, columnspan=2, sticky="w", padx=6)
+            self.progress_status.grid(row=1, column=1, sticky="e", padx=6)
+            self.progress.grid(row=2, column=0, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
+        self.progress_stage.configure(text=stage)
+        self.progress_status.configure(text=status)
+        self.progress.configure(value=percent or 0)
 
     # --- 4. できたら ---
     def build_finished(self, output, ok):

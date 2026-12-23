@@ -505,3 +505,160 @@ def test_a_dialog_opens_over_the_main_window(app, tmp_path, open_dialog):
     finally:
         app.withdraw()
         app.geometry(before)
+
+
+# --- 作っている間の進み具合 ---
+
+PROGRESS_STAGES = [
+    {"id": "a:convert", "kind": "convert", "label": "convert", "video": 1, "units": 100, "key": "convert|x|1x1|none|cpu",
+     "default": 0.1, "group": "python", "frames": True},
+    {"id": "check", "kind": "check", "label": "check", "video": None, "units": 100, "key": "check|x|1x1|-|-",
+     "default": 0.01, "group": "python", "frames": False},
+]
+
+
+@pytest.fixture
+def building(app, monkeypatch):
+    """作っている途中の画面。時計は clock[0]。通知は notes で送り、drain で画面に入れる。"""
+    import build_progress
+    import gui_progress
+
+    clock = [0.0]
+    monkeypatch.setattr(gui.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(app, "after", lambda *args: None)  # 時計を進めるのはテスト
+    while not app.messages.empty():
+        app.messages.get()
+    app.settings.pop(gui_progress.HISTORY_SETTING, None)
+    app.building, app.build_number = True, app.build_number + 1
+    app.progress_notes = gui_progress.Reporter(app.messages.put, app.build_number, lambda: clock[0])
+    app.progress_notes.video = "a"
+    app.build_progress = build_progress.BuildProgress(PROGRESS_STAGES, None, 0.0, 2)
+    app.progress.configure(mode="indeterminate", value=0)
+    app.clock = clock
+    yield app
+    app.building, app.build_progress, app.progress_notes = False, None, None
+
+
+def _advance(app, seconds, done=None):
+    app.clock[0] = seconds
+    if done is not None:
+        app.progress_notes.report("convert", done, 100)
+    app._drain_messages()
+    app._show_progress()
+    return app.progress_stage.cget("text"), app.progress_status.cget("text"), float(app.progress.cget("value"))
+
+
+def test_progress_notes_do_not_end_the_build(building):
+    """進捗の知らせはタプルではないので、作り終えた扱いにならない。画面に ％・残り時間・段階が出る。"""
+    app = building
+    app.progress_notes.begin("convert")
+    stage, status, _ = _advance(app, 0.0)
+    assert stage == app.tr("progress.of_videos", stage=app.tr("progress.stage.convert"), index=1, total=2)
+    assert status == app.tr("progress.calculating") and str(app.progress.cget("mode")) == "indeterminate"
+    # 速さは最初の知らせから後で測るので、知らせが 1 つでは計算できない
+    assert _advance(app, 3.0, 1)[1] == app.tr("progress.calculating")
+    _, status, value = _advance(app, 30.0, 10)
+    assert app.building and str(app.build_button.cget("state")) != "disabled"
+    assert str(app.progress.cget("mode")) == "determinate" and 0 < value < 100
+    assert status == app.tr("progress.status", percent=int(value), remaining=app.tr("progress.minutes", minutes=5))
+    # 完成するまで 100% にしない
+    app.progress_notes.end("convert")
+    app.progress_notes.video = None
+    app.progress_notes.begin("check")
+    assert _advance(app, 5000.0)[2] == 99
+    app.messages.put(("success", "ok"))
+    app._drain_messages()
+    assert not app.building and float(app.progress.cget("value")) == 100
+    assert app.progress_status.cget("text") == app.tr("progress.done", time=app.tr("progress.time_hours", hours=1, minutes=23, seconds=20))
+    assert set(app.settings["progress_history"]) == {"convert|x|1x1|none|cpu", "check|x|1x1|-|-"}
+
+
+@pytest.mark.parametrize("kind", ["cancelled", "error"])
+def test_a_stopped_build_clears_the_remaining_time(building, kind):
+    app = building
+    app.progress_notes.begin("convert")
+    old = app.progress_notes
+    assert _advance(app, 30.0, 50)[1]
+    app.messages.put((kind, "no"))
+    app._drain_messages()
+    assert (app.progress_stage.cget("text"), app.progress_status.cget("text")) == ("", "")
+    assert float(app.progress.cget("value")) == 0 and app.settings["progress_history"] == {}
+    # 前の作成の、遅れて届いた知らせは、次の作成に混ざらない
+    old.report("convert", 90, 100)
+    app._drain_messages()
+    assert app.build_progress is None
+
+
+def test_a_broken_progress_does_not_stop_the_screen(building):
+    """進み具合の計算が失敗しても、画面のキューの処理は続く (止まると、作り終えても画面が戻らない)。"""
+    import gui_progress
+
+    app = building
+    app.messages.put(gui_progress.ProgressEvent(app.build_number, "no_such_method", ()))
+    app.messages.put(("success", "ok"))
+    app._drain_messages()
+    assert not app.building and "AttributeError" in app.log.get("1.0", "end")
+
+
+def test_the_wizard_shows_the_same_progress(building):
+    app = building
+    app._open_wizard()
+    app.progress_notes.begin("convert")
+    _advance(app, 3.0, 5)
+    stage, status, value = _advance(app, 30.0, 50)
+    wizard = app.wizard
+    assert (wizard.progress_stage.cget("text"), wizard.progress_status.cget("text")) == (stage, status)
+    assert float(wizard.progress.cget("value")) == value > 0
+    app.messages.put(("cancelled", "no"))
+    app._drain_messages()
+    assert wizard.progress_status.cget("text") == "" and float(wizard.progress.cget("value")) == 0
+
+
+def test_the_machine_lines_are_asked_for_only_while_converting(app, monkeypatch):
+    """convert.py を起動するときだけ環境変数を付け、機械用の行はログに出さない。ほかのコマンドは今までどおり。"""
+    import gui_progress
+
+    line = gui_progress.STAGE_LINE_PREFIX + '{"stage": "convert", "done": 1, "total": 2}'
+    code = f"import os; print(os.environ.get({gui_progress.STAGE_ENV!r})); print({line!r}); print('end')"
+    while not app.messages.empty():
+        app.messages.get()
+    monkeypatch.setattr(app, "progress_notes", gui_progress.Reporter(app.messages.put, 1), raising=False)
+    app.progress_notes.video = "a"
+
+    def output():
+        found = []
+        while not app.messages.empty():
+            found.append(app.messages.get())
+        return found
+
+    app._run([sys.executable, "-c", code])
+    assert [m for m in output() if isinstance(m, str)][1:] == ["None", line, "end"]
+    with app.progress_notes.converter():
+        app._run([sys.executable, "-c", code])
+    found = output()
+    assert [m for m in found if isinstance(m, str)][1:] == ["1", "end"]
+    assert [m.op for m in found if not isinstance(m, str)] == ["begin", "report", "end"]
+
+
+def test_a_clip_that_is_used_again_leaves_no_time_in_the_history(app, monkeypatch, tmp_path):
+    """同じ設定で描いてある MMD の動画を使い回すときは、描く段階を始めない (0 秒で描けたことにすると、次の見込みが狂う)。"""
+    import gui_progress
+    from mvcodec import mmd_video
+
+    def render(job, log=None, cancel=None, progress=None):
+        progress("pose", 3, 3)
+        progress("frames", 5, 5)
+        Path(job.output).write_bytes(b"mp4")
+
+    monkeypatch.setattr(mmd_video, "render_video", render)
+    model = tmp_path / "doll.pmx"
+    model.write_bytes(b"pmx")
+    entry = {"file_path": str(model), "video_id": "doll", "motion": None, "glass": {"clip_seconds": 1.0}}
+    sent = []
+    for _ in range(2):
+        events = []
+        monkeypatch.setattr(app, "progress_notes", gui_progress.Reporter(events.append, 1), raising=False)
+        app.progress_notes.video = "doll"
+        app._render_mmd_clip(entry, tmp_path / "P.mcaddon", "ffmpeg")
+        sent.append([event.op for event in events])
+    assert sent == [["begin", "report", "report", "end"], []]

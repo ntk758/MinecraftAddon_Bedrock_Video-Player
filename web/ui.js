@@ -4,7 +4,8 @@
 // アイコンは Lucide (web/vendor/lucide/icons.js)、動きは Motion の Vanilla JavaScript API (web/vendor/motion)。
 // Motion が読めない・動きを減らす設定のときは、style.css の動き (または動きなし) になる。
 // 変換と組み立て (app.js・worker.js) の値や順番は変えない。app.js からは UI.* を呼ぶだけ (無くても変換は動く)。
-// 進み具合は app.js が入れる <progress> の値と worker のログのキーだけから出す (架空の数字は出さない)。
+// ％と残り時間は web/build_progress.js が実際に測った速さから計算した値を UI.progress で出すだけ、段階の印は worker の
+// ログのキーだけから出す (架空の数字は出さない)。
 "use strict";
 
 const UI = (() => {
@@ -515,7 +516,6 @@ const UI = (() => {
 
   // ---- 作る段階
   let stage = null;
-  let progressLoop = 0;
   function setStage(name) {
     const card = $("buildCard");
     if (!card || card.dataset.state !== "working") return;
@@ -533,23 +533,28 @@ const UI = (() => {
     }
   }
 
-  function showProgress() {
-    const bar = $("progress");
-    const text = $("progressText");
-    const value = Math.max(0, Math.min(1, Number(bar.value) || 0));
-    text.textContent = value > 0 ? `${Math.floor(value * 100)}%` : "";
+  let snapshot = null;
+  /**
+   * 作っている間の、段階の名前・％と残り時間・バー。value は web/build_progress.js の Tracker.tick の値で、null なら消す。
+   * 段階の名前は aria-live なので、変わったときだけ書き換える (毎秒読み上げない)。
+   */
+  function progress(value) {
+    snapshot = value;
+    const [stageText, status] = snapshot ? BuildProgress.texts(t, snapshot) : ["", ""];
+    if ($("buildActivity").textContent !== stageText) $("buildActivity").textContent = stageText;
+    $("progressText").textContent = status;
+    // 失敗・中止したら、バーも空にする
+    $("progress").value = snapshot && snapshot.state !== "stopped" ? (snapshot.percent ?? 0) / 100 : 0;
   }
+  I18n.onChange(() => { if (snapshot) progress(snapshot); });
 
   /** 段階の印・進み具合・できたファイル・エラーを消す (作り始め・作る前の失敗・一覧が空になったとき)。 */
   function clearProgress() {
     stage = null;
-    cancelAnimationFrame(progressLoop);
     $("buildError").hidden = true;
     $("results").hidden = true;
     $("imageResult").hidden = true;
-    $("buildActivity").textContent = "";
-    $("progress").value = 0;
-    $("progressText").textContent = "";
+    progress(null);
     for (const li of document.querySelectorAll("#stepper li")) {
       li.classList.remove("is-done", "is-active", "is-error");
       li.removeAttribute("aria-current");
@@ -567,9 +572,6 @@ const UI = (() => {
     clearProgress();
     card.dataset.state = "working";
     setStage("frames");
-    cancelAnimationFrame(progressLoop);
-    const loop = () => { showProgress(); if (card.dataset.state === "working") progressLoop = requestAnimationFrame(loop); };
-    loop();
   }
 
   /** 変換を worker に渡したとき: Python の読み込みを待つ段階 (読み込み済みならすぐ次へ進む)。 */
@@ -584,19 +586,10 @@ const UI = (() => {
     if (next) setStage(next);
   }
 
-  function activity(text) {
-    const el = $("buildActivity");
-    if (!el || $("buildCard").dataset.state !== "working") return;
-    el.textContent = String(text).trim();
-  }
-
   function buildDone({ name, size, imageName, imageSize }) {
     const card = $("buildCard");
     setStage("done");
     card.dataset.state = "done";
-    cancelAnimationFrame(progressLoop);
-    showProgress();
-    $("buildActivity").textContent = "";
     $("downloadName").textContent = name;
     $("downloadSize").textContent = formatBytes(size);
     $("results").hidden = false;
@@ -624,7 +617,6 @@ const UI = (() => {
       clearProgress();
     }
     card.dataset.state = "error";
-    cancelAnimationFrame(progressLoop);
     $("results").hidden = true;
     $("buildErrorText").textContent = text;
     $("buildError").hidden = false;
@@ -919,6 +911,6 @@ const UI = (() => {
     else init();
   }
 
-  return { icon, renderIcons, fileCard, toast, engine, buildStart, handedOver, workerLog, activity, buildDone, buildFailed, clearBuild, refresh: schedule,
+  return { icon, renderIcons, fileCard, toast, engine, buildStart, handedOver, workerLog, progress, buildDone, buildFailed, clearBuild, refresh: schedule,
            formatBytes, formatTime, splitLabel };
 })();
