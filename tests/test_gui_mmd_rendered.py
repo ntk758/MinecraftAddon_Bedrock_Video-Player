@@ -156,6 +156,24 @@ def test_an_image_only_build_reports_why_it_failed(tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
+def test_a_failed_image_addon_is_told_in_the_finish_message(tmp_path, monkeypatch):
+    """ブロックモードはできて画像モードだけ失敗したとき、できたときの知らせにも書く (前は処理ログの途中だけ)。"""
+    import convert_image_mode
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("the model is broken")
+
+    monkeypatch.setattr(convert_image_mode, "build", broken)
+    app = Headless()
+    (kind, text), log = build(app, [entry(tmp_path, figure=True, rendered=False, block=True)], tmp_path / "out.mcaddon")
+    assert kind == "success" and "the model is broken" in text and "badapple_img" not in text, log
+    assert app.building_guide["extra"] == []
+    # 次の作成には持ち越さない
+    (_, text), _ = build(app, [entry(tmp_path, figure=False, rendered=False, block=True)], tmp_path / "out.mcaddon")
+    assert "the model is broken" not in text
+
+
+@needs_ffmpeg
 @pytest.mark.parametrize("combine", [False, True])
 def test_a_build_with_both_modes_tells_both_commands(tmp_path, combine):
     """ブロックモードと画像モードの両方を作ったら、画像モードのコマンドも知らせと案内に出す (前は処理ログの途中だけ)。"""

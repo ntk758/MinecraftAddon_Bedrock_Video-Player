@@ -547,6 +547,42 @@ def test_gpu_renderer_falls_back_when_unavailable(tmp_path, monkeypatch):
     assert report["probe"]["frames"] == report["frames"] == 5
 
 
+class _FakeGpu:
+    """GPU の描き手の代わり (GPU の無い CI でも動く)。どのコマも 1 色で塗るので、CPU のコマと見分けられる。"""
+
+    def __init__(self, job):
+        from mvcodec import mmd
+        self.scene = mmd_render.Scene(mmd.read_pmx(job.pmx), Path(job.pmx).parent)
+        width, height, _ = job.size()
+        self.image = np.full((height, width, 3), 9, np.uint8)
+
+    def render_one(self, task, writer):
+        return task[0], 0.0, 0, writer.submit(mmd_video._write_png, self.image, task[1])
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("gpu_works", [(False, True), (True, False)], ids=["cpu_then_gpu", "gpu_then_cpu"])
+def test_resume_never_mixes_cpu_and_gpu_frames(tmp_path, monkeypatch, gpu_works):
+    """renderer="gpu" の続きから描くとき、GPU が使えるかが前と変わっていたら、前のコマを使わない (#252)。
+
+    前は、頼んだ描き手 (gpu) を設定として残していたので、CPU で描いたコマと GPU で描いたコマが 1 本に混ざった。"""
+    job = _job(tmp_path, renderer="gpu", seconds=1.0, keep_frames=True)
+    frames = tmp_path / "doll.frames"
+    works = iter(gpu_works + gpu_works[-1:])
+    monkeypatch.setattr(mmd_video, "_gpu_drawer",
+                        lambda job, *_: (_FakeGpu(job), None) if next(works) else (None, "テストで GPU を無くした"))
+    mmd_video.render_video(job, log=lambda *_: None)
+    first = {p.name: p.read_bytes() for p in frames.glob("frame_*.png")}
+    for path in sorted(frames.glob("frame_*.png"))[5:]:
+        path.unlink()
+    report = mmd_video.render_video(job, log=lambda *_: None)
+    assert report["renderer_used"] == ("gpu" if gpu_works[1] else "cpu") and report["frames_reused"] == 0
+    assert all(p.read_bytes() != first[p.name] for p in frames.glob("frame_*.png"))
+    # 同じ描き手のままなら、続きから描ける
+    sorted(frames.glob("frame_*.png"))[-1].unlink()
+    assert mmd_video.render_video(job, log=lambda *_: None)["frames_reused"] == len(first) - 1
+
+
 @needs_ffmpeg
 @pytest.mark.skipif(mmd_render_gpu.unavailable_reason() is not None, reason="GPU の描き手が使えない")
 def test_gpu_renderer_falls_back_when_too_large(tmp_path, monkeypatch):

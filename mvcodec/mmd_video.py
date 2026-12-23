@@ -112,13 +112,16 @@ def _file_identity(path) -> dict | None:
     return {"name": p.name, "size": stat.st_size, "mtime": int(stat.st_mtime)}
 
 
-def job_fingerprint(job: VideoJob) -> dict:
-    """作業フォルダーのコマを使い回してよいかを決める、描き方の設定 (出力先・並べる数・エンコードは入れない)。"""
+def job_fingerprint(job: VideoJob, renderer: str | None = None) -> dict:
+    """作業フォルダーのコマを使い回してよいかを決める、描き方の設定 (出力先・並べる数・エンコードは入れない)。
+
+    renderer は実際に使う描き手 (無ければ頼んだ描き手)。GPU が使えずに CPU で描いたときは "cpu" を渡す。"""
     from mvcodec import mmd_render, mmd_render_gpu
     width, height, fps = job.size()
-    version = mmd_render_gpu.RENDERER_VERSION if job.renderer == "gpu" else mmd_render.RENDERER_VERSION
+    renderer = renderer or job.renderer
+    version = mmd_render_gpu.RENDERER_VERSION if renderer == "gpu" else mmd_render.RENDERER_VERSION
     return {
-        "version": 2, "renderer": f"{job.renderer}:{version}", "pose": job.pose, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
+        "version": 2, "renderer": f"{renderer}:{version}", "pose": job.pose, "pmx": _file_identity(job.pmx), "motion": _file_identity(job.motion),
         "faces": [_file_identity(f) for f in job.face_motions], "camera": _file_identity(job.camera_motion),
         "stage": _file_identity(job.stage), "audio": _file_identity(job.audio), "width": width, "height": height,
         "fps": fps, "seconds": job.seconds, "start": job.start, "supersample": job.resolved_supersample(), "physics": job.physics,
@@ -453,7 +456,19 @@ def render_video(job: VideoJob, log=print, cancel=None, progress=None) -> dict:
         temp_motion = work / "motion_from_bvh.vmd"
         motion = str(bvh.ensure_vmd(motion, job.pmx, work, log=log))
 
-    fingerprint = job_fingerprint(job)
+    # 描き手を先に決める。CPU と GPU の画素は少し違うので、前と描き手が違えば、下でコマを描き直す
+    settings = {"width": width, "height": height, "supersample": supersample,
+                "background": (*job.background[:3], 255), "edges": job.edges, "self_shadow": job.self_shadow,
+                "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality}
+    gpu = None
+    if job.renderer == "gpu":
+        gpu, reason = _gpu_drawer(job, settings, log)
+        if gpu is None:
+            log(f"GPU の描き手を使えないので CPU で描きます: {reason}")
+            report["renderer_fallback"] = reason
+    report["renderer_used"] = "gpu" if gpu is not None else "cpu"
+
+    fingerprint = job_fingerprint(job, report["renderer_used"])
     settings_path = work / SETTINGS_FILE
     old = None
     if settings_path.exists():
@@ -471,16 +486,6 @@ def render_video(job: VideoJob, log=print, cancel=None, progress=None) -> dict:
     for leftover in work.glob("frame_*.png.tmp"):
         leftover.unlink()
 
-    settings = {"width": width, "height": height, "supersample": supersample,
-                "background": (*job.background[:3], 255), "edges": job.edges, "self_shadow": job.self_shadow,
-                "ground_shadow": job.ground_shadow, "shadow_quality": job.shadow_quality}
-    gpu = None
-    if job.renderer == "gpu":
-        gpu, reason = _gpu_drawer(job, settings, log)
-        if gpu is None:
-            log(f"GPU の描き手を使えないので CPU で描きます: {reason}")
-            report["renderer_fallback"] = reason
-    report["renderer_used"] = "gpu" if gpu is not None else "cpu"
     jobs = 1 if gpu is not None else (job.jobs or default_jobs(width, height, supersample))
     report["jobs"] = jobs
     offset = int(round(job.start * fps))

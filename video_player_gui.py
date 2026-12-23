@@ -2152,6 +2152,7 @@ class PackBuilderApp(tk.Tk):
         pair_flat: bool = False, image_mode: bool = False,
     ) -> None:
         self.building_exports = []
+        self.image_failure = None    # 画像モードのアドオンを作れなかった理由 (_build_image_pack)
         notes = gui_progress.reporter_of(self)
         try:
             ffmpeg = get_ffmpeg_path()
@@ -2388,7 +2389,7 @@ class PackBuilderApp(tk.Tk):
                     self._combine_image_pack(output, image_output)
                 elif not block_needed:
                     # 何も作れなかった。画像モードのアドオンか、描くのに失敗していれば、その理由を伝える
-                    if getattr(self, "image_failure", None) is not None:
+                    if self.image_failure is not None:
                         raise self.image_failure
                     if failures:
                         raise failures[-1][1]
@@ -2403,6 +2404,10 @@ class PackBuilderApp(tk.Tk):
                 file = image_output if image_output.exists() else output
                 extra.append(self.tr("build.image_done", output=file, ns=f"{namespace}{IMAGE_NAMESPACE_SUFFIX}",
                                      mib=f"{file.stat().st_size / 1024 / 1024:.1f}"))
+            problems = []
+            if block_needed and self.image_failure is not None:
+                problems.append(self.tr("build.image_failed", output=output.with_name(f"{output.stem}{IMAGE_MODE_SUFFIX}.mcaddon"),
+                                        error=str(self.image_failure)))
             world, world_made = self._build_world(output, pack_name)
             shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
             self.building_guide = {"namespace": guide_namespace, "ids": shown_ids, "extra": extra + [world] * world_made}
@@ -2411,7 +2416,7 @@ class PackBuilderApp(tk.Tk):
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
-            text = "\n".join([text, *extra, *([world] if world else [])])
+            text = "\n".join([text, *extra, *problems, *([world] if world else [])])
             self.messages.put(("success", text))
         except BuildCancelled:
             self.messages.put(("cancelled", self.tr("build.cancelled")))
@@ -2502,7 +2507,6 @@ class PackBuilderApp(tk.Tk):
         作れなかったときはログに理由を出して None を返す (ブロックモードのアドオンはもうできている)。
         """
         import convert_image_mode as image_mode
-        self.image_failure = None
         image_output = output.with_name(f"{output.stem}{IMAGE_MODE_SUFFIX}.mcaddon")
         sources = []
         figures = []
