@@ -11,6 +11,7 @@ codec.js で復元して描く (web/block_preview.js)。そのための色の表
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -165,24 +166,36 @@ def preview_gif_paths(output, video_ids):
     return {vid: output.with_name(f"{output.stem}_preview_{vid}.gif") for vid in video_ids}
 
 
-def write_preview_gifs(output, videos, log=None):
+def _text_frame_count(text) -> int:
+    """frames_*.js の文字列のコマ数 (全体を JSON として読まずに、"frame_count" だけを探す。分からなければ 0)。"""
+    match = re.search(r'"frame_count":\s*(\d+)', text)
+    return int(match.group(1)) if match else 0
+
+
+def write_preview_gifs(output, videos, log=None, progress=None):
     """組み立てたアドオンの各動画 (pack_builder の videos、一覧に出さない背景の映像は除く) のプレビューの GIF を書く。
 
     作れなかった動画は飛ばす (アドオンはできているので、作る処理は止めない)。書いた GIF の場所の一覧を返す。
+    progress は (済んだコマ, 全部の動画のコマ) で呼ぶ。
     """
     import json
 
     shown = [v for v in videos if not v.get("hidden")]
     paths = preview_gif_paths(output, [v["id"] for v in shown])
     written = []
-    for video in shown:
+    counts = [_text_frame_count(v["frames_js"]) for v in shown] if progress is not None else []
+    for number, video in enumerate(shown):
         text = video["frames_js"]
+        before = sum(counts[:number])
+        report = None if progress is None else (lambda done, _total, before=before: progress(before + done, sum(counts)))
         try:
             data = json.loads(text[text.index("{"):text.rindex("}") + 1])
-            preview = render_preview(data, max_bytes=GIF_MAX_BYTES, max_volume_frames=GIF_MAX_VOLUME_FRAMES)
+            preview = render_preview(data, max_bytes=GIF_MAX_BYTES, max_volume_frames=GIF_MAX_VOLUME_FRAMES, progress=report)
             save_gif(preview, paths[video["id"]])
             written.append(paths[video["id"]])
         except Exception as error:  # noqa: BLE001 (プレビューが作れなくてもアドオンは使える)
             if log is not None:
                 log(video["id"], error)
+        if progress is not None:
+            progress(before + counts[number], sum(counts))
     return written

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import math
@@ -241,16 +242,32 @@ SHEET_WORKERS = min(8, os.cpu_count() or 1)
 
 
 def encode_sheets(sheets: list[Image.Image], sheet_format: str = "png", png_optimize: bool = False,
-                  jpeg_quality: int = DEFAULT_JPEG_QUALITY, workers: int | None = None) -> list[tuple[str, bytes]]:
-    """シートを sheet_file で書き出す。workers 本のスレッドで並べ、入力と同じ順で返す (1 本で書いたのと同じバイト列)。"""
+                  jpeg_quality: int = DEFAULT_JPEG_QUALITY, workers: int | None = None, done=None) -> list[tuple[str, bytes]]:
+    """シートを sheet_file で書き出す。workers 本のスレッドで並べ、入力と同じ順で返す (1 本で書いたのと同じバイト列)。
+    done は、1 枚終わるたびに順番どおりに、その番号で呼ぶ。"""
     sheets = list(sheets)
     workers = SHEET_WORKERS if workers is None else workers
+    encoded = []
+
+    def collect(results):
+        for number, result in enumerate(results):
+            encoded.append(result)
+            if done is not None:
+                done(number)
+        return encoded
+
     if workers <= 1 or len(sheets) <= 1:
-        return [sheet_file(s, sheet_format, png_optimize, jpeg_quality) for s in sheets]
+        return collect(sheet_file(s, sheet_format, png_optimize, jpeg_quality) for s in sheets)
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=min(workers, len(sheets))) as pool:
-        return list(pool.map(lambda s: sheet_file(s, sheet_format, png_optimize, jpeg_quality), sheets))
+        return collect(pool.map(lambda s: sheet_file(s, sheet_format, png_optimize, jpeg_quality), sheets))
+
+
+def _sheet_counter(video: dict, progress):
+    """シートを 1 枚書き出すたびに、そのシートに入っているコマの数を progress に知らせる関数 (encode_sheets の done)。"""
+    per_sheet, cells = video["cells_per_sheet"], video.get("cells", video["frame_count"])
+    return lambda number: progress("sheets", max(0, min(per_sheet, cells - number * per_sheet)))
 
 
 def png_bytes(image: Image.Image, optimize: bool = False) -> bytes:
@@ -313,7 +330,7 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
                 screen_width: float = 16, audio_chunk_seconds: float = 4, allow_over_budget: bool = False,
                 log=print, lighting: str = "bright", png_optimize: bool = False, sheet_format: str = "png",
                 jpeg_quality: int = DEFAULT_JPEG_QUALITY, dedup: str = "off",
-                near_threshold: float = DEFAULT_NEAR_THRESHOLD) -> tuple[dict, dict]:
+                near_threshold: float = DEFAULT_NEAR_THRESHOLD, progress=None) -> tuple[dict, dict]:
     """コマから、アドオンのファイル (zip の中のパス → bytes) とレポートを作る。ffmpeg を使わない (ブラウザ版も使う)。
 
     sources の 1 つは {"id", "title", "fps", "frames": コマ (高さ×幅×3 の uint8) を出す iterable,
@@ -322,6 +339,7 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
     lighting は rp.LIGHTING_MODES ("bright" は周りの光で暗くならない)。png_optimize はシートの PNG の最適化。
     sheet_format はシートの形式 (SHEET_FORMATS)、jpeg_quality は jpeg の品質 (1〜95)。
     dedup は同じ絵のコマを 1 マスにまとめるか (image_mode/dedup.py の MODES。既定 off は今までと同じ出力)。
+    progress は、進むたびに ("frames" (シートに並べた) か "sheets" (シートを書き出した), コマの数) で呼ぶ。
     """
     _check_namespace(namespace)
     if lighting not in LIGHTING_MODES:
@@ -350,6 +368,8 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
                 if not first_frame:
                     first_frame.append(np.array(frame, copy=True))
                 yield frame
+                if progress is not None:
+                    progress("frames", 1)
 
         views = int(source.get("views") or 1)
         if views > 1 and dedup != "off":
@@ -439,7 +459,8 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
     # 4. パックを組む
     sheet_kinds = {}
     for video in videos:
-        encoded = encode_sheets(sheets_of[video["id"]], sheet_format, png_optimize, jpeg_quality)
+        encoded = encode_sheets(sheets_of[video["id"]], sheet_format, png_optimize, jpeg_quality,
+                                done=None if progress is None else _sheet_counter(video, progress))
         for number, (extension, data) in enumerate(encoded):
             sheet_kinds[extension] = sheet_kinds.get(extension, 0) + 1
             put(f"RP/textures/bvp_image/{video['id']}/sheet_{number}.{extension}", data)
@@ -792,7 +813,9 @@ def apply_priority(args: argparse.Namespace, inputs: list[Path], log=print, rese
 def build(args: argparse.Namespace, log=print, figures: list[dict] | None = None) -> dict:
     """引数どおりにアドオンを作り、レポート (dict) を返す。予算超過などで作れないときは ConvertError。
 
-    figures は、同じアドオンに入れる骨で動かす MMD の人物 (_build_with_figures。Windows 版の画面が使う)。"""
+    figures は、同じアドオンに入れる骨で動かす MMD の人物 (_build_with_figures。Windows 版の画面が使う)。
+    args.progress (無くてよい) は build_files の progress。人物を作り始めるときは ("figure", 人物の ID)、
+    その踊りの姿勢を計算している間は ("pose", 済んだコマ, 全部のコマ) で呼ぶ。"""
     inputs = [Path(p) for p in args.inputs]
     if not inputs and not figures:
         raise ConvertError("入力がありません")
@@ -866,7 +889,8 @@ def _video_files(args: argparse.Namespace, inputs: list[Path], ids: list[str], t
             screen_width=args.screen_width, audio_chunk_seconds=args.audio_chunk_seconds,
             allow_over_budget=args.allow_over_budget, log=log, lighting=args.lighting, png_optimize=args.png_optimize,
             sheet_format=getattr(args, "sheet_format", "png"), jpeg_quality=getattr(args, "jpeg_quality", DEFAULT_JPEG_QUALITY),
-            dedup=getattr(args, "dedup", "off"), near_threshold=getattr(args, "near_threshold", DEFAULT_NEAR_THRESHOLD))
+            dedup=getattr(args, "dedup", "off"), near_threshold=getattr(args, "near_threshold", DEFAULT_NEAR_THRESHOLD),
+            progress=getattr(args, "progress", None))
     return files, report
 
 
@@ -1166,14 +1190,14 @@ def figure_resolution(args: argparse.Namespace, detail: str | None = None) -> tu
 
 def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namespace, temp: Path, log=print, *,
                     motion=None, audio=None, case=None, face_motions=None, physics=None, expressions=None,
-                    detail=None, camera_motion=None, mesh_writer=None, pose=None) -> dict:
+                    detail=None, camera_motion=None, mesh_writer=None, pose=None, progress=None) -> dict:
     """MMD のモデル (.pmx) から、骨で動かす人物の build_glass_files の entry を作る。motion は踊り (.vmd)、audio は曲
     (再生の長さになる)、case は glass.CaseOptions か None。細かさなどは args (--figure-detail など) のもの。
     face_motions (表情・口の VMD のリスト)・physics (off・light・standard・full)・expressions (表情を使うか)・
     detail (細かさ。"mesh" はなめらか (三角形))・mesh_writer (plates・polymesh) は、渡せば args の代わりに使う
     (Windows 版の画面で、人物ごとに選ぶ)。detail が "mesh" か --figure-shape mesh なら三角形の人物
     (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。pose (sequential・batched) は姿勢の計算の仕方 (None なら
-    args.pose)。"""
+    args.pose)。progress は、踊りの姿勢を 1 コマ計算するたびに (済んだコマ, 全部のコマ) で呼ぶ。"""
     from image_mode import glass_rp, planes, rig_anim
 
     batched = (pose or getattr(args, "pose", None) or "sequential") == "batched"
@@ -1228,7 +1252,7 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
                 seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
                 face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
                 expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
-                batched=batched)
+                batched=batched, progress=progress)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
         return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1245,7 +1269,7 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
             texels=texels, face_vmds=face_motions, expressions=expressions,
             physics=None if physics == "off" else physics,
             expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
-            batched=batched)
+            batched=batched, progress=progress)
     except (OSError, ValueError) as error:
         raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
     return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1324,6 +1348,10 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
         entries = []
         reserved = 0
         for figure in figures:
+            poses = None
+            if getattr(args, "progress", None) is not None:
+                args.progress("figure", figure["id"])
+                poses = functools.partial(args.progress, "pose")
             images = {"back": figure["case_image"]} if figure.get("case_image") else {}
             case = glass.CaseOptions(margin=args.case_margin, images=images, frame=args.case_frame)
             entry = mmd_glass_entry(Path(figure["pmx"]), figure["id"], figure["title"], args, Path(temp), log,
@@ -1331,7 +1359,7 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
                                     face_motions=figure.get("face_motions"), physics=figure.get("physics"),
                                     expressions=figure.get("expressions"), detail=figure.get("detail"),
                                     camera_motion=figure.get("camera_motion"), mesh_writer=figure.get("mesh_writer"),
-                                    pose=figure.get("pose"))
+                                    pose=figure.get("pose"), progress=poses)
             entries.append(entry)
             sheet = entry["figure"]
             reserved += sheet["sheet_width"] * sheet["sheet_height"] * len(sheet["sheets"]) * 4
@@ -1358,7 +1386,8 @@ def _build_with_figures(args: argparse.Namespace, inputs: list[Path], ids: list[
             parts.insert(0, build_files(sources, width=args.width, height=args.height, methods=methods,
                                         screen_width=args.screen_width,
                                         sheet_format=getattr(args, "sheet_format", "png"),
-                                        jpeg_quality=getattr(args, "jpeg_quality", DEFAULT_JPEG_QUALITY), **common))
+                                        jpeg_quality=getattr(args, "jpeg_quality", DEFAULT_JPEG_QUALITY),
+                                        progress=getattr(args, "progress", None), **common))
         files, report = merge_image_files(parts, namespace=args.namespace, allow_over_budget=args.allow_over_budget,
                                           log=log)
     return _write_output(args, files, report, log)

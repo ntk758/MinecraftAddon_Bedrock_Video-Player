@@ -79,7 +79,113 @@ function log(text) {
   const el = $("log");
   el.textContent += text + "\n";
   el.scrollTop = el.scrollHeight;
-  UI.activity(text); // 作っている間の「いまの処理」の 1 行 (web/ui.js)
+}
+
+// ---- 作っている間の進み具合: 数えた量をここで集め、％と残り時間は web/build_progress.js が計算し、表示は web/ui.js の UI.progress
+const PROGRESS_KEY = "bvp.progress_history";
+let progress = null; // {s, items, extra, tracker, timer}
+// Python (worker) の読み込み。コマの取り出しと同時に進む
+const python = { since: 0, ready: false };
+const progressClock = () => performance.now() / 1000;
+
+/** 前に作ったときの、段階ごとの時間 (この端末のブラウザの中だけに置く。動画の名前は入れない)。読めなければ null。 */
+function progressHistory() {
+  try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null"); } catch (e) { return null; }
+}
+
+/** 進み具合の処理を呼ぶ。失敗しても作るのは止めず、進み具合だけをやめて、理由をログに出す。 */
+function withProgress(action) {
+  if (!progress) return;
+  try {
+    action(progress);
+  } catch (e) {
+    clearInterval(progress.timer);
+    progress = null;
+    UI.progress(null);
+    log(t("progress.unavailable", { error: e.message || String(e) }));
+  }
+}
+
+function progressItem(v, s, n) {
+  const base = { id: v.id, video: n + 1, seconds: v.duration == null ? durationLimit(s) : ClipEdit.range(v, durationLimit(s)).length };
+  if (v.mmd) {
+    const height = Math.min(s.height, Mmd.heightLimit(s.anamorphic, v.mmd.extreme));
+    return { ...base, kind: "mmd", seconds: null, size: `h${height}`, cells: Math.round(height ** 3 / 2) };
+  }
+  if (v.vox) return { ...base, kind: "vox", seconds: null };
+  if (v.image) return { ...base, kind: "image", seconds: null };
+  return { ...base, kind: AudioOnly.isAudioOnlyItem(v, s) ? "audio" : "video", source: `${v.width}x${v.height}` };
+}
+
+function startProgress(s) {
+  clearInterval(progress?.timer);
+  progress = { s, items: videos.map((v, n) => progressItem(v, s, n)), extra: { python: !python.ready }, tracker: null, timer: 0 };
+  withProgress((p) => {
+    if (backgroundFile(s)) p.extra.background = { seconds: null };
+    p.tracker = new BuildProgress.Tracker(BuildProgress.webStages(p.items, s, p.extra), progressHistory(), progressClock(), videos.length);
+    if (!python.ready) p.tracker.background("python", python.since);
+    p.timer = setInterval(showProgress, 1000);
+    // 踊りの長さと .vox のコマ数は、作るのを待たせずに調べる
+    for (const [n, v] of videos.entries()) {
+      const file = v.mmd ? v.mmd.motion : v.vox ? v.file : null;
+      if (file) file.arrayBuffer().then((data) => measureProgress(p, p.items[n], new Uint8Array(data))).catch(() => {});
+    }
+  });
+  showProgress();
+}
+
+function measureProgress(owner, item, bytes) {
+  if (progress !== owner) return;
+  if (item.kind === "vox") {
+    Object.assign(item, BuildProgress.voxInfo(bytes));
+  } else {
+    const seconds = BuildProgress.vmdSeconds(bytes);
+    item.seconds = seconds === null ? null : Math.min(seconds, durationLimit(owner.s));
+  }
+  replanProgress();
+}
+
+/** 分かった長さ・大きさを、まだ始まっていない段階に入れる。 */
+function replanProgress() {
+  withProgress((p) => {
+    for (const { id, units, key, default: rate } of BuildProgress.webStages(p.items, p.s, p.extra)) p.tracker.update(id, { units, key, default: rate });
+  });
+}
+
+/** 段階 stage が done まで済んだ (0 なら始まった)。全体 total は、分かるときだけ。 */
+function noteProgress(stage, done = 0, total = null) {
+  withProgress(({ tracker }) => {
+    if (!done) tracker.begin(stage, progressClock());
+    if (done || total) tracker.report(stage, done, total, progressClock());
+  });
+}
+
+/** 作れなかった 1 本を、残りの段階から外す。 */
+function dropProgress(id) {
+  withProgress((p) => {
+    const item = p.items.find((o) => o.id === id);
+    if (!item) return;
+    p.items = p.items.filter((o) => o !== item);
+    p.tracker.dropVideo(item.video, progressClock());
+    replanProgress();
+  });
+}
+
+function showProgress() {
+  withProgress(({ tracker }) => UI.progress(tracker.tick(progressClock())));
+}
+
+/** 作り終えた ("finish")・失敗か中止で止めた ("stop")。終わった段階の時間を、次の見込みのために覚える。 */
+function endProgress(how) {
+  withProgress((p) => {
+    clearInterval(p.timer);
+    p.tracker[how](progressClock());
+    showProgress();
+    progress = null;
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(BuildProgress.addRecords(progressHistory(), p.tracker.records())));
+    } catch (e) { /* 保存できないブラウザ (プライベートモードなど) では覚えない */ }
+  });
 }
 
 function safeId(name, used, limit = DEFAULT_ID_LENGTH) {
@@ -518,7 +624,7 @@ async function extractFramesFrom(video, v, s, onProgress) {
     }
     frames.push(ppm);
     if (cutout) masks.push(await cutout.add(video, video.videoWidth, video.videoHeight, fit));
-    if (i % 10 === 0) onProgress(i / count);
+    if (i % 10 === 9) onProgress(i + 1, count);
   }
   if (stuckFrom > 0) {
     // 最後まで同じコマのまま: 映像はファイルの長さより前に終わっている (途中で切れた動画か、音声の方が長い動画)。
@@ -689,16 +795,22 @@ async function extractImageFrames(w, s, jobs) {
   if (!targets.length) return null;
   const sourceSize = [targets[0].v.width, targets[0].v.height];
   const durations = targets.map(({ job }) => job.frames.length / s.fps);
+  if (!python.ready) noteProgress("python");
   const reply = await askImagePlan(w, ImageFrames.planRequest(durations, s, sourceSize));
   if (!reply.plan || !reply.plan.fits) {
     log("  " + t("web.image_failed", { error: reply.error || "budget" }));
+    withProgress((p) => { p.s = { ...s, imageFullSize: false }; });
+    replanProgress();
     return null;
   }
   const plan = reply.plan;
+  withProgress((p) => { p.extra.imagePlan = plan; });
+  replanProgress();
   for (const [, width, height] of plan.sizes) log(t("web.image_plan", { width, height, fps: plan.fps }));
   for (const [n, { job, v }] of targets.entries()) {
     checkCancel();
     log("  " + t("web.image_extracting", { index: n + 1, total: targets.length, title: v.title }));
+    noteProgress(`${v.id}:image_frames`);
     const video = await loadVideoElement(v.url);
     video.className = "frame-source";
     document.body.append(video);
@@ -710,7 +822,7 @@ async function extractImageFrames(w, s, jobs) {
         makeCanvas: (width, height) => Object.assign(document.createElement("canvas"), { width, height }),
         toPng: async (canvas) => new Uint8Array(await (await new Promise((r) => canvas.toBlob(r, "image/png"))).arrayBuffer()),
         send: (index, png) => w.postMessage({ type: "imageFrame", id: job.id, index, png: png.buffer }, [png.buffer]),
-        onProgress: (f) => { $("progress").value = (n + f) / targets.length; },
+        onProgress: (done, total) => noteProgress(`${v.id}:image_frames`, done, total),
       };
       job.imageFrames = await ImageFrames.extract(video, plan, n, io);
     } finally {
@@ -723,6 +835,7 @@ async function extractImageFrames(w, s, jobs) {
 function startWorker() {
   if (worker) return worker;
   worker = new Worker("worker.js");
+  Object.assign(python, { since: progressClock(), ready: false });
   // worker が落ちた (読み込めない・メモリが足りない) ときは、黙って止まったままにしない (#172)。次に作るときは新しく起動する
   worker.onerror = (event) => {
     event.preventDefault();
@@ -737,8 +850,13 @@ function startWorker() {
     lastWorkerMessage = Date.now();
     const msg = event.data;
     // worker の文はキーで受け取ってここで翻訳する (Python の出力はそのまま)
+    if (msg.key === "web.ready") {
+      python.ready = true;
+      withProgress(({ tracker }) => tracker.end("python", progressClock()));
+    }
     if (msg.type === "log") { UI.workerLog(msg); log(msg.key ? (msg.indent || "") + t(msg.key, msg.params) : msg.text); }
-    else if (msg.type === "progress") $("progress").value = msg.value;
+    else if (msg.type === "progress") noteProgress(msg.stage, msg.done, msg.total);
+    else if (msg.type === "dropped") dropProgress(msg.id);
     else if (msg.type === "done") finish(msg);
     else if (msg.type === "error") failed(msg.text);
     else if (msg.type === "imagePlan" && imagePlanWaiter) { imagePlanWaiter(msg); imagePlanWaiter = null; }
@@ -779,7 +897,7 @@ function finish(msg) {
     worldLink.hidden = false;
     log(t("build.world_done", { output: worldLink.download }));
   }
-  $("progress").value = 1;
+  endProgress("finish");
   endBuild();
   log(t("web.done", { size: (blob.size / 1024).toFixed(0) }));
   if (msg.skipped && msg.skipped.length) {
@@ -819,6 +937,7 @@ function failed(text) {
   const summary = errorSummary(text);
   if (summary !== String(text)) log(String(text));
   log(t("web.error", { error: summary }));
+  endProgress("stop");
   UI.buildFailed(summary);
   // 作る前の失敗でも、前に作ったときのプレビューを残さない (出来上がったように見えた。#236)
   Preview.hide();
@@ -874,9 +993,16 @@ let lastBuild = null;
 // Python (convert.py --fit cover) で後ろの壁の大きさに切り取る
 const BACKGROUND_LONG_SIDE = 256;
 
-async function extractBackground(s) {
+/** だまし絵の背景に使う映像のファイル。使わないときは null。 */
+function backgroundFile(s) {
   const file = $("stageBackground").files[0];
-  if (!s.anamorphic || !file || !videos.some((v) => v.vox || s.mode !== "screen")) return null;
+  return s.anamorphic && file && videos.some((v) => v.vox || s.mode !== "screen") ? file : null;
+}
+
+async function extractBackground(s) {
+  const file = backgroundFile(s);
+  if (!file) return null;
+  noteProgress("bg:frames");
   log(t("web.background", { name: file.name }));
   const url = URL.createObjectURL(file);
   const el = await loadVideoElement(url, file.name);
@@ -884,8 +1010,11 @@ async function extractBackground(s) {
   // 背景の映像は平面 (人物の切り抜きのモードでも、背景からは切り抜かない)
   const size = { ...s, mode: "screen", width: Math.max(2, Math.round(el.videoWidth * scale)), height: Math.max(2, Math.round(el.videoHeight * scale)) };
   const v = { file, url, duration: el.duration };
-  const { frames, length } = await extractFrames(v, size, () => {});
+  const { frames, length } = await extractFrames(v, size, (done, total) => noteProgress("bg:frames", done, total));
   log("  " + t("web.frames", { count: frames.length }));
+  withProgress((p) => { p.extra.background = { seconds: length, frames: frames.length }; });
+  replanProgress();
+  noteProgress("bg:audio");
   const sounds = await extractAudio(v, length);
   URL.revokeObjectURL(url);
   return { title: file.name.replace(/\.[^.]+$/, ""), frames, sounds };
@@ -936,6 +1065,7 @@ async function build() {
   $("log").textContent = "";
   UI.buildStart();
   const w = startWorker();
+  startProgress(s);
   lastBuild = { kind: Usage.kindOf(s, videos.some((v) => v.vox), videos.some((v) => !v.vox)), lang: I18n.language };
   Usage.event("build-start");
   const background = await extractBackground(s);
@@ -981,6 +1111,7 @@ async function build() {
       try {
         const { length } = ClipEdit.range(v, durationLimit(s));
         v.imageSounds = null;
+        noteProgress(`${v.id}:audio`);
         const sounds = await extractAudio(v, length, s.imageMode);
         // 音声を取り出せなければ、絵だけの空の項目は作らない
         if (!sounds.length) throw new Error(t("web.audio_none"));
@@ -995,15 +1126,20 @@ async function build() {
         if (e instanceof BuildCancelled) throw e;
         skipped.push({ id: v.id, title: v.title, error: e.message || String(e) });
         log("  " + t("web.skipped_file", { title: v.title, error: e.message || String(e) }));
+        dropProgress(v.id);
       }
-      $("progress").value = (n + 0.4) / videos.length;
       continue;
     }
     log(t("web.extracting", { index: n + 1, total: videos.length, title: v.title }));
     try {
-      const { frames, masks, thumbnail, length } = await extractFrames(v, s, (f) => { $("progress").value = (n + f * 0.4) / videos.length; });
+      noteProgress(`${v.id}:frames`);
+      const { frames, masks, thumbnail, length } = await extractFrames(v, s, (done, total) => noteProgress(`${v.id}:frames`, done, total));
       log("  " + t("web.frames", { count: frames.length }));
+      noteProgress(`${v.id}:frames`, frames.length, frames.length);
+      withProgress((p) => { Object.assign(p.items.find((o) => o.id === v.id), { frames: frames.length, seconds: length }); });
+      replanProgress();
       v.imageSounds = null;
+      noteProgress(`${v.id}:audio`);
       const sounds = await extractAudio(v, length, s.imageMode);
       jobs.push({ id: v.id, title: v.title, frames, masks, thumbnail, sounds, imageSounds: v.imageSounds });
     } catch (e) {
@@ -1011,6 +1147,7 @@ async function build() {
       // 1 本が読めなくても、ほかの動画は作る (#204)
       skipped.push({ id: v.id, title: v.title, error: e.message || String(e) });
       log("  " + t("web.skipped_file", { title: v.title, error: e.message || String(e) }));
+      dropProgress(v.id);
     }
   }
   checkCancel();
@@ -1047,6 +1184,7 @@ async function build() {
   }
   UI.handedOver();
   workerBusy = true;
+  if (!python.ready) noteProgress("python");
   lastWorkerMessage = Date.now();
   silentWarned = false;
   w.postMessage({ type: "build", settings: s, jobs, background, lang: I18n.language, skipped },

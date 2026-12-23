@@ -1,0 +1,2156 @@
+{
+ "cases": [
+  {
+   "name": "steady speed with history: 100 units at 1 s each, then a 20 s stage",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 100,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "assemble",
+     "label": "assemble",
+     "video": null,
+     "units": 1,
+     "key": "assemble|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|k": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "assemble|k": [
+     20.0
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "state": "running",
+      "percent": 0,
+      "seconds": 120
+     }
+    ],
+    [
+     "report",
+     "a",
+     10,
+     100,
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "state": "running",
+      "percent": 8,
+      "seconds": 110
+     }
+    ],
+    [
+     "report",
+     "a",
+     50,
+     100,
+     50
+    ],
+    [
+     "tick",
+     50,
+     {
+      "percent": 41,
+      "seconds": 70
+     }
+    ],
+    [
+     "report",
+     "a",
+     100,
+     100,
+     100
+    ],
+    [
+     "end",
+     "a",
+     100
+    ],
+    [
+     "begin",
+     "b",
+     100
+    ],
+    [
+     "tick",
+     100,
+     {
+      "percent": 83,
+      "seconds": 20,
+      "label": "assemble"
+     }
+    ],
+    [
+     "tick",
+     110,
+     {
+      "percent": 91,
+      "seconds": 10
+     }
+    ],
+    [
+     "finish",
+     121
+    ],
+    [
+     "tick",
+     121,
+     {
+      "state": "done",
+      "percent": 100,
+      "elapsed": 121
+     }
+    ]
+   ]
+  },
+  {
+   "name": "no history and nothing measured yet: calculating, no number",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": null,
+     "units": 50,
+     "key": "analyze",
+     "default": 0.1,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 50,
+     "key": "convert",
+     "default": 0.1,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0.5,
+     {
+      "state": "calculating",
+      "percent": null,
+      "seconds": null,
+      "label": "analyze"
+     }
+    ],
+    [
+     "report",
+     "a",
+     2,
+     50,
+     0.8
+    ],
+    [
+     "tick",
+     0.8,
+     {
+      "state": "calculating",
+      "percent": null
+     }
+    ],
+    [
+     "report",
+     "a",
+     10,
+     50,
+     2
+    ],
+    [
+     "tick",
+     2,
+     {
+      "state": "running",
+      "seconds": 13.5,
+      "percent": 12
+     }
+    ]
+   ],
+   "comment": "最初の知らせ (0.8 秒・2) から 8 単位を 1.2 秒 = 0.15。a の残り 40 × 0.15 = 6、b は初期値 5 秒 × 補正 1.5 = 7.5"
+  },
+  {
+   "name": "defaults are corrected by the speed measured in this build (twice as slow)",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": null,
+     "units": 10,
+     "key": "analyze",
+     "default": 0.5,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert",
+     "default": 1.0,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     1,
+     10,
+     1
+    ],
+    [
+     "report",
+     "a",
+     5,
+     10,
+     5
+    ],
+    [
+     "tick",
+     5,
+     {
+      "seconds": 25,
+      "percent": 16
+     }
+    ],
+    [
+     "end",
+     "a",
+     10
+    ],
+    [
+     "begin",
+     "b",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "seconds": 20,
+      "percent": 33
+     }
+    ]
+   ]
+  },
+  {
+   "name": "the measured speed of the same group is preferred",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "v",
+     "kind": "frames",
+     "label": "frames",
+     "video": null,
+     "units": 10,
+     "key": "frames",
+     "default": 0.1,
+     "group": "browser"
+    },
+    {
+     "id": "a",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": null,
+     "units": 10,
+     "key": "analyze",
+     "default": 1.0,
+     "group": "python"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 100,
+     "key": "convert",
+     "default": 1.0,
+     "group": "python"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "v",
+     0
+    ],
+    [
+     "end",
+     "v",
+     10
+    ],
+    [
+     "begin",
+     "a",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "seconds": 1100
+     }
+    ],
+    [
+     "report",
+     "a",
+     5,
+     10,
+     15
+    ],
+    [
+     "end",
+     "a",
+     20
+    ],
+    [
+     "begin",
+     "b",
+     20
+    ],
+    [
+     "tick",
+     80,
+     {
+      "seconds": 40,
+      "percent": 66
+     }
+    ]
+   ]
+  },
+  {
+   "name": "units that are not known yet keep the display on calculating until they arrive",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": null,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": 2,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|k": [
+     2.0
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     1,
+     {
+      "state": "calculating",
+      "video": 1,
+      "videos": 2
+     }
+    ],
+    [
+     "update",
+     "a",
+     {
+      "units": 10
+     }
+    ],
+    [
+     "tick",
+     2,
+     {
+      "state": "running",
+      "seconds": 38
+     }
+    ],
+    [
+     "report",
+     "a",
+     5,
+     20,
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "video": 1
+     }
+    ]
+   ]
+  },
+  {
+   "name": "no message: the remaining time stops instead of running down",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 100,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|k": [
+     1.0
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     1,
+     100,
+     1
+    ],
+    [
+     "report",
+     "a",
+     2,
+     100,
+     2
+    ],
+    [
+     "report",
+     "a",
+     3,
+     100,
+     3
+    ],
+    [
+     "tick",
+     3,
+     {
+      "seconds": 97
+     }
+    ],
+    [
+     "tick",
+     5,
+     {
+      "seconds": 95
+     }
+    ],
+    [
+     "tick",
+     60,
+     {
+      "seconds": 95
+     }
+    ],
+    [
+     "tick",
+     600,
+     {
+      "seconds": 95
+     }
+    ]
+   ]
+  },
+  {
+   "name": "a stage without counts runs down to its estimate and then waits",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "assemble",
+     "label": "assemble",
+     "video": null,
+     "units": 1,
+     "key": "assemble|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "check",
+     "label": "check",
+     "video": null,
+     "units": 1,
+     "key": "check|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "assemble|k": [
+     10
+    ],
+    "check|k": [
+     5
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 15
+     }
+    ],
+    [
+     "tick",
+     9,
+     {
+      "seconds": 6
+     }
+    ],
+    [
+     "tick",
+     30,
+     {
+      "seconds": 5
+     }
+    ]
+   ]
+  },
+  {
+   "name": "a failed video takes its remaining stages with it",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a1",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": 1,
+     "units": 10,
+     "key": "analyze|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "c1",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "a2",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": 2,
+     "units": 10,
+     "key": "analyze|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "c2",
+     "kind": "convert",
+     "label": "convert",
+     "video": 2,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "analyze|k": [
+     1
+    ],
+    "convert|k": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a1",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 40
+     }
+    ],
+    [
+     "drop_video",
+     1,
+     2
+    ],
+    [
+     "begin",
+     "a2",
+     2
+    ],
+    [
+     "tick",
+     1000,
+     {
+      "video": 2
+     }
+    ],
+    [
+     "finish",
+     1001
+    ],
+    [
+     "tick",
+     1001,
+     {
+      "state": "done",
+      "percent": 100
+     }
+    ]
+   ]
+  },
+  {
+   "name": "the percentage never goes back when the rest turns out longer, and never reaches 100 before the end",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "image",
+     "label": "image",
+     "video": null,
+     "units": 10,
+     "key": "image|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|k": [
+     1
+    ],
+    "image|k": [
+     0.1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     10,
+     10,
+     10
+    ],
+    [
+     "end",
+     "a",
+     10
+    ],
+    [
+     "begin",
+     "b",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "percent": 90
+     }
+    ],
+    [
+     "report",
+     "b",
+     1,
+     10,
+     40
+    ],
+    [
+     "tick",
+     40,
+     {
+      "percent": 90
+     }
+    ],
+    [
+     "tick",
+     100,
+     {}
+    ],
+    [
+     "report",
+     "b",
+     10,
+     10,
+     340
+    ],
+    [
+     "tick",
+     340,
+     {}
+    ],
+    [
+     "tick",
+     5000,
+     {
+      "percent": 99
+     }
+    ]
+   ]
+  },
+  {
+   "name": "cancelled: the remaining time goes away",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|k": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     5,
+     {
+      "state": "running"
+     }
+    ],
+    [
+     "stop",
+     6
+    ],
+    [
+     "tick",
+     6,
+     {
+      "state": "stopped",
+      "seconds": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "work that runs in the background is not counted twice",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "v",
+     "kind": "frames",
+     "label": "frames",
+     "video": null,
+     "units": 10,
+     "key": "frames|k",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "p",
+     "kind": "python",
+     "label": "python",
+     "video": null,
+     "units": 1,
+     "key": "python",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "frames|k": [
+     1
+    ],
+    "python": [
+     8
+    ],
+    "convert|k": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "background",
+     "p",
+     0
+    ],
+    [
+     "begin",
+     "v",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 20
+     }
+    ],
+    [
+     "end",
+     "v",
+     3
+    ],
+    [
+     "begin",
+     "p",
+     3
+    ],
+    [
+     "tick",
+     100,
+     {}
+    ],
+    [
+     "end",
+     "p",
+     101
+    ],
+    [
+     "begin",
+     "a",
+     101
+    ]
+   ]
+  },
+  {
+   "name": "the device that is really used replaces the planned one",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|s|64x64|none|auto",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|s|64x64|none|cpu": [
+     3
+    ],
+    "convert|s|64x64|none|gpu": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "device",
+     "cpu"
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 30
+     }
+    ]
+   ]
+  },
+  {
+   "name": "an automatic device uses the history of the device used last",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|s|64x64|none|auto",
+     "default": {
+      "cpu": 5,
+      "gpu": 6
+     },
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "convert|s|64x64|none|cpu": [
+     3
+    ],
+    "convert|s|64x64|none|gpu": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 10
+     }
+    ],
+    [
+     "report",
+     "a",
+     10,
+     10,
+     10
+    ],
+    [
+     "device",
+     "gpu"
+    ],
+    [
+     "end",
+     "a",
+     10
+    ]
+   ],
+   "records": [
+    [
+     "convert|s|64x64|none|gpu",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "only finished stages are recorded, per unit of the real amount",
+   "videos": 1,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 10,
+     "key": "convert|k|-",
+     "default": 1,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "assemble",
+     "label": "assemble",
+     "video": null,
+     "units": 1,
+     "key": "assemble|k|-",
+     "default": 1,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     20,
+     20,
+     10
+    ],
+    [
+     "end",
+     "a",
+     10
+    ],
+    [
+     "begin",
+     "b",
+     10
+    ],
+    [
+     "stop",
+     12
+    ]
+   ],
+   "records": [
+    [
+     "convert|k|-",
+     0.5
+    ]
+   ]
+  },
+  {
+   "name": "the real number of frames also corrects the later stages of the same video",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": 1,
+     "units": 100,
+     "key": "analyze|k",
+     "default": null,
+     "group": "cpu",
+     "frames": true
+    },
+    {
+     "id": "s",
+     "kind": "audio",
+     "label": "audio",
+     "video": 1,
+     "units": 7,
+     "key": "audio|k",
+     "default": null,
+     "group": "cpu",
+     "frames": false
+    },
+    {
+     "id": "c",
+     "kind": "convert",
+     "label": "convert",
+     "video": 1,
+     "units": 100,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu",
+     "frames": true
+    },
+    {
+     "id": "c2",
+     "kind": "convert",
+     "label": "convert",
+     "video": 2,
+     "units": 100,
+     "key": "convert|k",
+     "default": null,
+     "group": "cpu",
+     "frames": true
+    }
+   ],
+   "history": {
+    "analyze|k": [
+     1
+    ],
+    "convert|k": [
+     1
+    ],
+    "audio|k": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 307
+     }
+    ],
+    [
+     "report",
+     "a",
+     0,
+     30,
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 307
+     }
+    ],
+    [
+     "tick",
+     100,
+     {}
+    ],
+    [
+     "report",
+     "a",
+     30,
+     30,
+     100
+    ],
+    [
+     "end",
+     "a",
+     100
+    ],
+    [
+     "begin",
+     "s",
+     100
+    ],
+    [
+     "tick",
+     200,
+     {
+      "seconds": 130
+     }
+    ]
+   ]
+  },
+  {
+   "name": "stages that turned out not to run are left out when a later stage of the same video starts",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a1",
+     "kind": "a1",
+     "label": "a1",
+     "video": 1,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b1",
+     "kind": "b1",
+     "label": "b1",
+     "video": 1,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "a2",
+     "kind": "a2",
+     "label": "a2",
+     "video": 2,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b2",
+     "kind": "b2",
+     "label": "b2",
+     "video": 2,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "last",
+     "kind": "last",
+     "label": "last",
+     "video": null,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "k|-": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "b1",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 40
+     }
+    ],
+    [
+     "begin",
+     "b2",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {}
+    ],
+    [
+     "begin",
+     "last",
+     20
+    ],
+    [
+     "tick",
+     100,
+     {
+      "percent": 99
+     }
+    ],
+    [
+     "end",
+     "last",
+     100
+    ]
+   ]
+  },
+  {
+   "name": "there is always a stage name while the build runs",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": 2,
+     "units": 10,
+     "key": "k|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "tick",
+     0,
+     {
+      "state": "calculating",
+      "label": "a",
+      "video": 1
+     }
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "end",
+     "a",
+     5
+    ],
+    [
+     "tick",
+     5,
+     {
+      "label": "b",
+      "video": 2
+     }
+    ],
+    [
+     "begin",
+     "b",
+     5
+    ],
+    [
+     "end",
+     "b",
+     9
+    ],
+    [
+     "tick",
+     9,
+     {
+      "label": "b",
+      "video": 2
+     }
+    ],
+    [
+     "finish",
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "state": "done",
+      "label": null,
+      "video": null,
+      "percent": 100
+     }
+    ]
+   ]
+  },
+  {
+   "name": "background work that ended behind another stage is recorded with its own time",
+   "stages": [
+    {
+     "id": "python",
+     "kind": "python",
+     "label": "python",
+     "video": null,
+     "units": 1,
+     "key": "python|-",
+     "default": null,
+     "group": "g"
+    },
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": null,
+     "units": 10,
+     "key": "a|-",
+     "default": null,
+     "group": "g"
+    }
+   ],
+   "history": {
+    "python|-": [
+     6
+    ],
+    "a|-": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "background",
+     "python",
+     -2
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "tick",
+     0,
+     {
+      "seconds": 10
+     }
+    ],
+    [
+     "end",
+     "python",
+     5
+    ],
+    [
+     "tick",
+     5,
+     {
+      "label": "a"
+     }
+    ],
+    [
+     "end",
+     "a",
+     10
+    ]
+   ],
+   "records": [
+    [
+     "python|-",
+     7
+    ],
+    [
+     "a|-",
+     1
+    ]
+   ]
+  },
+  {
+   "name": "work of no group (loading over the network) says nothing about the speed of the rest",
+   "stages": [
+    {
+     "id": "python",
+     "kind": "python",
+     "label": "python",
+     "video": null,
+     "units": 1,
+     "key": "python|-",
+     "default": 1,
+     "group": null
+    },
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": null,
+     "units": 10,
+     "key": "a|-",
+     "default": 1,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": null,
+     "units": 10,
+     "key": "b|-",
+     "default": 1,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "background",
+     "python",
+     -20
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     1,
+     10,
+     2
+    ],
+    [
+     "end",
+     "python",
+     5
+    ],
+    [
+     "tick",
+     5,
+     {
+      "state": "calculating",
+      "seconds": null
+     }
+    ],
+    [
+     "report",
+     "a",
+     5,
+     10,
+     10
+    ],
+    [
+     "tick",
+     10,
+     {
+      "seconds": 30
+     }
+    ]
+   ]
+  },
+  {
+   "name": "stages that already ended in this build count as the latest runs of the same conditions",
+   "videos": 2,
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 10,
+     "key": "k|cpu",
+     "default": null,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": 2,
+     "units": 10,
+     "key": "k|cpu",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "k|cpu": [
+     1
+    ]
+   },
+   "ops": [
+    [
+     "tick",
+     0,
+     {
+      "seconds": 20
+     }
+    ],
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "end",
+     "a",
+     30
+    ],
+    [
+     "tick",
+     100,
+     {
+      "seconds": 20
+     }
+    ]
+   ]
+  },
+  {
+   "name": "the time to get ready before the first report is not mixed into the speed",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 100,
+     "key": "a|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "a|-": [
+     0.2
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     10,
+     100,
+     9
+    ],
+    [
+     "tick",
+     9,
+     {
+      "seconds": 11
+     }
+    ],
+    [
+     "report",
+     "a",
+     20,
+     100,
+     10
+    ],
+    [
+     "tick",
+     10,
+     {}
+    ],
+    [
+     "report",
+     "a",
+     30,
+     100,
+     11
+    ],
+    [
+     "tick",
+     100,
+     {}
+    ]
+   ],
+   "comment": "9 秒の準備の後、10 単位を 1 秒: 11 秒の時点の残りは 70 × 0.1 = 7 秒"
+  },
+  {
+   "name": "one report after a longer time than the past counts by its share of the work",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 100,
+     "key": "a|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "a|-": [
+     0.1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     50,
+     100,
+     30
+    ],
+    [
+     "tick",
+     30,
+     {
+      "seconds": 17.5
+     }
+    ]
+   ],
+   "comment": "半分 (50/100) に 30 秒: 今回 0.6 秒と過去 0.1 秒を半分ずつ → 50 × 0.35"
+  },
+  {
+   "name": "a long preparation and one unit out of many does not explode",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 120,
+     "key": "a|-",
+     "default": null,
+     "group": "cpu"
+    }
+   ],
+   "history": {
+    "a|-": [
+     0.1
+    ]
+   },
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     1,
+     120,
+     18
+    ],
+    [
+     "tick",
+     18,
+     {
+      "seconds": 29.65
+     }
+    ]
+   ],
+   "comment": "1/120 に 18 秒: 119 × (18/120 + 0.1 × 119/120)"
+  },
+  {
+   "name": "the time to get ready does not inflate the later stages",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "analyze",
+     "label": "analyze",
+     "video": null,
+     "units": 200,
+     "key": "analyze",
+     "default": 0.1,
+     "group": "cpu"
+    },
+    {
+     "id": "b",
+     "kind": "convert",
+     "label": "convert",
+     "video": null,
+     "units": 100,
+     "key": "convert",
+     "default": 0.1,
+     "group": "cpu"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "report",
+     "a",
+     1,
+     200,
+     4
+    ],
+    [
+     "tick",
+     4,
+     {
+      "state": "calculating"
+     }
+    ],
+    [
+     "report",
+     "a",
+     21,
+     200,
+     6
+    ],
+    [
+     "tick",
+     6,
+     {
+      "state": "running",
+      "seconds": 27.9
+     }
+    ]
+   ],
+   "comment": "4 秒の準備の後、20 単位を 2 秒: a の残り 179 × 0.1 = 17.9、b は 100 × 0.1 × 補正 1"
+  },
+  {
+   "name": "other work that went fast does not shrink the later stages much",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 10,
+     "key": "a|-",
+     "default": 1.0,
+     "group": "palette"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": 1,
+     "units": 10,
+     "key": "b|-",
+     "default": 1.0,
+     "group": "python"
+    },
+    {
+     "id": "c",
+     "kind": "c",
+     "label": "c",
+     "video": 1,
+     "units": 10,
+     "key": "c|-",
+     "default": 1.0,
+     "group": "python"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "end",
+     "a",
+     2
+    ],
+    [
+     "begin",
+     "b",
+     2
+    ],
+    [
+     "tick",
+     2,
+     {
+      "seconds": 16
+     }
+    ]
+   ],
+   "comment": "別の種類 (palette) が 5 倍速く終わっても 0.8 倍まで: (10 + 10) × 0.8"
+  },
+  {
+   "name": "other work that went slow slows the later stages down",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 10,
+     "key": "a|-",
+     "default": 1.0,
+     "group": "palette"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": 1,
+     "units": 10,
+     "key": "b|-",
+     "default": 1.0,
+     "group": "python"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "end",
+     "a",
+     30
+    ],
+    [
+     "begin",
+     "b",
+     30
+    ],
+    [
+     "tick",
+     30,
+     {
+      "seconds": 30
+     }
+    ]
+   ]
+  },
+  {
+   "name": "the same kind of work corrects in full",
+   "stages": [
+    {
+     "id": "a",
+     "kind": "a",
+     "label": "a",
+     "video": 1,
+     "units": 10,
+     "key": "a|-",
+     "default": 1.0,
+     "group": "palette"
+    },
+    {
+     "id": "b",
+     "kind": "b",
+     "label": "b",
+     "video": 1,
+     "units": 10,
+     "key": "b|-",
+     "default": 1.0,
+     "group": "python"
+    },
+    {
+     "id": "c",
+     "kind": "c",
+     "label": "c",
+     "video": 1,
+     "units": 10,
+     "key": "c|-",
+     "default": 1.0,
+     "group": "python"
+    }
+   ],
+   "history": {},
+   "ops": [
+    [
+     "begin",
+     "a",
+     0
+    ],
+    [
+     "end",
+     "a",
+     2
+    ],
+    [
+     "begin",
+     "b",
+     2
+    ],
+    [
+     "report",
+     "b",
+     1,
+     null,
+     4
+    ],
+    [
+     "report",
+     "b",
+     3,
+     null,
+     5
+    ],
+    [
+     "tick",
+     5,
+     {
+      "seconds": 8.5
+     }
+    ]
+   ],
+   "comment": "同じ種類 (b) を測れたら、その 0.5 倍をそのまま使う: 7 × 0.5 + 10 × 0.5"
+  }
+ ],
+ "minutes": [
+  [
+   0,
+   null,
+   0
+  ],
+  [
+   59.4,
+   null,
+   0
+  ],
+  [
+   60,
+   null,
+   1
+  ],
+  [
+   89,
+   null,
+   1
+  ],
+  [
+   91,
+   null,
+   2
+  ],
+  [
+   200,
+   3,
+   3
+  ],
+  [
+   212,
+   3,
+   3
+  ],
+  [
+   217,
+   3,
+   4
+  ],
+  [
+   145,
+   3,
+   3
+  ],
+  [
+   143,
+   3,
+   2
+  ],
+  [
+   50,
+   1,
+   0
+  ],
+  [
+   23,
+   1,
+   0
+  ],
+  [
+   70,
+   0,
+   0
+  ],
+  [
+   97,
+   0,
+   2
+  ],
+  [
+   3570,
+   null,
+   60
+  ],
+  [
+   4200,
+   null,
+   70
+  ],
+  [
+   73,
+   0,
+   1
+  ]
+ ],
+ "history": [
+  {
+   "given": null,
+   "clean": {}
+  },
+  {
+   "given": [
+    1,
+    2
+   ],
+   "clean": {}
+  },
+  {
+   "given": "x",
+   "clean": {}
+  },
+  {
+   "given": {
+    "a|b": [
+     1,
+     "x",
+     -1,
+     0,
+     null,
+     2.5
+    ],
+    "empty": [],
+    "bad": {
+     "x": 1
+    },
+    "many": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   "clean": {
+    "a|b": [
+     1,
+     2.5
+    ],
+    "many": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   }
+  }
+ ]
+}
