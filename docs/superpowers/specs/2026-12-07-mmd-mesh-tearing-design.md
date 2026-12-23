@@ -1,5 +1,7 @@
 # なめらかな MMD の人物の裂け目・暴れを直し、ケースを外せるようにする (設計)
 
+> 2026-12-23: 混ぜたボーン (`--figure-mesh-blend`) と合わせたボーンは [2026-12-23-mmd-mesh-stretch-design.md](2026-12-23-mmd-mesh-stretch-design.md) に置き換えた。物理の修正は残っている。
+
 2026-12-07。v6.45.0 の「なめらかな人物」(`--figure-shape mesh`、docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md) を
 実機で見た報告 (録画 `D:\obs\2026-12-07 00-12-09.mp4`) から。
 

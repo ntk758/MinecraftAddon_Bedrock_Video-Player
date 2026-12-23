@@ -431,10 +431,10 @@ def test_mesh_shape_calls_the_mesh_figure(monkeypatch, tmp_path):
     calls.clear()
     _entry(tmp_path, ["--figure-shape", "mesh", "--lighting", "world"])
     assert calls["mesh"]["shade"] is False and calls["mesh"]["sheet"] == 2048
-    assert calls["mesh"]["blend"] == 4
+    assert calls["mesh"]["pieces"] == 512
     calls.clear()
-    _entry(tmp_path, ["--figure-shape", "mesh", "--figure-mesh-blend", "0"])
-    assert calls["mesh"]["blend"] == 0
+    _entry(tmp_path, ["--figure-shape", "mesh", "--figure-mesh-pieces", "0"])
+    assert calls["mesh"]["pieces"] == 0
 
 
 def test_voxel_shape_is_still_the_default(monkeypatch, tmp_path):
@@ -445,9 +445,9 @@ def test_voxel_shape_is_still_the_default(monkeypatch, tmp_path):
     assert (args.figure_shape, args.figure_mesh_writer, args.figure_mesh_sheet) == ("voxels", "plates", 2048)
     assert not any("三角形" in line for line in lines)
     # 新しい引数は、普通の動画をガラスケースにしない
-    assert not {"figure_shape", "figure_mesh_writer", "figure_mesh_sheet", "figure_mesh_blend"} & set(
+    assert not {"figure_shape", "figure_mesh_writer", "figure_mesh_sheet", "figure_mesh_pieces"} & set(
         convert_image_mode.GLASS_ONLY_OPTIONS)
-    assert args.figure_mesh_blend == 4
+    assert args.figure_mesh_pieces == 512
 
 
 def test_detail_options_with_mesh_are_reported_unused(monkeypatch, tmp_path):
@@ -474,11 +474,11 @@ def test_windows_rows_without_mesh_stay_voxels(monkeypatch, tmp_path):
 
 def test_mesh_choices_match_the_mesh_module():
     import gui_mmd
-    from image_mode import rig_mesh
+    from image_mode import rig_mesh, rig_stretch
     assert convert_image_mode.MESH_WRITERS == rig_mesh.WRITERS == gui_mmd.MESH_WRITERS
     assert convert_image_mode.MESH_SHEETS == rig_mesh.MESH_SHEETS
     assert convert_image_mode.DEFAULT_MESH_SHEET == rig_mesh.DEFAULT_MESH_SHEET
-    assert convert_image_mode.BLEND_LEVELS == rig_mesh.BLEND_LEVELS
+    assert convert_image_mode.DEFAULT_MESH_PIECES == rig_stretch.DEFAULT_PIECES
     assert convert_image_mode.MESH_DETAIL in gui_mmd.DETAILS
 
 

@@ -30,6 +30,7 @@ FALLBACK_VOXELS = (512, 384, 320, 256, 192, 128, 96, 64)
 CAMERA_RATE = 20             # カメラの点の間隔 (1 秒あたり。ゲームの tick と同じ。間はスクリプトが直線で補間する)
 ROTATION_TOLERANCE = 0.25    # キーを落としてよい、部品の点のずれ (ボクセル)
 POSITION_TOLERANCE = 0.1     # 移動のキーを落としてよいずれ (ボクセル)
+PIECE_TOLERANCE = 0.3        # 三角形の人物の伸び縮みするまとまりの、回転・移動・倍率それぞれのずれ (ボクセル)
 MOVER_THRESHOLD = 0.05       # 踊りの間にこれより動く (ボクセル) ボーンだけ、移動のボーンを足す
 # アニメーションの position の値 = geometry の軸での移動 × この符号 (x, y, z)。実機で、x も含めて geometry と同じ向き
 # (DECISIONS.md の A21。Bedrock Wiki の「アニメーションでは x が geometry と逆」は、移動には当たらなかった)
@@ -194,9 +195,11 @@ def camera_keys_for(vmd_path=None, face_vmds=(), camera_vmd=None) -> tuple[list,
 
 
 class Motion:
-    """geometry のボーンごとの、時刻ごとの回転 (F, K, 3, 3) と移動 d (F, K, 3。ボクセル)、と踊りが通る範囲。"""
+    """geometry のボーンごとの、時刻ごとの回転 (F, K, 3, 3) と移動 d (F, K, 3。ボクセル)、と踊りが通る範囲。
 
-    def __init__(self, built: rigmod.Rig, skins: np.ndarray, poser, in_place: bool = True):
+    scales (F, P, 3。MMD の軸) は、最後の P 本のボーン (三角形の人物の伸び縮みするまとまり) の倍率。"""
+
+    def __init__(self, built: rigmod.Rig, skins: np.ndarray, poser, in_place: bool = True, scales=None):
         grid = built.grid
         bones = built.bones
         index = {b: k for k, b in enumerate(bones)}
@@ -205,7 +208,12 @@ class Motion:
         count = len(skins)
         self.rotation = np.empty((count, len(bones), 3, 3))
         self.move = np.empty((count, len(bones), 3))
+        self.scale = None if scales is None else np.asarray(scales, np.float64)[..., [0, 2, 1]]   # ボクセルの軸の順
+        self.scaled = [] if scales is None else bones[len(bones) - self.scale.shape[1]:]
         hull_bones, hull_points = _part_hulls(built)
+        first = len(bones) - len(self.scaled)
+        stretched = np.flatnonzero(hull_bones >= first)
+        hull_pivots = pivots[hull_bones[stretched]][:, None]
         lo = np.full(3, np.inf)
         hi = np.full(3, -np.inf)
         for f in range(count):
@@ -223,7 +231,12 @@ class Motion:
             self.move[f] = t - pivots + np.einsum("kij,kj->ki", r, pivots)
             if len(hull_bones):
                 chosen = world[hull_bones]
-                moved = np.einsum("kij,kcj->kci", chosen[:, :3, :3], hull_points) + chosen[:, None, :3, 3]
+                points = hull_points
+                if len(stretched):
+                    points = hull_points.copy()
+                    times = self.scale[f, hull_bones[stretched] - first][:, None]
+                    points[stretched] = hull_pivots + (points[stretched] - hull_pivots) * times
+                moved = np.einsum("kij,kcj->kci", chosen[:, :3, :3], points) + chosen[:, None, :3, 3]
                 lo = np.minimum(lo, moved.reshape(-1, 3).min(axis=0))
                 hi = np.maximum(hi, moved.reshape(-1, 3).max(axis=0))
         self.bones = bones
@@ -231,6 +244,14 @@ class Motion:
         self.pivots = pivots
         self.extent = (lo, hi)
         self.radius = _reach(built, bones, parent_index, pivots)
+        # まとまりの点の広がり (P, 3, 3。ボクセル)。変形の差 E での点のずれを ‖E · shape‖ で測る: 点のずれの 2 乗平均に、
+        # 一番遠い点と平均の比を掛けたもの
+        self.shape = np.zeros((len(self.scaled), 3, 3))
+        for k, bone in enumerate(self.scaled):
+            points = built.part_points(bone) - pivots[first + k]
+            far = np.linalg.norm(points, axis=1)
+            _u, size, axes = np.linalg.svd(points / math.sqrt(len(points)), full_matrices=False)
+            self.shape[k] = axes.T * size * (far.max() / max(math.sqrt((far ** 2).mean()), 1e-12))
 
     def movers(self, threshold: float = MOVER_THRESHOLD) -> list[int]:
         """移動のボーンを足すボーン (PMX の番号)。"""
@@ -300,71 +321,123 @@ def _rotation_angle(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.arccos(np.clip((trace - 1) / 2, -1.0, 1.0))
 
 
-def _largest_span(count: int, start: int, ok) -> int:
-    """start から先で ok(start, j) が真の、一番遠い j (倍々に伸ばして、二分で詰める)。"""
-    good = start + 1
-    step = 1
-    bad = None
-    while good < count - 1:
-        candidate = min(count - 1, good + step)
-        if ok(start, candidate):
-            good = candidate
-            step *= 2
-        else:
-            bad = candidate
+# 一度に計算する補間の点の数の上限 (メモリのため)
+BATCH_POINTS = 400_000
+
+
+def _greedy_keys(count: int, lanes: int, worst, limits: np.ndarray, breaks: np.ndarray | None = None) -> list[list[int]]:
+    """lanes 本の動きのキー (時刻の番号)。前のキーから、直線の補間のずれが limits (本ごと) 以下の一番遠い時刻へ進む
+    (倍々に伸ばして、二分で詰める)。全部の動きを同時に進めるので、1 本ずつより何十倍も速い。
+
+    worst(lane, start, end, frame, t) は、動き lane の start から end への直線の t (0〜1) の所と、時刻 frame の正しい値との
+    ずれ (引数はどれも同じ長さの配列)。breaks (F, lanes) が真の時刻 f の前では、f − 1 と f の両方を
+    キーにして、間をまたがない (そこは補間せずに切り替える)。"""
+    if count <= 1:
+        return [list(range(count)) for _ in range(lanes)]
+    last = np.full((count, lanes), count - 1)               # その時刻から直線で行ってよい一番先
+    if breaks is not None:
+        for f in range(count - 2, -1, -1):
+            last[f] = np.where(breaks[f + 1], f, last[f + 1])
+    keys: list[list[int]] = [[0] for _ in range(lanes)]
+    lane = np.arange(lanes)
+    start = np.zeros(lanes, np.int64)
+    good = np.minimum(start + 1, last[0])
+    step = np.ones(lanes, np.int64)
+    bad = np.full(lanes, -1)
+    while len(lane):
+        done = np.where(bad < 0, good >= last[start, lane], bad - good <= 1)
+        while done.any():
+            for i in np.flatnonzero(done):
+                k = keys[lane[i]]
+                if good[i] > start[i]:
+                    k.append(int(good[i]))
+                if good[i] == last[start[i], lane[i]] and good[i] < count - 1:
+                    k.append(int(good[i]) + 1)              # 切り替えの後の時刻
+                    good[i] += 1
+            start = np.where(done, good, start)
+            going = start < count - 1
+            lane, start, good, step, bad, done = (x[going] for x in (lane, start, good, step, bad, done))
+            good = np.where(done, np.minimum(start + 1, last[start, lane]), good)
+            step = np.where(done, 1, step)
+            bad = np.where(done, -1, bad)
+            done = np.where(bad < 0, good >= last[start, lane], bad - good <= 1)
+        if not len(lane):
             break
-    if bad is not None:
-        while bad - good > 1:
-            middle = (good + bad) // 2
-            if ok(start, middle):
-                good = middle
-            else:
-                bad = middle
-    return good
-
-
-def reduce_rotation(euler: np.ndarray, truth: np.ndarray, radius: float, tolerance: float) -> list[int]:
-    """1 本のボーンの回転のキー (時刻の番号)。euler (F, 3) を成分ごとに直線で補間したとき、正しい回転 truth (F, 3, 3)
-    との角度 θ で、部品の点のずれ 2 sin(θ / 2) × radius が tolerance 以下になるキーだけ残す。"""
-    count = len(euler)
-    if count <= 2:
-        return list(range(count))
-    limit = 2 * math.asin(min(1.0, tolerance / max(2 * radius, 1e-9))) if radius > 0 else math.pi
-
-    def ok(i: int, j: int) -> bool:
-        if j - i < 2:
-            return True
-        t = (np.arange(i + 1, j) - i)[:, None] / (j - i)
-        values = euler[i] * (1 - t) + euler[j] * t
-        mats = ry(values[:, 2]) @ rz(values[:, 1]) @ rx(values[:, 0])
-        return bool(_rotation_angle(mats, truth[i + 1:j]).max() <= limit)
-
-    if ok(0, count - 1) and _rotation_angle(truth[0], truth).max() <= limit:
-        return [0]  # 踊りの間ずっと同じ向き
-    keys = [0]
-    while keys[-1] < count - 1:
-        keys.append(_largest_span(count, keys[-1], ok))
+        end = np.where(bad < 0, np.minimum(last[start, lane], good + step), (good + bad) // 2)
+        ok = _spans_ok(lane, start, end, worst, limits)
+        doubling = bad < 0
+        good = np.where(ok, end, good)
+        step = np.where(ok & doubling, step * 2, step)
+        bad = np.where(ok, bad, end)
     return keys
 
 
-def reduce_position(move: np.ndarray, tolerance: float) -> list[int]:
-    """移動 (F, 3) のキー。直線の補間のずれが tolerance (ボクセル) 以下。"""
-    count = len(move)
-    if count <= 2:
-        return list(range(count))
-    if np.abs(move - move[0]).max() <= tolerance:
-        return [0]
+def _spans_ok(lane, start, end, worst, limits) -> np.ndarray:
+    """動きごとの、start から end への直線の間の時刻のずれが、全部 limits 以下か。"""
+    inside = end - start - 1
+    ok = np.ones(len(lane), bool)
+    edges = np.cumsum(inside)
+    for low in range(0, int(edges[-1]) if len(edges) else 0, BATCH_POINTS):
+        flat = np.arange(low, min(low + BATCH_POINTS, int(edges[-1])))
+        which = np.searchsorted(edges, flat, side="right")
+        offset = flat - (edges[which] - inside[which]) + 1
+        far = worst(lane[which], start[which], end[which], start[which] + offset, offset / (inside[which] + 1))
+        np.logical_and.at(ok, which, far <= limits[lane[which]])
+    return ok
 
-    def ok(i: int, j: int) -> bool:
-        if j - i < 2:
-            return True
-        t = (np.arange(i + 1, j) - i)[:, None] / (j - i)
-        values = move[i] * (1 - t) + move[j] * t
-        return bool(np.linalg.norm(values - move[i + 1:j], axis=1).max() <= tolerance)
 
-    keys = [0]
-    while keys[-1] < count - 1:
-        keys.append(_largest_span(count, keys[-1], ok))
+def reduce_rotations(euler: np.ndarray, truth: np.ndarray, radius: np.ndarray, tolerance: float) -> list[list[int]]:
+    """ボーンごとの回転のキー (時刻の番号)。euler (F, K, 3) を成分ごとに直線で補間したとき、正しい回転 truth (F, K, 3, 3)
+    との角度 θ で、部品の点のずれ 2 sin(θ / 2) × radius (K) が tolerance 以下になるキーだけ残す。"""
+    count, lanes = euler.shape[:2]
+    limits = np.array([2 * math.asin(min(1.0, tolerance / max(2 * r, 1e-9))) if r > 0 else math.pi for r in radius])
+
+    def worst(lane, start, end, frame, t):
+        values = euler[start, lane] * (1 - t)[:, None] + euler[end, lane] * t[:, None]
+        mats = ry(values[:, 2]) @ rz(values[:, 1]) @ rx(values[:, 0])
+        return _rotation_angle(mats, truth[frame, lane])
+
+    still = np.array([_rotation_angle(truth[0, k], truth[:, k]).max() <= limits[k] for k in range(lanes)], bool)
+    still &= _spans_ok(np.arange(lanes), np.zeros(lanes, np.int64), np.full(lanes, count - 1), worst, limits)
+    return _moving_keys(count, still if count > 2 else np.zeros(lanes, bool), worst, limits, None)
+
+
+def reduce_piece_rotations(euler: np.ndarray, truth: np.ndarray, scale: np.ndarray, shape: np.ndarray, tolerance: float,
+                           breaks: np.ndarray) -> list[list[int]]:
+    """伸び縮みするまとまりの回転のキー。ずれは、その時刻の倍率 scale (F, P, 3) で伸ばした点の広がり shape (P, 3, 3。
+    Motion.shape) で測る (潰れて細くなった向きの回転は、見た目を変えないので細かく書かない)。breaks は _greedy_keys。"""
+    count, lanes = euler.shape[:2]
+
+    def worst(lane, start, end, frame, t):
+        values = euler[start, lane] * (1 - t)[:, None] + euler[end, lane] * t[:, None]
+        mats = ry(values[:, 2]) @ rz(values[:, 1]) @ rx(values[:, 0])
+        return np.linalg.norm(((mats - truth[frame, lane]) * scale[frame, lane][:, None]) @ shape[lane], axis=(1, 2))
+
+    still = np.array([(np.linalg.norm(((truth[:, k] - truth[:1, k]) * scale[:, k, None]) @ shape[k], axis=(1, 2))
+                       <= tolerance).all() for k in range(lanes)], bool)
+    return _moving_keys(count, still, worst, np.full(lanes, tolerance), breaks)
+
+
+def reduce_positions(move: np.ndarray, tolerance: float, breaks: np.ndarray | None = None) -> list[list[int]]:
+    """動きごとの移動 (F, K, 3) のキー。直線の補間のずれが tolerance (ボクセル) 以下。breaks は _greedy_keys。"""
+    count, lanes = move.shape[:2]
+
+    def worst(lane, start, end, frame, t):
+        values = move[start, lane] * (1 - t)[:, None] + move[end, lane] * t[:, None]
+        return np.linalg.norm(values - move[frame, lane], axis=1)
+
+    still = np.abs(move - move[:1]).max(axis=(0, 2), initial=0.0) <= tolerance
+    return _moving_keys(count, still if count > 2 else np.zeros(lanes, bool), worst, np.full(lanes, tolerance), breaks)
+
+
+def _moving_keys(count: int, still: np.ndarray, worst, limits: np.ndarray, breaks) -> list[list[int]]:
+    """ずっと同じ値の動き (still) はキー 1 つ、ほかは _greedy_keys。"""
+    keys = [[0] for _ in still]
+    moving = np.flatnonzero(~still)
+    found = _greedy_keys(count, len(moving), lambda lane, *rest: worst(moving[lane], *rest), limits[moving],
+                         None if breaks is None else breaks[:, moving])
+    for k, chosen in zip(moving, found):
+        keys[k] = chosen
     return keys
 
 
@@ -375,8 +448,8 @@ def _time(index: int, rate: float) -> str:
     return text if "." in text else text + ".0"
 
 
-def _value(v: float) -> float | int:
-    v = round(float(v), 3)
+def _value(v: float, digits: int = 3) -> float | int:
+    v = round(float(v), digits)
     return int(v) if v == int(v) else v
 
 
@@ -393,33 +466,56 @@ def position_values(move_voxels: np.ndarray, placing: planes.Placing,
 def build_animation(motion: Motion, placing: planes.Placing, identifier: str, *, rate: float = ANIMATION_RATE,
                     loop: bool = False, time_expression: str = "v.secs", movers: list[int] | None = None,
                     rotation_tolerance: float = ROTATION_TOLERANCE, position_tolerance: float = POSITION_TOLERANCE,
-                    mapping: planes.FaceMapping = planes.DEFAULT_MAPPING, patches=()) -> tuple[dict, dict]:
+                    mapping: planes.FaceMapping = planes.DEFAULT_MAPPING, patches=(),
+                    piece_tolerance: float = PIECE_TOLERANCE) -> tuple[dict, dict]:
     """アニメーションの JSON (dict) と、数 (キーの数など) の dict。時刻は time_expression (秒) で決める
     (anim_time_update。止める・飛ばすは時計の側)。繰り返さないときは最後の姿勢で止まる。
     patches は表情の差し替え (image_mode.rig_face.FacePatch)。差し替えのボーンの大きさを、使う状態だけ 1 にする。"""
     count = len(motion.rotation)
     length = (count - 1) / rate
-    euler = continuous_euler(motion.rotation)
-    values = to_game_values(euler)
     movers = motion.movers() if movers is None else movers
     channels = {}
     rotation_keys = position_keys = 0
+    first = len(motion.bones) - len(motion.scaled)
+    euler = continuous_euler(motion.rotation[:, :first])
+    turns = reduce_rotations(euler, motion.rotation[:, :first], motion.radius[:first], rotation_tolerance)
+    moving = [k for k, bone in enumerate(motion.bones) if bone in set(movers)]
+    stiff = [k for k in moving if k < first]
+    moves = dict(zip(stiff, reduce_positions(motion.move[:, stiff], position_tolerance)))
+    move = motion.move
+    steps = None
+    if motion.scaled:
+        # まとまりは、親がゲームの中で実際に動く位置 (キーを落とした後) から見た動きにする (親のずれを足さない)
+        rotation, piece_move = _follow_played(motion, first, euler, turns, moves)
+        piece_euler = continuous_euler(rotation)
+        steps = _steps(piece_euler, rotation, motion.scale, motion.shape, piece_tolerance)
+        euler = np.concatenate([euler, piece_euler], axis=1)
+        turns += reduce_piece_rotations(piece_euler, rotation, motion.scale, motion.shape, piece_tolerance, steps)
+        move = np.concatenate([move[:, :first], piece_move], axis=1)
+        chasing = [k for k in moving if k >= first]
+        moves.update(zip(chasing, reduce_positions(move[:, chasing], piece_tolerance)))
+    values = to_game_values(euler)
     for k, bone in enumerate(motion.bones):
-        keys = reduce_rotation(euler[:, k], motion.rotation[:, k], motion.radius[k], rotation_tolerance)
+        keys = turns[k]
         rotation_keys += len(keys)
         if len(keys) == 1 and np.allclose(values[keys[0], k], 0, atol=1e-3):
             pass  # 初期姿勢のまま (書かない)
         else:
-            channels[rigmod.bone_name(bone)] = {"rotation": {
-                _time(i, rate): [_value(v) for v in values[i, k]] for i in keys} if len(keys) > 1
-                else [_value(v) for v in values[keys[0], k]]}
-        if bone in movers:
-            keys = reduce_position(motion.move[:, k], position_tolerance)
-            position_keys += len(keys)
-            game = position_values(motion.move[:, k], placing, mapping)
-            channels[mover_name(bone)] = {"position": {
-                _time(i, rate): [_value(v) for v in game[i]] for i in keys} if len(keys) > 1
-                else [_value(v) for v in game[keys[0]]]}
+            channels[rigmod.bone_name(bone)] = {"rotation": _channel(
+                values[:, k], keys, rate, *((steps[:, k - first], 1) if k >= first else ()))}
+        if k in moves:
+            position_keys += len(moves[k])
+            channels[mover_name(bone)] = {"position": _channel(
+                position_values(move[:, k], placing, mapping), moves[k], rate, digits=2 if k >= first else 3)}
+    scale_keys = 0
+    if motion.scaled:
+        game = scale_values(motion.scale, mapping)
+        size = np.linalg.norm(motion.shape, axis=2)
+        for k, keys in enumerate(reduce_positions(motion.scale * size, piece_tolerance, steps)):
+            if len(keys) == 1 and np.abs((motion.scale[0, k] - 1) * size[k]).max() <= piece_tolerance:
+                continue    # 大きさは初期姿勢のまま (書かない)
+            scale_keys += len(keys)
+            channels[rigmod.scaler_name(motion.scaled[k])] = {"scale": _channel(game[:, k], keys, rate, steps[:, k])}
     switch_keys = 0
     for region, patch in enumerate(patches):
         labels = np.asarray(patch.labels, np.int64)
@@ -436,10 +532,83 @@ def build_animation(motion: Motion, placing: planes.Placing, identifier: str, *,
         update = f"math.clamp({time_expression}, 0, {_value(max(0.0, length - 0.001))})"
     body = {"loop": True, "animation_length": _value(length) or 0.05, "anim_time_update": update, "bones": channels}
     stats = {"seconds": round(length, 3), "rate": rate, "bones": len(motion.bones), "animated": len(channels),
-             "rotation_keys": rotation_keys, "position_keys": position_keys, "movers": len(movers),
+             "rotation_keys": rotation_keys, "position_keys": position_keys, "scale_keys": scale_keys, "movers": len(movers),
              "expression_regions": len(patches), "expression_keys": switch_keys,
              "raw_keys": count * len(motion.bones)}
     return {"format_version": "1.8.0", "animations": {identifier: body}}, stats
+
+
+def _channel(values: np.ndarray, keys: list[int], rate: float, steps: np.ndarray | None = None, digits: int = 3):
+    """時刻ごとの値 (F, 3) とキー → アニメーションのチャンネル。キーが 1 つなら値だけ。steps (F) が真のキーは、前の値を
+    そこまで保って (pre)、補間せずに切り替える (post)。"""
+    def row(i):
+        return [_value(v, digits) for v in values[i]]
+    if len(keys) == 1:
+        return row(keys[0])
+    return {_time(i, rate): {"pre": row(i - 1), "post": row(i)} if steps is not None and steps[i] else row(i)
+            for i in keys}
+
+
+def _follow_played(motion: Motion, first: int, euler: np.ndarray, turns: list, moves: dict) -> tuple[np.ndarray, np.ndarray]:
+    """伸び縮みするまとまり (first 番目から) の、親のゲームの中での動きから見た回転 (F, P, 3, 3) と移動 (F, P, 3)。
+
+    親とその先祖は、キーを落としたぶん正しい位置から少しずれて動く。そのずれ D = inv(動く位置) · 正しい位置 を、まとまりの
+    動きに入れて打ち消す。"""
+    frames = np.arange(len(motion.rotation))
+    needed = set()
+    for p in motion.parent_index[first:]:
+        while p >= 0 and p not in needed:
+            needed.add(p)
+            p = motion.parent_index[p]
+
+    def matrices(k, rotation, move):
+        out = np.zeros((len(frames), 4, 4))
+        out[:, :3, :3] = rotation
+        out[:, :3, 3] = motion.pivots[k] - rotation @ motion.pivots[k] + move
+        out[:, 3, 3] = 1.0
+        return out
+
+    def played(values, keys):
+        return np.stack([np.interp(frames, keys, values[keys, i]) for i in range(3)], axis=1)
+
+    off = {}
+    for k in sorted(needed):        # 親が先の順
+        angles = played(euler[:, k], turns[k])
+        shown = matrices(k, ry(angles[:, 2]) @ rz(angles[:, 1]) @ rx(angles[:, 0]),
+                         played(motion.move[:, k], moves[k]) if k in moves else 0.0)
+        true = matrices(k, motion.rotation[:, k], motion.move[:, k])
+        p = motion.parent_index[k]
+        off[k] = np.linalg.inv(shown) @ (off[p] @ true if p >= 0 else true)
+    rotation = motion.rotation[:, first:].copy()
+    move = motion.move[:, first:].copy()
+    for n, p in enumerate(motion.parent_index[first:]):
+        if p < 0:
+            continue
+        k = first + n
+        local = off[p] @ matrices(k, rotation[:, n], move[:, n])
+        rotation[:, n] = local[:, :3, :3]
+        move[:, n] = local[:, :3, 3] - motion.pivots[k] + local[:, :3, :3] @ motion.pivots[k]
+    return rotation, move
+
+
+def _steps(euler: np.ndarray, rotation: np.ndarray, scale: np.ndarray, shape: np.ndarray, tolerance: float) -> np.ndarray:
+    """まとまりの向きを補間せずに切り替える時刻 (F, P。その時刻の前で切り替える)。
+
+    まとまりが平らに潰れると、同じ形を表す回転と倍率の組がいくつもあり、隣のコマで別の組に変わることがある。直線で補間すると、
+    間の時刻だけ大きく回って見える。補間した真ん中が、前後の真ん中から tolerance (ボクセル) より離れ、前のコマのまま待つより
+    悪いときに切り替える。"""
+    steps = np.zeros(euler.shape[:2], bool)
+    for low in range(0, len(euler) - 1, 256):
+        a, b = slice(low, min(low + 256, len(euler) - 1)), slice(low + 1, min(low + 256, len(euler) - 1) + 1)
+        middle = (euler[a] + euler[b]) / 2
+        turned = ry(middle[..., 2]) @ rz(middle[..., 1]) @ rx(middle[..., 0])
+        before = rotation[a] * scale[a][..., None, :]
+        after = rotation[b] * scale[b][..., None, :]
+        halfway = turned * ((scale[a] + scale[b]) / 2)[..., None, :]
+        swing = np.linalg.norm((halfway - (before + after) / 2) @ shape, axis=(-2, -1))
+        wait = np.linalg.norm((after - before) @ shape, axis=(-2, -1)) / 2
+        steps[b] = swing > np.maximum(tolerance, wait)
+    return steps
 
 
 def switch_channel(visible: np.ndarray, rate: float):
@@ -457,6 +626,14 @@ def switch_channel(visible: np.ndarray, rate: float):
     return channel, len(channel)
 
 
+def scale_values(scale_voxels: np.ndarray, mapping: planes.FaceMapping = planes.DEFAULT_MAPPING) -> np.ndarray:
+    """ボクセルの軸ごとの倍率 (..., 3) → アニメーションの scale の値 (geometry の軸の順)。"""
+    out = np.ones(np.shape(scale_voxels))
+    for vox_axis in range(3):
+        out[..., mapping.model_axis(vox_axis)[0]] = np.asarray(scale_voxels)[..., vox_axis]
+    return out
+
+
 def mover_name(bone: int) -> str:
     """移動だけを受け持つ geometry のボーンの名前 (rig.rig_figure と同じ)。"""
     return f"m{bone}"
@@ -471,11 +648,19 @@ def dump(animation: dict) -> str:
 def _channel_value(channel, time: float) -> np.ndarray:
     if not isinstance(channel, dict):
         return np.asarray(channel, np.float64)
-    times = np.array([float(t) for t in channel])
-    values = np.array(list(channel.values()), np.float64)
-    order = np.argsort(times)
-    times, values = times[order], values[order]
-    return np.array([np.interp(time, times, values[:, i]) for i in range(3)])
+    keys = sorted(((float(t), v) for t, v in channel.items()), key=lambda key: key[0])
+    times = np.array([t for t, _v in keys])
+    after = int(np.searchsorted(times, time, side="right"))
+
+    def side(n, name):
+        value = keys[n][1]
+        return np.asarray(value[name] if isinstance(value, dict) else value, np.float64)
+    if after == 0:
+        return side(0, "pre")
+    if after == len(keys):
+        return side(-1, "post")
+    t = (time - times[after - 1]) / (times[after] - times[after - 1])
+    return side(after - 1, "post") * (1 - t) + side(after, "pre") * t
 
 
 def evaluate(animation: dict, identifier: str, motion: Motion, placing: planes.Placing, time: float,
@@ -497,6 +682,10 @@ def evaluate(animation: dict, identifier: str, motion: Motion, placing: planes.P
                 model, sign = mapping.model_axis(vox_axis)
                 move[vox_axis] = game[model] * POSITION_SIGNS[model] * sign / placing.scale
         pivot = motion.pivots[k]
+        channel = bones.get(rigmod.scaler_name(bone), {}).get("scale")
+        if channel is not None:     # 倍率のボーンは回転のボーンの子なので、先に掛かる
+            game = _channel_value(channel, time)
+            rotation = rotation * np.array([game[mapping.model_axis(vox_axis)[0]] for vox_axis in range(3)])
         local = np.eye(4)
         local[:3, :3] = rotation
         local[:3, 3] = pivot - rotation @ pivot + move
@@ -674,12 +863,12 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
                 sheet: int = 2048, shade: bool = True, seconds: float | None = None, rate: float = ANIMATION_RATE,
                 log=print, face_vmds=(), expressions: bool = True, physics: str | None = None, camera_vmd=None,
                 loop: bool = False, in_place: bool = True, mapping: planes.FaceMapping = planes.DEFAULT_MAPPING,
-                expression_states: int | None = None, batched: bool = False, blend: int | None = None) -> dict:
+                expression_states: int | None = None, batched: bool = False, pieces: int | None = None) -> dict:
     """PMX と VMD から、三角形の人物 (docs/superpowers/specs/2026-12-05-mmd-mesh-figure-design.md)。mmd_figure と同じ形の
     dict (figure["rig"] にアニメーション) に、"resolution": {"shape": "mesh", "writer", "sheet", "density"} を入れる。
-    writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)、blend は混ぜたボーンの段階
-    (rig_mesh.BLEND_LEVELS。None は rig_mesh.DEFAULT_BLEND)。"""
-    from image_mode import rig_face, rig_mesh
+    writer は rig_mesh.WRITERS、sheet はシートの 1 辺の画素 (rig_mesh.MESH_SHEETS)、pieces は伸び縮みするまとまりの数の
+    上限 (rig_stretch。None は既定、0 は使わない)。"""
+    from image_mode import rig_face, rig_mesh, rig_stretch
     from mvcodec import mmd_physics
 
     dance = PosedDance(pmx_path, vmd_path, seconds=seconds, rate=rate, log=log, face_vmds=face_vmds,
@@ -687,17 +876,17 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
     moving = bool(dance.tracks) or dance.physics is not None
     mesh = rig_mesh.build_mesh_rig(dance.model, [dance.tracks] if moving else [],
                                    posed=[dance.skins] if moving else None,
-                                   blend=rig_mesh.DEFAULT_BLEND if blend is None else blend)
+                                   pieces=rig_stretch.DEFAULT_PIECES if pieces is None else pieces)
     if mesh.skipped["degenerate"] or mesh.skipped["hidden"]:
         log(f"三角形: 面積 0 の {mesh.skipped['degenerate']} 個と、隠しの材質の {mesh.skipped['hidden']} 個を使いません")
     if dance.morph_tracks:
         mesh = rig_mesh.build_mesh_patches(mesh, dance.model, dance.morph_tracks, dance.frames,
                                            states=expression_states or rig_face.DEFAULT_STATES, log=log)
-    capped = mesh.skipped.get("blend_capped", 0)
-    log(f"部品: 三角形 {len(mesh.faces)}、geometry のボーン {len(mesh.bones)} 本 (混ぜたボーン {len(mesh.joints)} 本を含む"
-        + (f"。上限で戻した三角形 {capped} 個)" if capped else ")"))
-    skins = rig_mesh.extend_skins(dance.skins, mesh, dance.model)
-    motion = Motion(mesh, skins, dance.poser, in_place)
+    log(f"部品: 三角形 {len(mesh.faces)}、geometry のボーン {len(mesh.bones)} 本 ("
+        + (f"伸び縮みするまとまり {len(mesh.pieces)} 本を含む)" if mesh.pieces
+           else f"関節の中間のボーン {len(mesh.joints)} 本を含む)"))
+    skins, scales = rig_mesh.pose_parts(dance.skins, mesh, dance.model)
+    motion = Motion(mesh, skins, dance.poser, in_place, scales)
     movers = motion.movers()
     placing = rig_mesh.mesh_placing(mesh, figure_blocks, motion.extent)
     sheet_data = rig_mesh.mesh_sheet(mesh, dance.model, Path(pmx_path).parent,
@@ -710,7 +899,7 @@ def mesh_figure(pmx_path, vmd_path=None, *, identifier: str, figure_blocks: floa
     animation, stats = build_animation(motion, placing, identifier, rate=dance.rate, loop=loop, movers=movers,
                                        mapping=mapping, patches=mesh.patches, rotation_tolerance=tolerance)
     figure["rig"].update({"animation": dump(animation), "seconds": stats["seconds"], "bones": len(mesh.bones),
-                          "keys": stats["rotation_keys"] + stats["position_keys"], "stats": stats})
+                          "keys": stats["rotation_keys"] + stats["position_keys"] + stats["scale_keys"], "stats": stats})
     if dance.camera_keys:
         figure["rig"]["camera"] = camera_track(dance, mesh.grid, placing, mapping, in_place, stats["seconds"])
         log(f"カメラ: {len(figure['rig']['camera']['points'])} 点 ({CAMERA_RATE} Hz) をアドオンに入れます")

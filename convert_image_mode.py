@@ -69,9 +69,9 @@ MESH_DETAIL = "mesh"
 MESH_WRITERS = ("plates", "polymesh")
 MESH_SHEETS = (1024, 2048, 4096)
 DEFAULT_MESH_SHEET = 2048
-# なめらか (三角形) の混ぜたボーンの段階 (0 は親子の中間のボーンだけ。v6.45.0 と同じ)
-BLEND_LEVELS = (4, 2, 0)
-DEFAULT_BLEND = 4
+# なめらか (三角形) の、伸び縮みするまとまりの数の上限 (0 は使わない。v6.47.0 までと同じ作り方)。既定は image_mode/rig_stretch.py と同じ
+MAX_MESH_PIECES = 4096
+DEFAULT_MESH_PIECES = 512
 POLYMESH_NOTICE = ("注意: poly_mesh は Microsoft が廃止予定としている機能です。PC (Windows) だけで確かめています。"
                    "ほかの機種では映らないことがあり、コンテンツのログにエラーが出ます")
 DEFAULT_FIGURE_DETAIL = "high"
@@ -1193,8 +1193,8 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
         if writer == "polymesh":
             log(POLYMESH_NOTICE)
         sheet = getattr(args, "figure_mesh_sheet", None) or DEFAULT_MESH_SHEET
-        blend = getattr(args, "figure_mesh_blend", None)
-        blend = DEFAULT_BLEND if blend is None else blend
+        pieces = getattr(args, "figure_mesh_pieces", None)
+        pieces = DEFAULT_MESH_PIECES if pieces is None else pieces
         log(f"[{video_id}] MMD の人物をなめらかな三角形にします ({'poly_mesh' if writer == 'polymesh' else '回した板'}、"
             f"シート {sheet}、物理 {physics}、表情 {'あり' if expressions else 'なし'})")
         try:
@@ -1204,7 +1204,7 @@ def mmd_glass_entry(path: Path, video_id: str, title: str, args: argparse.Namesp
                 seconds=seconds, loop=args.figure_loop, mapping=args.face_mapping or planes.DEFAULT_MAPPING, log=log,
                 face_vmds=face_motions, expressions=expressions, physics=None if physics == "off" else physics,
                 expression_states=getattr(args, "expression_states", None), camera_vmd=camera_motion or None,
-                batched=batched, blend=blend)
+                batched=batched, pieces=pieces)
         except (OSError, ValueError) as error:
             raise ConvertError(f"[{video_id}] MMD の人物を作れませんでした: {error}") from None
         return {"id": video_id, "title": title, "figure": figure, "figure_fps": RIG_CLOCK_FPS,
@@ -1668,9 +1668,10 @@ def parse_args(argv=None, allow_no_inputs: bool = False) -> argparse.Namespace:
     glass_group.add_argument("--pose", choices=("sequential", "batched"), default="sequential",
                              help="MMD の人物の姿勢の計算: sequential (1 コマずつ。既定)・batched (全コマの姿勢をまとめて"
                                   "計算する。速い。結果は丸めの差だけ違う)")
-    glass_group.add_argument("--figure-mesh-blend", type=int, choices=BLEND_LEVELS, default=DEFAULT_BLEND,
-                             help="なめらか (三角形) の混ぜたボーンの段階 (既定 4。ボーンの境目の三角形を、2 つのボーンの"
-                                  "間の割合で動かす。0 は親子の中間のボーンだけ (v6.45.0 と同じ))")
+    glass_group.add_argument("--figure-mesh-pieces", type=_bounded_int(0, MAX_MESH_PIECES), default=DEFAULT_MESH_PIECES,
+                             help="なめらか (三角形) の布や髪を、伸び縮みするまとまりいくつまでに分けるか (既定 "
+                                  f"{DEFAULT_MESH_PIECES}、0〜{MAX_MESH_PIECES})。多いほど裂け目が減り、ファイルが大きく重くなる。"
+                                  "0 は分けない (v6.47.0 までと同じ)")
     glass_group.add_argument("--face-motion", action="append", default=None, metavar="VMD",
                              help="MMD の人物の表情・口の動き (.vmd)。何個でも。--motion の VMD の表情のキーも使う")
     glass_group.add_argument("--camera-motion", default=None, metavar="VMD",

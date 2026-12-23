@@ -30,12 +30,18 @@ def _posed(tmp_path, **options):
 
 def test_tearing_counts_the_knee_ring_without_joints(tmp_path):
     model, tracks, skins = _posed(tmp_path, knee_ring=True)
-    mesh = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=False)
+    mesh = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, joints=False, pieces=0)
     report = mmd_mesh_tearing.tearing(model, skins, mesh, every=1)
     assert report["total"] == len(mesh.faces)
     assert report["bad"] >= 1
     assert report["max"] >= report["p99"] > 0
     assert sum(n for _share, n in report["by_material"].values()) == len(mesh.faces)
+
+
+def test_pieces_leave_no_bad_triangles_on_the_knee_ring(tmp_path):
+    model, tracks, skins = _posed(tmp_path, knee_ring=True)
+    mesh = rig_mesh.build_mesh_rig(model, [tracks], voxels=32)
+    assert mesh.pieces and mmd_mesh_tearing.tearing(model, skins, mesh, every=1)["bad"] == 0
 
 
 def test_flips_is_zero_without_physics_bodies(tmp_path):

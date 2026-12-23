@@ -345,7 +345,7 @@ def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
     poser = mmd.Poser(model)
     frames = rig_anim.song_frames(tracks)
     skins = rig_anim.pose_song(poser, tracks, frames)
-    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, posed=[skins])
+    built = rig_mesh.build_mesh_rig(model, [tracks], voxels=32, posed=[skins], pieces=0)
     assert built.joints
     motion = rig_anim.Motion(built, rig_mesh.extend_skins(skins, built), poser, in_place=False)
     placing = rig_mesh.mesh_placing(built, 3, motion.extent)
@@ -360,24 +360,21 @@ def test_mesh_motion_follows_the_rigid_parts_in_game(tmp_path):
         assert np.abs(moved - truth).max() < 0.5
 
 
-def test_mesh_figure_fits_the_bones(tmp_path, monkeypatch):
+def test_mesh_figure_scales_the_pieces(tmp_path):
     pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
-    seen = []
-    original = rig_mesh.extend_skins
-
-    def spy(skins, mesh, model=None):
-        seen.append(model)
-        return original(skins, mesh, model)
-
-    monkeypatch.setattr(rig_mesh, "extend_skins", spy)
-    rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024, blend=4,
-                         log=lambda _t: None)
-    assert seen and all(m is not None for m in seen)
+    figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024,
+                                  log=lambda _t: None)
+    channels = json.loads(figure["rig"]["animation"])["animations"][ID]["bones"]
+    scaled = [name for name in channels if name.startswith("s")]
+    assert scaled and all(set(channels[name]) == {"scale"} for name in scaled)
+    names = {bone["name"] for bone in figure["bones"]}
+    assert set(channels) <= names
+    assert figure["rig"]["keys"] == sum(figure["rig"]["stats"][k] for k in ("rotation_keys", "position_keys", "scale_keys"))
 
 
 def test_mesh_figure_animates_joint_bones(tmp_path):
     pmx, vmd = write_doll(tmp_path, DANCE, knee_ring=True)
-    figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024,
+    figure = rig_anim.mesh_figure(pmx, vmd, identifier=ID, figure_blocks=3, writer="plates", sheet=1024, pieces=0,
                                   log=lambda _t: None)
     model, _materials = rig.load_model(pmx)
     joint = f"b{len(model.bones)}"

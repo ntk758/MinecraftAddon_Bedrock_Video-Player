@@ -1,5 +1,7 @@
 # 2 段目: ボーンを MMD の頂点に合わせる (短い設計)
 
+> 2026-12-23: 混ぜたボーン (`--figure-mesh-blend`) と合わせたボーンは [2026-12-23-mmd-mesh-stretch-design.md](2026-12-23-mmd-mesh-stretch-design.md) に置き換えた。物理の修正は残っている。
+
 2026-12-07。1 段目 (2026-12-07-mmd-mesh-tearing-design.md) の続き。ユーザーが 3 つの案から「1」を選んだ。
 
 ## なぜ

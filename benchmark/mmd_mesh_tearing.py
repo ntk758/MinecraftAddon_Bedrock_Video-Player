@@ -6,7 +6,7 @@
 - 裏返り: 物理で動く剛体 (種類が 0 でない) のボーンの、隣のフレームどうしの回転の角度が limit_deg を超えた回数
 
 使い方 (作業場所から):
-    python benchmark/mmd_mesh_tearing.py --pmx model.pmx --vmd dance.vmd [--start 900 --end 1500 --physics standard --blend 4]
+    python benchmark/mmd_mesh_tearing.py --pmx model.pmx --vmd dance.vmd [--start 900 --end 1500 --physics standard --pieces 512]
 """
 from __future__ import annotations
 
@@ -19,18 +19,18 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from image_mode import rig_mesh  # noqa: E402
+from image_mode import rig_mesh, rig_stretch  # noqa: E402
 from mvcodec import mmd, mmd_physics  # noqa: E402
 
 
 def tearing(model, skins: np.ndarray, mesh: rig_mesh.MeshRig, every: int = 25, share: float = 0.01) -> dict:
     """skins (F, B, 4, 4) の every フレームおきで、三角形ごとのずれの最大。"""
-    extended = rig_mesh.extend_skins(skins, mesh, model)
+    extended, scales = rig_mesh.pose_parts(skins, mesh, model)
     corners = mesh.face_vertices
     worst = np.zeros(len(corners))
     for k in range(0, len(skins), max(1, every)):
         true = mmd.skin_vertices(model, np.asarray(skins[k], np.float64))[corners]
-        posed = rig_mesh.posed_vertices(mesh, extended[k])
+        posed = rig_mesh.posed_vertices(mesh, extended[k], None if scales is None else scales[k])
         worst = np.maximum(worst, np.linalg.norm(true - posed, axis=2).max(axis=1))
     height = float(np.ptp(np.asarray(model.positions)[:, 1]))
     bad = worst > share * height
@@ -63,7 +63,7 @@ def main(argv=None) -> int:
     parser.add_argument("--start", type=int, default=900)
     parser.add_argument("--end", type=int, default=1500)
     parser.add_argument("--physics", default="standard", choices=["off", *mmd_physics.PRESETS])
-    parser.add_argument("--blend", type=int, default=None, help="build_mesh_rig の blend (渡したときだけ)")
+    parser.add_argument("--pieces", type=int, default=rig_stretch.DEFAULT_PIECES, help="build_mesh_rig の pieces (0 は使わない)")
     args = parser.parse_args(argv)
     model = mmd.read_pmx(args.pmx)
     poser = mmd.Poser(model)
@@ -72,14 +72,13 @@ def main(argv=None) -> int:
     skins = mmd_physics.simulate(model, poser, tracks, list(range(args.start, args.end)),
                                  None if args.physics == "off" else args.physics)
     simulated = time.perf_counter()
-    options = {} if args.blend is None else {"blend": args.blend}
-    mesh = rig_mesh.build_mesh_rig(model, posed=[skins], **options)
+    mesh = rig_mesh.build_mesh_rig(model, posed=[skins], pieces=args.pieces)
     built = time.perf_counter()
     report = tearing(model, skins, mesh)
     flipped = flips(model, skins)
-    print(f"物理 {args.physics}、フレーム {args.start}〜{args.end}、blend {args.blend if args.blend is not None else '(既定)'}")
+    print(f"物理 {args.physics}、フレーム {args.start}〜{args.end}、まとまり {args.pieces} まで")
     print(f"時間: 物理 {simulated - started:.1f} 秒、骨組み {built - simulated:.1f} 秒")
-    print(f"ボーン: {len(mesh.bones)} 本 (中間・混ぜたボーン {len(mesh.joints)} 本)、使わなかった三角形 {mesh.skipped}")
+    print(f"ボーン: {len(mesh.bones)} 本 (中間のボーン {len(mesh.joints)} 本、伸び縮みするまとまり {len(mesh.pieces)} 本)、使わなかった三角形 {mesh.skipped}")
     print(f"悪い三角形: {report['bad']} / {report['total']}、ずれ 99% 点 {report['p99']:.3f}、最大 {report['max']:.3f}")
     for name, (bad, count) in sorted(report["by_material"].items(), key=lambda item: -item[1][0]):
         if bad > 0:
