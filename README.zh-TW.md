@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="遊戲內錄影：電影院的外觀，以及從座位上看到的放映中的螢幕" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="遊戲內錄影：有發光拱門的露天演出舞台正在播放 MMD 影片" width="420">
+  <br>
+  <sub><b>一個指令蓋好電影院或露天演出舞台</b>（遊戲內錄影，Windows 11, Minecraft 1.26.71）：<code>/badapple_img:stage cinema</code> 和 <code>/badapple_img:stage live</code> 會在螢幕周圍蓋好場地、播放你的影片，並把你送到座位上</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="遊戲內錄影：投影機方塊把方塊組成的影片投到牆上" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="桌上的顯示器方塊正在播放實拍影片" width="420">
+  <br>
+  <sub><b>投影機和顯示器方塊</b>（遊戲內錄影）：投影機把方塊組成的影片投到它所朝向的牆上，顯示器在桌面上播放影片（影像模式）。牆、桌子和布景是為了拍攝而搭建的</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="遊戲內錄影：用真正的方塊拼成的人物在跳 MMD 舞蹈" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="遊戲內錄影：玻璃展示櫃裡的 MMD 人物，鏡頭環繞拍攝" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="遊戲內錄影：帶有陰影和輪廓線的 MMD 算繪影片" height="200">
@@ -69,6 +83,12 @@
 
 你也可以從創造模式物品欄（*物品*）放置一個**影片螢幕**方塊，不用指令就能用它選擇並播放影片。最多 16 個螢幕可以各自播放不同的影片（[螢幕系統](docs/SCREEN_SYSTEM.md)，日文）。
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="由左至右：投影機、影片螢幕、顯示器方塊" width="560">
+  <br>
+  <sub>由左至右：投影機、影片螢幕、顯示器方塊</sub>
+</p>
+
 **B. 在瀏覽器中轉換自己的影片（不需安裝，測試版）**
 - 開啟[網頁版轉換工具](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/)，選擇影片，然後按下 *建立 .mcaddon*。支援 Windows、Mac、Linux、Chromebook 和手機，你的影片不會離開瀏覽器。
 - 圖片（靜態方塊畫）、相機拍攝的片段、MagicaVoxel 動畫（`.vox`）以及搭配舞蹈的 MMD 模型（`.pmx` + `.vmd`）也都可以。產生之後，你可以把它在 Minecraft 中的樣子和原始影片並排預覽。
@@ -108,6 +128,12 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 - **網頁版轉換工具**：用模型（`.pmx` 及其貼圖資料夾）和舞蹈（`.vmd`）製作方塊人物。
 - **命令列**：`convert_image_mode.py`（玻璃展示櫃人物）、`scripts/render_mmd.py`（算繪影片）、`scripts/mmd_to_vox.py`（方塊人物）。詳見 [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md)（日文）。
 - 模型、舞蹈和歌曲請只在原作者的使用條款允許的範圍內使用。展示包使用了 Alicia Solid（ニコニ立体ちゃん，[使用條款](https://3d.nicovideo.jp/alicia/rule.html)）、來自 CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）的舞蹈，以及為這個附加元件創作的音樂。
+
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="遊戲內錄影：平滑網格的 MMD 人物在紅毯上跳舞" width="480">
+  <br>
+  <sub>Windows 應用程式還可以製作平滑網格的人物（影像模式，遊戲內錄影）。展示包中不包含這個人物</sub>
+</p>
 
 ## 🖼 影像模式
 
@@ -228,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - MIT 授權（[LICENSE](LICENSE)）。
 - Windows 應用程式包含 FFmpeg（GPLv3，gyan.dev 的建置）。授權條款與原始碼的取得方式在 EXE 旁邊的 `ffmpeg-license/` 中；FFmpeg 的原始碼附在發行頁中。
-- 預覽素材：[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
+- 預覽素材：[docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md)、[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
 - 展示包中的 MMD：Alicia Solid（ニコニ立体ちゃん，[使用條款](https://3d.nicovideo.jp/alicia/rule.html)）；附加元件中只包含由模型製作出的內容，不包含模型檔案本身。舞蹈：CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）。

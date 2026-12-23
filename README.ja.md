@@ -18,7 +18,7 @@
 - **実験的機能は不要**: 「試験的な機能」をすべて切ったまま動きます。チートも不要です (Minecraft 1.26.10 以降)。
 - **ブラウザで変換**: [ブラウザ版の変換ツール](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/) は Windows・Mac・Linux・Chromebook・スマートフォンで動き、インストールはいりません。
 - **オープンソース**: MIT ライセンス。コードはすべてこのリポジトリにあります。
-- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.65。スマートフォン・ゲーム機はまだ確かめていません。
+- **動作を確認した版**: Windows 11 の PC・Minecraft 統合版 1.26.71。スマートフォン・ゲーム機はまだ確かめていません。
 
 **動画を、本物のブロックでも、なめらかな 30 fps の映像でも。** 1 つのツールで、ブロックで描く「ブロックモード」と、テクスチャで映す「画像モード」の両方のアドオンを作れます (1 つのファイルにまとめることもできます)。
 **Videos in Minecraft Bedrock — as real blocks, or as smooth 30 fps textures.** One tool builds both kinds of add-on (optionally in one file).
@@ -39,6 +39,22 @@
   <img src="docs/images/hologram_relief.gif" alt="3D ホログラム: 明るさを奥行きにした立体レリーフ (3D hologram, relief)" height="200">
   <br>
   <sub>3D ホログラム (inflate / relief)。変換したデータをゲーム内と同じ規則で組み立て、斜め上から描いた絵 — 3D holograms rebuilt with the in-game rules</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="ゲーム内の録画: 映画館の外観と、客席から見た上映中の画面 (In-game recording: the cinema from outside, then its screen seen from the seats)" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="ゲーム内の録画: 光るアーチのライブ会場で MMD の動画を再生 (In-game recording: the open-air live stage with glowing arches playing an MMD video)" width="420">
+  <br>
+  <sub><b>コマンド 1 つで映画館とライブ会場</b> (ゲーム内の録画、Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> か <code>/badapple_img:stage live</code> で、画面のまわりに会場を建てて動画を流し、客席へ移ります —
+  <b>A cinema or an open-air live stage with one command</b> (in-game recordings, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> and <code>/badapple_img:stage live</code> build the venue around the screen, play your video and move you to a seat</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="ゲーム内の録画: プロジェクターが壁に映した、ブロックの映像 (In-game recording: a Projector block putting a video made of blocks on a wall)" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="机の上のモニターのブロックで実写の映像を再生 (The Monitor block on a desk playing live-action footage)" width="420">
+  <br>
+  <sub><b>プロジェクターとモニターのブロック</b> (ゲーム内で撮影): プロジェクターは向けた壁にブロックの映像を映し、モニターは机の上で動画を流します (画像モード)。壁・机・まわりの物は、撮影のために置いたものです —
+  <b>Projector and Monitor blocks</b> (recorded in game): the Projector puts a video made of blocks on the wall it faces, and the Monitor plays videos on a desk (image mode). The wall, the desk and the scenery were built for the pictures</sub>
 </p>
 
 <p align="center">
@@ -102,6 +118,12 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    Run `/badapple:setup` then `/badapple:start`. Use a compass to open the remote control (up to v6.31.0: `/scriptevent badapple:setup`).
 4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (v6.45.0 からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
    (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
+
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="左からプロジェクター、ビデオスクリーン、モニターのブロック (From left: the Projector, Video Screen and Monitor blocks)" width="560">
+  <br>
+  <sub>左からプロジェクター、ビデオスクリーン、モニターのブロック (From left: the Projector, Video Screen and Monitor blocks)</sub>
+</p>
 
 **B. 自分の動画を変換する (Windows) / Convert your own video (Windows)**
 1. [最新リリース](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) の `BlockVideoPlayer-v6.48.0-windows-x64.zip` を解凍し、`BlockVideoPlayer.exe` を起動します (Python は不要)。**FFmpeg は同梱** しているので、別に入れる必要はありません (v6.44.0 までの zip では別に必要です: `winget install Gyan.FFmpeg`)。
@@ -195,6 +217,12 @@ showcase では、ブロックモードと画像モードの **ビヘイビア�
 - **ブラウザ版**: モデル (`.pmx` とテクスチャのフォルダ) と踊り (`.vmd`) から、ブロックの人形を作れます。
 - **コマンドライン**: `convert_image_mode.py` (ガラスケースの人物)、`scripts/render_mmd.py` (描いた動画)、`scripts/mmd_to_vox.py` (ブロックの人形)。
 - モデル・踊り・曲は、それぞれの作者の利用規約で許された範囲で使ってください。showcase のモデルはニコニ立体ちゃん ([利用規約](https://3d.nicovideo.jp/alicia/rule.html))、踊りは CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu)、曲はこのアドオンのために作ったものです。
+
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="ゲーム内の録画: なめらかなメッシュの MMD の人物が赤いじゅうたんで踊る (In-game recording: an MMD figure with a smooth mesh dancing on a red carpet)" width="480">
+  <br>
+  <sub>Windows 版では、なめらかなメッシュの人物も作れます (画像モード、ゲーム内の録画)。showcase には入っていません — The Windows app can also make a figure with a smooth mesh (image mode, in-game recording). The showcase does not include this one</sub>
+</p>
 
 ## 日本語 (Japanese)
 

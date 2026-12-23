@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="게임 내 녹화: 영화관의 겉모습과, 객석에서 본 상영 중인 화면" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="게임 내 녹화: 빛나는 아치가 있는 야외 라이브 무대에서 MMD 동영상을 재생하는 모습" width="420">
+  <br>
+  <sub><b>명령어 하나로 짓는 영화관과 야외 라이브 무대</b>(게임 내 녹화, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> 또는 <code>/badapple_img:stage live</code>를 입력하면 화면 주위에 공연장을 짓고, 동영상을 재생하고, 객석으로 옮겨 줍니다</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="게임 내 녹화: 프로젝터 블록이 블록으로 된 동영상을 벽에 비추는 모습" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="책상 위의 모니터 블록에서 실사 영상을 재생하는 모습" width="420">
+  <br>
+  <sub><b>프로젝터와 모니터 블록</b>(게임 내에서 녹화): 프로젝터는 향한 벽에 블록으로 된 동영상을 비추고, 모니터는 책상 위에서 동영상을 재생합니다(이미지 모드). 벽과 책상, 주변 배경은 촬영을 위해 지은 것입니다</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="게임 내 녹화: 진짜 블록으로 만든 인물이 MMD 댄스를 춤추는 모습" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="게임 내 녹화: 궤도 카메라로 본 유리 케이스 안의 MMD 인물" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="게임 내 녹화: 음영과 윤곽선이 들어간 렌더링 MMD 동영상" height="200">
@@ -69,6 +83,12 @@
 
 크리에이티브 인벤토리(*아이템*)에서 **비디오 스크린** 블록을 놓으면 명령어 없이 동영상을 골라 재생할 수도 있습니다. 최대 16개의 화면이 각각 다른 동영상을 재생할 수 있습니다([스크린 시스템](docs/SCREEN_SYSTEM.md), 일본어).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="왼쪽부터 프로젝터, 비디오 스크린, 모니터 블록" width="560">
+  <br>
+  <sub>왼쪽부터 프로젝터, 비디오 스크린, 모니터 블록</sub>
+</p>
+
 **B. 브라우저에서 내 동영상 변환하기 (설치 없음, 베타)**
 - [웹 변환기](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/)를 열고 동영상을 고른 뒤 *.mcaddon 만들기*를 누릅니다. Windows, Mac, Linux, Chromebook, 스마트폰에서 동작하며, 동영상은 브라우저 밖으로 나가지 않습니다.
 - 사진(정지된 블록 아트), 카메라로 찍은 영상, MagicaVoxel 애니메이션(`.vox`), 댄스가 딸린 MMD 모델(`.pmx` + `.vmd`)도 쓸 수 있습니다. 만든 뒤에는 Minecraft에서 어떻게 보일지 원본과 나란히 미리 볼 수 있습니다.
@@ -108,6 +128,12 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 - **웹 변환기**: 모델(텍스처 폴더가 딸린 `.pmx`)과 댄스(`.vmd`)로 블록 입체를 만듭니다.
 - **명령줄**: `convert_image_mode.py`(유리 케이스 인물), `scripts/render_mmd.py`(렌더링 동영상), `scripts/mmd_to_vox.py`(블록 입체). 자세한 내용은 [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md)(일본어)를 보세요.
 - 모델, 댄스, 노래는 각 제작자의 이용 약관이 허용하는 범위에서만 사용하세요. 쇼케이스는 Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)), CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu)의 댄스, 이 애드온을 위해 만든 음악을 사용합니다.
+
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="게임 내 녹화: 매끄러운 메시로 된 MMD 인물이 레드 카펫 위에서 춤추는 모습" width="480">
+  <br>
+  <sub>Windows 앱으로는 매끄러운 메시로 된 인물도 만들 수 있습니다(이미지 모드, 게임 내 녹화). 쇼케이스에는 들어 있지 않습니다</sub>
+</p>
 
 ## 🖼 이미지 모드
 
@@ -228,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - MIT 라이선스([LICENSE](LICENSE)).
 - Windows 앱에는 FFmpeg(GPLv3, gyan.dev 빌드)가 들어 있습니다. 라이선스와 소스를 받는 곳은 EXE 옆의 `ffmpeg-license/`에 있고, FFmpeg 소스는 릴리스에 첨부되어 있습니다.
-- 미리보기 영상: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- 미리보기 영상: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - 쇼케이스의 MMD: Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)). 애드온에는 모델 파일이 아니라 모델로 만든 결과물만 들어 있습니다. 댄스: CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu).

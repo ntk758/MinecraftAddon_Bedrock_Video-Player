@@ -28,6 +28,20 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/v6.48/cinema.gif" alt="Запись из игры: кинотеатр снаружи, затем экран, если смотреть с кресел" width="420">
+  <img src="docs/images/v6.48/live.gif" alt="Запись из игры: концертная сцена под открытым небом со светящимися арками показывает видео MMD" width="420">
+  <br>
+  <sub><b>Кинотеатр или концертная сцена под открытым небом одной командой</b> (записи из игры, Windows 11, Minecraft 1.26.71): <code>/badapple_img:stage cinema</code> и <code>/badapple_img:stage live</code> строят зал вокруг экрана, запускают ваше видео и переносят вас на место в зале</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/v6.48/projector.gif" alt="Запись из игры: блок «Проектор» показывает на стене видео из блоков" width="420">
+  <img src="docs/images/v6.48/monitor.png" alt="Блок «Монитор» на столе показывает реальную съёмку" width="420">
+  <br>
+  <sub><b>Блоки «Проектор» и «Монитор»</b> (снято в игре): проектор выводит видео из блоков на стену, на которую направлен, а монитор показывает видео на столе (режим изображений). Стена, стол и обстановка построены для съёмки</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/showcase/mmd_block_figure.gif" alt="Запись из игры: танец MMD в виде фигуры из настоящих блоков" height="200">
   <img src="docs/images/showcase/mmd_glass_case.gif" alt="Запись из игры: фигура MMD в витрине с орбитальной камерой" height="200">
   <img src="docs/images/showcase/mmd_rendered_video.gif" alt="Запись из игры: отрендеренное видео MMD с тенями и контурами" height="200">
@@ -69,6 +83,12 @@
 
 Ещё можно поставить блок **Видеоэкран** из творческого инвентаря (*Предметы*) и выбирать и запускать на нём видео без команд. До 16 экранов могут показывать каждый своё видео ([система экранов](docs/SCREEN_SYSTEM.md), на японском).
 
+<p align="center">
+  <img src="docs/images/v6.48/new_blocks.png" alt="Слева направо: блоки «Проектор», «Видеоэкран» и «Монитор»" width="560">
+  <br>
+  <sub>Слева направо: блоки «Проектор», «Видеоэкран» и «Монитор»</sub>
+</p>
+
 **B. Конвертируйте своё видео в браузере (без установки, бета)**
 - Откройте [веб-конвертер](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), выберите видео и нажмите *Создать .mcaddon*. Он работает на Windows, Mac, Linux, Chromebook и телефонах, а ваши видео не покидают браузер.
 - Подходят и картинки (статичный блочный арт), ролики с камеры, анимации MagicaVoxel (`.vox`) и модели MMD с танцем (`.pmx` + `.vmd`). После сборки можно посмотреть рядом с оригиналом, как это будет выглядеть в Minecraft.
@@ -108,6 +128,12 @@ sha256sum BlockVideoPlayer-vX.Y.Z-windows-x64.zip
 - **Веб-конвертер**: делает фигуру из блоков по модели (`.pmx` с папкой текстур) и танцу (`.vmd`).
 - **Командная строка**: `convert_image_mode.py` (фигура в витрине), `scripts/render_mmd.py` (отрендеренное видео), `scripts/mmd_to_vox.py` (фигура из блоков). Подробности в [docs/IMAGE_MODE.md](docs/IMAGE_MODE.md) (на японском).
 - Используйте модель, танец и песню только так, как разрешают условия их авторов. В демо-наборе использованы Alicia Solid (ニコニ立体ちゃん, [условия](https://3d.nicovideo.jp/alicia/rule.html)), танец из CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu) и музыка, написанная для этого аддона.
+
+<p align="center">
+  <img src="docs/images/v6.48/mmd.gif" alt="Запись из игры: фигура MMD с гладкой сеткой танцует на красной дорожке" width="480">
+  <br>
+  <sub>Приложение для Windows умеет делать и фигуру с гладкой сеткой (режим изображений, запись из игры). В демонстрационный набор она не входит</sub>
+</p>
 
 ## 🖼 Режим изображений
 
@@ -228,5 +254,5 @@ python build_standalone.py      # the Windows EXE
 
 - Лицензия MIT ([LICENSE](LICENSE)).
 - Приложение для Windows содержит FFmpeg (GPLv3, сборка gyan.dev). Лицензия и где взять исходный код — в `ffmpeg-license/` рядом с EXE; исходный код FFmpeg приложен к релизу.
-- Видео для превью: [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) и [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
+- Видео для превью: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) и [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD в демо-наборе: Alicia Solid (ニコニ立体ちゃん, [условия](https://3d.nicovideo.jp/alicia/rule.html)); в аддоне есть только то, что сделано из модели, а не сам файл модели. Танец: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).
