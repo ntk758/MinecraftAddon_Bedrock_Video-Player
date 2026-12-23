@@ -20,7 +20,8 @@ VIDEOS = [{"id": "demo", "title": "demo", "fps": 30, "frame_count": 300, "audio_
 
 MOCK = r"""
 export const log = { messages: [], sounds: [], commands: [], spawned: [], volumes: [], placed: [], spawnRotations: [], writes: [], cameras: [], playerMessages: [],
-                     soundPlaces: [], particles: [], scriptEvents: [] };
+                     soundPlaces: [], particles: [], scriptEvents: [], teleports: [], defaultSpawn: null };
+const tickingAreas = new Map();
 const dynamic = globalThis.__dynamic ?? (globalThis.__dynamic = new Map());
 const entities = globalThis.__entities ?? (globalThis.__entities = new Map());
 globalThis.__time ??= 1000;
@@ -32,7 +33,7 @@ const timeouts = [];
 // 購読は複数 (image_main.js とスクリーンブロックの image_screens.js の両方が聞く)
 let worldLoad = [];
 let entityLoad = [];
-let playerSpawn = null;
+let playerSpawn = [];
 // ブロック ("x,y,z" → { typeId, facing })。スクリーンブロックのテストが置く
 const blocks = globalThis.__blocks ?? (globalThis.__blocks = new Map());
 const FACING_NAMES = ["north", "east", "south", "west"];
@@ -47,6 +48,13 @@ class Entity {
   hasTag(tag) { return this.tags.has(tag); }
   getTags() { return [...this.tags]; }
   setProperty(name, value) {
+    if (name.endsWith(":scale")) {
+      // 小数のプロパティ (convert_image_mode.entity_json)。前の版で作ったパックには無い
+      if (globalThis.__noScale) throw new Error("unknown property");
+      if (!Number.isFinite(value) || value < 0.001 || value > 16) throw new Error("ArgumentOutOfBoundsError");
+      this.pending[name] = value;
+      return;
+    }
     if (!Number.isInteger(value)) throw new Error("not int");
     const [lo, hi] = name.endsWith(":state") ? [0, 2] : name.endsWith(":seq") ? [0, 1023] : [0, globalThis.__maxFrame ?? 299];
     if (value < lo || value > hi) throw new Error("ArgumentOutOfBoundsError");
@@ -75,8 +83,33 @@ const dimension = {
     if (typeId === "minecraft:air") blocks.delete(key);
     else blocks.set(key, { typeId });
   },
+  // 会場 (stage_runner.js): 世界の高さ・読み込み・箱ごとの置き方
+  heightRange: { min: -64, max: 320 },
+  isChunkLoaded: () => !globalThis.__chunksUnloaded,
+  getTopmostBlock: ({ x, z }) => ({ location: { x, y: 63, z } }),
+  containsBlock(volume) {
+    for (const key of blocks.keys()) {
+      const [x, y, z] = key.split(",").map(Number);
+      if (x >= volume.from.x && x <= volume.to.x && y >= volume.from.y && y <= volume.to.y && z >= volume.from.z && z <= volume.to.z) return true;
+    }
+    return false;
+  },
+  fillBlocks(volume, permutation) {
+    for (let x = volume.from.x; x <= volume.to.x; x++) {
+      for (let y = volume.from.y; y <= volume.to.y; y++) {
+        for (let z = volume.from.z; z <= volume.to.z; z++) this.setBlockPermutation({ x, y, z }, permutation);
+      }
+    }
+  },
+  setBlockPermutation({ x, y, z }, permutation) {
+    const key = `${x},${y},${z}`;
+    if (permutation.typeId === "minecraft:air") blocks.delete(key);
+    else blocks.set(key, { typeId: permutation.typeId, facing: FACING_NAMES.indexOf(permutation.states?.["minecraft:cardinal_direction"]) });
+  },
   spawnParticle(id, location, variables) { log.particles.push({ id, location, color: variables?.colors?.["variable.color"] ?? null }); },
 };
+export class BlockVolume { constructor(from, to) { this.from = from; this.to = to; } }
+export const BlockPermutation = { resolve: (typeId, states) => ({ typeId, states }) };
 export class MolangVariableMap {
   colors = {};
   setColorRGB(name, color) { this.colors[name] = color; }
@@ -89,6 +122,8 @@ const player = {
   getViewDirection: () => ({ x: 0, y: 0, z: -1 }), getRotation: () => ({ x: 0, y: 180 }),
   playSound(id, options) { log.sounds.push([globalThis.__time, id, globalThis.__now]); log.volumes.push(options?.volume ?? null);
     if (options?.location) log.soundPlaces.push({ id, location: options.location }); },
+  teleport(location, options) { log.teleports.push({ location, facing: options?.facingLocation ?? null }); this.location = location; },
+  isValid: true,
   // 見ているブロック (テストで globalThis.__lookAt に入れる)
   getBlockFromViewDirection: () => globalThis.__lookAt ?? undefined,
 };
@@ -96,11 +131,16 @@ export const world = {
   getAbsoluteTime: () => globalThis.__time,
   getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => (v === undefined ? dynamic.delete(k) : dynamic.set(k, v)),
   getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension,
+  setDefaultSpawnLocation: (location) => { log.defaultSpawn = location; },
+  tickingAreaManager: {
+    hasCapacity: () => true, getAllTickingAreas: () => [...tickingAreas.values()], removeTickingArea: (id) => { tickingAreas.delete(id); },
+    createTickingArea: (id, options) => { tickingAreas.set(id, { identifier: id, ...options }); return Promise.resolve(); },
+  },
   // globalThis.__gone: プレイヤーがワールドを出た (撮影用のカメラの後片付けの確かめ)
   getAllPlayers: () => (globalThis.__gone ? [] : [player]),
   sendMessage: (m) => log.messages.push(m.rawtext[0].translate + " " + JSON.stringify(m.rawtext[0].with ?? {})),
   afterEvents: { worldLoad: { subscribe: (h) => { worldLoad.push(h); } }, entityLoad: { subscribe: (h) => { entityLoad.push(h); } },
-                 playerSpawn: { subscribe: (h) => { playerSpawn = h; } },
+                 playerSpawn: { subscribe: (h) => { playerSpawn.push(h); } },
                  playerPlaceBlock: subscriber("playerPlaceBlock"), playerBreakBlock: subscriber("playerBreakBlock"),
                  itemUse: { subscribe: (h) => { globalThis.__itemUse = h; } } },
 };
@@ -112,6 +152,11 @@ export const system = {
     timeouts.push([0, () => globalThis.__script({ id, message })]);
   },
   runInterval: (f) => intervals.push(f), run: (f) => timeouts.push([0, f]), runTimeout: (f, t) => timeouts.push([t, f]),
+  // 仕事 (ジェネレータ) は 1 tick に 8 回進める
+  runJob(job) {
+    const step = () => { for (let i = 0; i < 8; i++) if (job.next().done) return; timeouts.push([0, step]); };
+    timeouts.push([0, step]);
+  },
   clearRun: (id) => { if (typeof id === "number" && intervals[id - 1]) intervals[id - 1] = () => {}; },
   afterEvents: { scriptEventReceive: { subscribe: (h) => { globalThis.__script = h; } } },
   // 独自のコマンドの登録を覚えておき、テストから引数つきで呼ぶ
@@ -125,12 +170,13 @@ export const CommandPermissionLevel = { GameDirectors: 1 };
 export const CustomCommandParamType = { String: "String", Float: "Float", Integer: "Integer", Enum: "Enum" };
 export const CustomCommandStatus = { Success: 0 };
 export function loadWorld() { for (const h of worldLoad) h(); }
-export function join() { playerSpawn?.({ player, initialSpawn: true }); }
+export function join() { for (const h of playerSpawn) h({ player, initialSpawn: true }); }
 // 死んで生き返った (initialSpawn: false)
-export function respawn() { playerSpawn?.({ player, initialSpawn: false }); }
+export function respawn() { for (const h of playerSpawn) h({ player, initialSpawn: false }); }
 export const playerEntity = player;
 // ワールドを開き直したときのように、スクリプトの登録を消す (dynamic property・時計・エンティティは残す)
-export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad.length = 0; entityLoad.length = 0; }
+export function resetScripts() { intervals.length = 0; timeouts.length = 0; worldLoad.length = 0; entityLoad.length = 0; playerSpawn.length = 0;
+  for (const name of Object.keys(after)) delete after[name]; }
 export function tick() {
   globalThis.__time++;
   globalThis.__now += globalThis.__tickMs ?? 50;
@@ -168,6 +214,8 @@ export function breakBlock(x, y, z) {
 export function powerBlock(x, y, z, powerLevel, previousPowerLevel) {
   component()?.onRedstoneUpdate?.({ block: dimension.getBlock({ x, y, z }), dimension, powerLevel, previousPowerLevel });
 }
+export function allBlocks() { return [...blocks].map(([key, b]) => [key, b.typeId, b.facing]); }
+export function areaNames() { return [...tickingAreas.keys()]; }
 export function lights() { return [...blocks].filter(([, b]) => b.typeId.startsWith("minecraft:light_block")).map(([key, b]) => [key, b.typeId]); }
 // ブロックだけを消す (イベントを取りこぼした: 爆発など)
 export function eraseBlock(x, y, z) { blocks.delete(`${x},${y},${z}`); }
@@ -176,15 +224,16 @@ export function eraseBlock(x, y, z) { blocks.delete(`${x},${y},${z}`); }
 # フォーム: 開いた中身を globalThis.__forms に残し、答えは globalThis.__answers の先頭から使う (無ければ閉じた扱い)
 MOCK_UI = r"""
 class Form {
-  constructor(kind) { this.kind = kind; this.buttons = []; this.sliders = []; globalThis.__forms ??= []; }
+  constructor(kind) { this.kind = kind; this.buttons = []; this.sliders = []; this.dropdowns = []; globalThis.__forms ??= []; }
   title(t) { this.titleText = t; return this; }
   body(b) { this.bodyText = b; return this; }
   button(label) { this.buttons.push(label.rawtext?.[0]?.translate ?? label.rawtext?.[0]?.text); return this; }
   slider(label, min, max, options) { this.sliders.push({ min, max, ...options }); return this; }
-  dropdown() { return this; }
+  dropdown(label, items) { this.dropdowns.push(items.length); return this; }
   toggle() { return this; }
   show() {
-    globalThis.__forms.push({ kind: this.kind, title: this.titleText?.translate ?? this.titleText?.rawtext?.[0]?.translate, buttons: this.buttons, sliders: this.sliders });
+    globalThis.__forms.push({ kind: this.kind, title: this.titleText?.translate ?? this.titleText?.rawtext?.[0]?.translate, buttons: this.buttons, sliders: this.sliders,
+                             dropdowns: this.dropdowns, body: this.bodyText?.rawtext ?? this.bodyText?.translate ?? null });
     const answer = (globalThis.__answers ?? []).shift();
     if (answer === undefined) return Promise.resolve({ canceled: true });
     // 負の数は、下から数えたボタン
@@ -214,7 +263,8 @@ async function load(n) {
   } else {
     mock.resetScripts();
   }
-  await import(`./image_main.js?v=${n}`);
+  // 開き直すたびに別の写し (g0・g1・…) を読む。同じファイルだと、image_main.js が import するスクリプトは読み直されない
+  await import(`./g${n}/image_main.js`);
   mock.loadWorld();
 }
 let generation = 0;
@@ -240,6 +290,7 @@ for (const step of steps) {
   }
   if (step.defs) out.push({ label: "defs", defs: Object.fromEntries(Object.entries(globalThis.__commands)
     .map(([k, v]) => [k, v.definition.optionalParameters.map((x) => x.type)])) });
+  if ("noScale" in step) globalThis.__noScale = step.noScale;
   if ("lookAt" in step) globalThis.__lookAt = step.lookAt;
   if (step.count) out.push({ label: step.count, screens: mock.screens().map((e) => e.typeId) });
   if (step.placeBlock) mock.placeBlock(...step.placeBlock);
@@ -247,12 +298,25 @@ for (const step of steps) {
   if (step.breakBlock) mock.breakBlock(...step.breakBlock);
   if (step.eraseBlock) mock.eraseBlock(...step.eraseBlock);
   if (step.powerBlock) mock.powerBlock(...step.powerBlock);
+  if (step.setBlock) globalThis.__blocks.set(step.setBlock.slice(0, 3).join(","), { typeId: step.setBlock[3] });
+  if (step.blocks) out.push({ label: step.blocks, blocks: mock.allBlocks(), areas: mock.areaNames() });
+  if ("y" in step) mock.playerEntity.location = { ...mock.playerEntity.location, y: step.y };
   if (step.lights) out.push({ label: step.lights, lights: mock.lights() });
+  // その人への知らせ until が出るまで (多くて max tick) 進める
+  if (step.until) {
+    for (let i = 0; i < (step.max ?? 400) && !mock.log.playerMessages.includes(step.until); i++) {
+      mock.tick();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
   // tick を進めながら、フォームの Promise と system.run を流す
   if (step.settle) for (let i = 0; i < step.settle; i++) { mock.tick(); await new Promise((r) => setTimeout(r, 0)); }
   if (step.entities) out.push({ label: step.entities, entities: mock.screens().map((e) => ({
     type: e.typeId, tags: e.getTags(), props: { ...e.properties }, location: e.location, loaded: e.loaded,
     yaw: e.rotation?.y ?? null })) });
+  // 保存されたスクリーンの記録 (id → 中身)
+  if (step.screens) out.push({ label: step.screens, values: Object.fromEntries([...globalThis.__dynamic]
+    .filter(([k]) => /:screen\.s\d+$/.test(k)).map(([k, v]) => [k.split("screen.")[1], JSON.parse(v)])) });
   if (step.dynamic) out.push({ label: step.dynamic, keys: [...globalThis.__dynamic.keys()].filter((k) => k.includes(":screen")) });
   if ("reload" in step) { generation++; globalThis.__time += step.reload; globalThis.__now += step.reload * 50; await load(generation); }
   if (step.state) out.push({ label: step.state, state: globalThis.__dynamic.get("bvpimg:image_state") });
@@ -269,31 +333,30 @@ process.stdout.write(JSON.stringify({ snaps: out, log: { ...mock.log, console: c
 # image_main.js と一緒に BP/scripts に入れるスクリプト (convert_image_mode.IMAGE_EXTRA_SCRIPTS と同じ)
 EXTRA_SCRIPTS = [ROOT / "image_mode" / "image_clock.js", ROOT / "image_mode" / "image_screens.js",
                  ROOT / "screen_system.js", ROOT / "screen_ui.js", ROOT / "playback_tuning.js", ROOT / "screen_events.js",
-                 ROOT / "screen_effects.js", ROOT / "screen_links.js"]
+                 ROOT / "screen_effects.js", ROOT / "screen_links.js", ROOT / "world_area.js", ROOT / "stage_runner.js",
+                 ROOT / "stage_builder.js", ROOT / "venue_shapes.js", ROOT / "venue_cinema.js", ROOT / "venue_live.js"]
 
 
-def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.js"):
-    """steps をモックで動かす。videos は動画の一覧、main は動かすスクリプト (時計の模擬が古い版と比べるのに使う)。"""
+def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.js", extra_videos_js=""):
+    """steps をモックで動かす。videos は動画の一覧、main は動かすスクリプト (時計の模擬が古い版と比べるのに使う)。
+    extra_videos_js は image_videos.js の終わりに足す行 (会場つきワールドの WORLD_STAGE など)。"""
     work = tmp_path / "work"
     (work / "node_modules" / "@minecraft" / "server").mkdir(parents=True)
-    shutil.copy(main, work / "image_main.js")
-    # image_main.js が import する撮影用のカメラの計算 (パックでも BP_image/scripts に並べて入れる)
-    shutil.copy(ROOT / "film_shots.js", work / "film_shots.js")
-    (work / "image_videos.js").write_text(
-        f'export const NAMESPACE = "bvpimg";\nexport const IMAGE_VIDEOS = {json.dumps(videos)};\n', encoding="utf-8")
     (work / "node_modules" / "@minecraft" / "server" / "index.js").write_text(MOCK, encoding="utf-8")
-    # image_main.js の "@minecraft/server" をモックへ向ける (読み込み直しで同じモジュールの状態を使うため)
-    main = (work / "image_main.js").read_text(encoding="utf-8")
-    main = main.replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"')
-    (work / "image_main.js").write_text(main.replace('from "@minecraft/server"', 'from "./mock_proxy.js"'), encoding="utf-8")
-    (work / "mock_ui.js").write_text(MOCK_UI, encoding="utf-8")
-    # image_main.js が import するほかのスクリプト (パックでも BP/scripts に並べて入れる)。同じくモックへ向ける
-    for source in EXTRA_SCRIPTS:
-        text = source.read_text(encoding="utf-8").replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"')
-        (work / source.name).write_text(text.replace('from "@minecraft/server"', 'from "./mock_proxy.js"'), encoding="utf-8")
-    (work / "mock_proxy.js").write_text(
-        "const m = globalThis.__mock;\nexport const { world, system, CommandPermissionLevel, CustomCommandParamType, "
-        "CustomCommandStatus, MolangVariableMap } = m;\n", encoding="utf-8")
+    # パックの BP/scripts に並ぶスクリプト。"@minecraft/server" はモックへ向ける (読み込み直しで同じモジュールの状態を使うため)
+    scripts = {source.name: source.read_text(encoding="utf-8").replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"')
+               .replace('from "@minecraft/server"', 'from "./mock_proxy.js"') for source in (*EXTRA_SCRIPTS, ROOT / "film_shots.js")}
+    scripts["image_main.js"] = main.read_text(encoding="utf-8").replace('from "@minecraft/server-ui"', 'from "./mock_ui.js"') \
+        .replace('from "@minecraft/server"', 'from "./mock_proxy.js"')
+    scripts["image_videos.js"] = f'export const NAMESPACE = "bvpimg";\nexport const IMAGE_VIDEOS = {json.dumps(videos)};\n{extra_videos_js}'
+    scripts["mock_ui.js"] = MOCK_UI
+    scripts["mock_proxy.js"] = ("const m = globalThis.__mock;\nexport const { world, system, CommandPermissionLevel, "
+                                "CustomCommandParamType, CustomCommandStatus, MolangVariableMap, BlockPermutation, BlockVolume } = m;\n")
+    for generation in range(1 + sum("reload" in step for step in steps)):
+        folder = work / f"g{generation}"
+        folder.mkdir()
+        for name, text in scripts.items():
+            (folder / name).write_text(text, encoding="utf-8")
     (work / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (work / "driver.mjs").write_text(DRIVER, encoding="utf-8")
     max_frame = max(video["frame_count"] for video in videos) - 1

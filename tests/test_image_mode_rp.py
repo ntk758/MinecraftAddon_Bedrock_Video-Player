@@ -88,13 +88,28 @@ def test_identifiers_match_spec(files):
     assert mats["c"] == {"default": "bvp_uv_anim"}
 
 
+def test_the_largest_picture_is_never_culled(files, video):
+    """4 倍にした絵の全部を覆う (ゲームは scripts.scale を範囲に掛けない。実機では、会場で絵の真ん中の 16x9 が視界から外れると
+    絵が全部消えた)。大きさを変えられない立体は、その板の大きさのまま。"""
+    root = Path(__file__).resolve().parent.parent
+    limits = re.search(r"DEFAULT_LIMITS = Object\.freeze\(\{[^}]*maxScale: (\d+)", (root / "screen_system.js").read_text(encoding="utf-8"))
+    assert rp.MAX_SCALE == int(limits.group(1)) == 4
+    for m in "ac":
+        desc = load(files, f"models/entity/screen_demo_{m}.geo.json")["minecraft:geometry"][0]["description"]
+        width, height, middle = desc["visible_bounds_width"], desc["visible_bounds_height"], desc["visible_bounds_offset"][1]
+        assert width >= 64  # 左右の端 (どの向きに立てても、範囲は幅と奥行きが同じ)
+        assert middle - height / 2 <= 0 and middle + height / 2 >= 36
+    turning = {**video, "views": 4, "screen_blocks": [16, 9]}
+    assert rp.visible_bounds(turning) == {"visible_bounds_width": 21, "visible_bounds_height": 21, "visible_bounds_offset": [0, 4.5, 0]}
+
+
 def test_geometry_description_covers_screen(files):
     for m in "ac":
         desc = load(files, f"models/entity/screen_demo_{m}.geo.json")["minecraft:geometry"][0]["description"]
         assert desc["texture_width"] == 2048 and desc["texture_height"] == 2048
         assert desc["visible_bounds_width"] >= 19  # 16x9 の対角 (約 18.4) 以上
         assert desc["visible_bounds_height"] >= 19
-        assert desc["visible_bounds_offset"] == [0, 4.5, 0]
+        assert desc["visible_bounds_offset"] == [0, 18, 0]
 
 
 def test_method_a_bones_and_visibility(files, video):

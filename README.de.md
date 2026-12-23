@@ -140,7 +140,7 @@ Der Ton wird in Stücken von 4 Sekunden abgespielt, daher kann es nach dem erneu
 - 🪄 **Trompe-l'oeil**: eine für dein Auge gemalte Figur, die von jedem Standpunkt aus massiv wirkt (stimmt für einen Betrachter).
 - 🕺 **MMD-Tänze** als Blockfigur, als Figur in der Glasvitrine oder als gerendertes Video.
 - 🖼 **Bildmodus**: flüssiges Video als Texturen mit bis zu 30 fps.
-- 📺 **Videobildschirm-Block**: Platziere bis zu 16 Bildschirme mit je eigenem Video, gesteuert am Bildschirm oder per Befehl.
+- 📺 **Videobildschirm-Block**: Platziere bis zu 16 Bildschirme mit je eigenem Video, gesteuert am Bildschirm oder per Befehl. Der Bildmodus hat außerdem einen **Monitor**-Block, einen Gaming-Monitor in Schreibtischgröße, der Videos in seinem Rahmen abspielt.
 - 🎚 **Redstone und Effekte**: Ein Videobildschirm kann abspielen, solange ein Redstone-Signal anliegt, den Raum in den Farben des Bildes beleuchten, Partikel abgeben und zu festen Zeiten im Video Befehle ausführen.
 - 🎬 **Kino und Live-Bühne**: Baue mit einem Befehl einen Saal um einen Bildschirm oder erstelle eine Weltdatei (`.mcworld`), in der er schon steht.
 - 🧭 **Fernbedienung**: Abspielen, Pause, Stopp, Springen, Lautstärke, nächstes und vorheriges Video, Videoliste.
@@ -191,6 +191,7 @@ Operatoren können diese Befehle verwenden (in einer Einzelspielerwelt bist das 
 | `/badapple_img:method a\|c` | Wechselt die Bildmethode (`a` ist der Standard) |
 | `/badapple_img:mmdcamera` | Schaut aus der MMD-Kamera; erneut ausführen zum Stoppen |
 | `/badapple_img:film [speed] [seconds]` | Filmt den Bildschirm mit vorgegebenen Kamerafahrten; erneut ausführen zum Stoppen |
+| `/badapple_img:stage cinema\|live [Video-ID]` | Baut vor dir ein Kino oder eine Live-Bühne und spielt das Video auf dem Bildschirm, bis zu 64 Blöcke breit vergrößert. Braucht offenen, ebenen Boden |
 
 Die alte Form `/scriptevent badapple:setup` funktioniert weiterhin, mit aktivierten Cheats.
 

@@ -39,10 +39,23 @@ METHODS = ("a", "c")
 VIEW_SIGN = 1
 FACE_SIGN = -1
 IMPOSTOR_MATERIAL = "entity_alphatest"
+# 画面の大きさの上限 (倍)。screen_system.js の DEFAULT_LIMITS.maxScale と同じ
+MAX_SCALE = 4
 
 
 def _views(video: dict) -> int:
     return int(video.get("views") or 1)
+
+
+def resizable(video: dict) -> bool:
+    """スクリーンブロック・モニター・会場に出せる平面の動画か (大きさのプロパティ <ns>:scale を持つ)。
+    image_mode/image_screens.js の supportedVideo と同じ見分け方。"""
+    return not video.get("glass") and _views(video) == 1 and not video.get("loop")
+
+
+def scale_script(namespace: str) -> str:
+    """画面の大きさ (scripts.scale)。プロパティ <ns>:scale は image_screens.js が書く。"""
+    return f"q.property('{namespace}:scale')"
 
 
 def _num(value):
@@ -90,6 +103,16 @@ def cell_origin(video: dict, cell: int) -> tuple:
     return (cell % video["cols"]) * step_x, (cell // video["cols"]) * step_y
 
 
+def visible_bounds(video: dict) -> dict:
+    """geometry の、画面外かどうかを判定する範囲 (ブロック)。外れると絵が全部消えるので、スクリーン全体を覆う大きさにする。
+    ゲームは scripts.scale をこの範囲に掛けないので、大きさを変えられる動画は一番大きい絵を覆う。"""
+    blocks_w, blocks_h = _screen_blocks(video)
+    scale = MAX_SCALE if resizable(video) else 1
+    size = math.ceil(math.hypot(blocks_w, blocks_h) * scale) + 2
+    return {"visible_bounds_width": size, "visible_bounds_height": size,
+            "visible_bounds_offset": [0, _num(blocks_h * scale / 2), 0]}
+
+
 def _plane_cube(video: dict, cell: int) -> dict:
     """スクリーン 1 枚分の板 (厚み 0 の直方体)。north の面だけにマス cell の UV を貼る。"""
     blocks_w, blocks_h = _screen_blocks(video)
@@ -109,9 +132,6 @@ def _plane_cube(video: dict, cell: int) -> dict:
 def geometry_json(video: dict, method: str, namespace: str) -> dict:
     """geometry.<ns>.screen_<id>_<m>。方式 a はマスの数だけボーン、方式 c はボーン 1 本。"""
     _check_method(method)
-    blocks_w, blocks_h = _screen_blocks(video)
-    # カリング (画面外と判定して描かない) されないよう、スクリーン全体を覆う大きさにする。単位はブロック
-    bounds = math.ceil(math.hypot(blocks_w, blocks_h)) + 2
     cells = video["cells_per_sheet"] if method == "a" else 1
     bones = [
         {"name": f"c{i}", "pivot": [0, 0, 0], "cubes": [_plane_cube(video, i)]}
@@ -129,9 +149,7 @@ def geometry_json(video: dict, method: str, namespace: str) -> dict:
                 "identifier": f"geometry.{namespace}.{_short_name(video, method)}",
                 "texture_width": video["sheet_width"],
                 "texture_height": video["sheet_height"],
-                "visible_bounds_width": bounds,
-                "visible_bounds_height": bounds,
-                "visible_bounds_offset": [0, _num(blocks_h / 2), 0],
+                **visible_bounds(video),
             },
             "bones": bones,
         }],
@@ -253,6 +271,8 @@ def client_entity_json(video: dict, method: str, namespace: str) -> dict:
     # 描かないことは実機で未確認)
     material = UV_ANIM_MATERIAL if method == "c" else "entity"
     scripts = {"pre_animation": pre_animation(video, namespace)}
+    if resizable(video):
+        scripts["scale"] = scale_script(namespace)
     description = {
         "identifier": entity_name(video, method, namespace),
         "materials": {"default": material},

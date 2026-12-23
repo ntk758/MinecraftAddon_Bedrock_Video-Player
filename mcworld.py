@@ -118,6 +118,31 @@ def _safe(name: str) -> bool:
     return not path.is_absolute() and ".." not in path.parts and "\\" not in name and ":" not in name
 
 
+def _has_flat_video(videos_js: bytes) -> bool:
+    """画像モードの動画の一覧に、会場で流せる平面の動画があるか。"""
+    from convert_image_mode import read_image_videos_js
+    from image_mode.rp import resizable
+
+    _namespace, videos = read_image_videos_js(videos_js.decode("utf-8"))
+    return any(resizable(video) for video in videos)
+
+
+def _venue_script(entries: dict[str, bytes], folders: list[str]) -> str | None:
+    """最初に入ったときの会場を建てるスクリプトの、動画の一覧のファイル (そこに会場の印を足す)。無ければ None。
+
+    両方のモードを入れたアドオンでも、建てるのは 1 つだけ。画像モードを先に選び、平面の動画が無ければブロックモード。
+    """
+    marker = b"VIDEO_MODULE.WORLD_STAGE"
+    for script, videos in (("image_screens.js", "image_videos.js"), ("main.js", "videos.js")):
+        for folder in folders:
+            path = f"{folder}scripts/{videos}"
+            if path not in entries or marker not in entries.get(f"{folder}scripts/{script}", b""):
+                continue
+            if videos == "videos.js" or _has_flat_video(entries[path]):
+                return path
+    return None
+
+
 def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: int | None = None) -> bytes:
     """.mcaddon (zip の bytes) から .mcworld (zip の bytes) を作る。会場はスクリーンブロックのあるアドオンだけ。"""
     if stage not in STAGES:
@@ -130,6 +155,9 @@ def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: i
     folders = sorted(path[:-len("manifest.json")] for path in entries if re.fullmatch(r"[^/]+/manifest\.json", path))
     if not folders:
         raise ValueError("アドオンの中に manifest.json がありません / no manifest.json in the add-on")
+    venue = _venue_script(entries, folders) if stage != "none" else None
+    if venue:
+        entries[venue] = entries[venue].rstrip() + f'\nexport const WORLD_STAGE = "{stage}";\n'.encode()
     files: dict[str, bytes] = {}
     enabled: dict[str, list] = {"behavior": [], "resource": []}
     engine = [1, 21, 0]
@@ -144,9 +172,6 @@ def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: i
         enabled[kind].append({"pack_id": header["uuid"], "version": header["version"]})
         inside = {path[len(folder):]: data for path, data in entries.items() if path.startswith(folder)}
         icon = icon or inside.get("pack_icon.png")
-        main = inside.get("scripts/main.js", b"")
-        if stage != "none" and b"VIDEO_MODULE.WORLD_STAGE" in main and "scripts/videos.js" in inside:
-            inside["scripts/videos.js"] = inside["scripts/videos.js"].rstrip() + f'\nexport const WORLD_STAGE = "{stage}";\n'.encode()
         files.update({target + path: data for path, data in inside.items()})
     for kind, packs in enabled.items():
         files[f"world_{kind}_packs.json"] = json.dumps(packs, indent=2).encode()

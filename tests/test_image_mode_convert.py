@@ -193,7 +193,10 @@ def test_entity_properties_match_frame_count(video, tmp_path):
         assert properties["bvpimg:state"]["range"] == [0, 2]
         assert properties["bvpimg:frame"]["range"] == [0, info["frame_count"] - 1]
         assert properties["bvpimg:seq"]["range"] == [0, 1023]
-        assert all(p["type"] == "int" and p["client_sync"] is True for p in properties.values())
+        # 大きさ (scale) だけ小数
+        assert {name: p["type"] for name, p in properties.items()} == {
+            "bvpimg:state": "int", "bvpimg:frame": "int", "bvpimg:seq": "int", "bvpimg:scale": "float"}
+        assert all(p["client_sync"] is True for p in properties.values())
         components = entity["minecraft:entity"]["components"]
         assert components["minecraft:physics"] == {"has_gravity": False, "has_collision": False}
         assert components["minecraft:pushable"]["is_pushable"] is False

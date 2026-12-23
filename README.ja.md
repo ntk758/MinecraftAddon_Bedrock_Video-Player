@@ -216,7 +216,8 @@ Minecraft Bedrock Edition（統合版）で、MP4 などの動画ファイルを
 - 🪄 **視点に合わせただまし絵**: 立体をブロックで置かず、見ている人の目の位置から見たとおりに床と壁に描く。歩き回ると描き直すので、どこから見ても人物が立って見える (正しく見えるのは 1 人。[詳しく](#7-3d-ホログラム再生))
 - 🧱 **まとめ置き描画**: 同じ色の変化を箱 (`fillBlocks`) や色ごとの座標リストにまとめて置き、API 呼び出しを 1 フレーム数百〜千回 → **数回〜数百回** に。キーフレームでも変わったブロックだけを置き直す。実機で置き方の速さを計る `bench` と、再生の実効 fps・遅れたフレーム・映像の遅れを表示する `stats` コマンド付き ([性能](docs/PERFORMANCE.md))
 - 🎚 **レッドストーンと演出**: ビデオスクリーンを、信号がある間だけ再生・画面の色に合わせて部屋を照らす・粒を出す・動画の決まった時刻にコマンドを実行する、の設定で地図の仕掛けにできる ([スクリーンのコマンド](docs/SCREEN_COMMANDS.md))
-- 🎬 **映画館とライブ会場**: 画面のまわりに会場をコマンド 1 つで建てる。会場入りのワールドのファイル (`.mcworld`) も作れる ([ワールドの出力](docs/WORLD_EXPORT.md))
+- 🖥 **モニターのブロック (画像モード)**: 机に置く大きさのゲーミングモニター。置いて使うと、枠の中で動画が流れる ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
+- 🎬 **映画館とライブ会場**: 画面のまわりに会場をコマンド 1 つで建てる (ブロックモードと画像モードのどちらでも)。会場入りのワールドのファイル (`.mcworld`) も作れる ([ワールドの出力](docs/WORLD_EXPORT.md))
 - 🧩 **ほかのアドオンから使う**: 自分のパックのスクリプトから動画を動かす部品 ([`packages/minecraft-video-engine`](packages/minecraft-video-engine/README.md))
 - 🎯 **かんたん設定**: 動画の縦横比に合わせた幅・高さをボタン 1 つで設定 (黒帯なし)、作る前に再生負荷の目安を表示、設定の誤りは項目ごとに説明
 - ⚡ **GPU 変換対応**: NVIDIA (CUDA)・AMD (ROCm / DirectML)・Intel (DirectML)。GPU が無くても CPU で変換可能
@@ -358,7 +359,7 @@ python video_player_gui.py
 | `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
 | `/badapple:myvolume [0-100]` | 自分に聞こえる動画の音量 (0〜100)。何も付けなければ今の値を出す (だれでも使える) |
 | `/badapple:quality auto\|low\|medium\|high\|off` | 近くの端末に合わせて再生の重さを変える。`auto` (既定) は、メモリの少ないスマートフォンやゲーム機が画面の 64 ブロック以内にいるときだけ、絵の描き直しを 1 秒に 5〜10 回までにする (音と時計はそのまま)。`off` は変えない |
-| `/badapple:stage cinema\|live [動画ID]` | 目の前に映画館かライブ会場を建てて、その画面で動画を再生する。平らで空いた所が要る ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| `/badapple:stage cinema\|live [動画ID]` | 目の前に映画館かライブ会場を建てて、その画面で動画を再生する。平らで空いた所が要る。画像モードは `/badapple_img:stage` で、画面を幅 64 ブロックまで自動で大きくする ([ワールドの出力](docs/WORLD_EXPORT.md)) |
 | `/badapple:sync` | 全員の音と映像をそろえ直し、サーバーの TPS と映像の遅れを出す。今の 10 秒の区切りの頭から鳴らし直すので、最大 10 秒戻る |
 | `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`・`cues`・`cuedel 番号`・`cueclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`・`cue "秒 コマンド"`・`redstone`・`ambient`・`particles`・`spatial`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
@@ -469,6 +470,8 @@ python build_standalone.py
 ├── screen_system.js / screen_ui.js   # Video Screen blocks: state, schedule, menus (block mode and image mode)
 ├── playback_tuning.js / screen_events.js / screen_effects.js / screen_links.js   # Device tuning, redstone and cues, light and particles
 ├── stage_builder.js / venue_*.js     # Plans of the cinema and the live venue
+├── stage_runner.js / world_area.js   # Builds a venue in the world (block mode and image mode)
+├── block_models.py            # Shapes and textures of the Video Screen, projector and monitor blocks
 ├── mcworld.py                 # .mcworld writer (level.dat, pack lists)
 ├── packages/minecraft-video-engine/  # Library for other add-ons (copied from the modules above by scripts/build_sdk.py)
 ├── manifest.json              # Behavior Pack manifest template
@@ -668,7 +671,7 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 
 | 段階 | 機能 | 今の状態 | 中身 |
 |---|---|---|---|
-| **A. すぐ遊べる** | 劇場キット | 実装済み (PC の実機で確認) | `/badapple:stage cinema\|live` で会場を建てる。会場入りの `.mcworld` も作れる ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| **A. すぐ遊べる** | 劇場キット | 実装済み (PC の実機で確認) | `/badapple:stage cinema\|live` (画像モードは `/badapple_img:stage`) で会場を建てる。会場入りの `.mcworld` も作れる ([ワールドの出力](docs/WORLD_EXPORT.md)) |
 | | 端末ごとの調整 | 実装済み (スマホ・ゲーム機は未確認) | `/badapple:quality` (近くの端末のメモリの段階で描き直しの回数を決める) と、軽いプリセット「スマホ・Switch」、画像モードの「両方の大きさ」 |
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
 | **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek …`・`screenset`・`screennear`・`screenall` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
@@ -709,7 +712,7 @@ This project is licensed under the [MIT License](LICENSE).
 すべての版の変更点は [CHANGELOG.md](CHANGELOG.md) にあります / Full history: [CHANGELOG.md](CHANGELOG.md).
 
 
-- **v6.48.0**: レッドストーンで動くビデオスクリーン、画面の色に合わせた光・粒・位置のある音、時刻のコマンド (cue)、端末に合わせた重さの調整 (`/badapple:quality`)、アメリカの有名な会場をモチーフにした映画館とライブ会場 (`/badapple:stage`)、会場入りのワールドのファイル (`.mcworld`)、作っている間の進捗バーと残り時間、ブラウザ版の編集の画面と速い変換。MMD のなめらかな三角形の人物で、服と髪がちぎれて見えたのを直しました。[変更点](CHANGELOG.md)
+- **v6.48.0**: レッドストーンで動くビデオスクリーン、画面の色に合わせた光・粒・位置のある音、時刻のコマンド (cue)、端末に合わせた重さの調整 (`/badapple:quality`)、アメリカの有名な会場をモチーフにした映画館とライブ会場 (`/badapple:stage`、画像モードは `/badapple_img:stage`)、投影台とプロジェクターの新しい形、画像モードのモニターのブロック、会場入りのワールドのファイル (`.mcworld`)、作っている間の進捗バーと残り時間、ブラウザ版の編集の画面と速い変換。MMD のなめらかな三角形の人物で、服と髪がちぎれて見えたのを直しました。[変更点](CHANGELOG.md)
 - **v6.47.0**: MMD の描いた動画と人物を GPU で速く作る (試験的。Windows 版の「GPU で速く作る」。EXE にも GPU の描き手を同梱)。減色を速くする設定 (`--palette-priority speed`)。Windows 版の窓を画面に収める (設定の欄をスクロール。高さ 1080 の画面で作るボタンが画面の外に出ていた)。Windows 版の「再生のしかた」に作った動画を全部出す・ブラウザ版で作る前に失敗したときに前のプレビューを消す・コマンドの接頭辞の長さを作り始める前に確かめる・だまし絵の背景の映像が無いときにアドオンを作るところで止める (#186・#193・#235・#236)。Windows 版のダイアログをメインの窓の上に開く。動画を選ばずに「字幕を選ぶ…」を押すと先頭の動画に付いていたのと、できたときの収録動画の数のずれを直す。
 - **v6.46.0**: プロジェクター (置いた向きの先の壁に画面を立てる)。画像モードにもビデオスクリーンのブロック。ビデオスクリーンの音を距離で小さく・人ごとの音量 (/<ns>:myvolume)。URL から動画を追加 (Windows 版・ブラウザ版)。ブラウザ版の画像モードを高画質で (選んだときだけ)。Windows 版に画像モードの設定と動作の報告。画像モードの stats に TPS。実機の確認の道具。
 - **v6.45.0**: MMD の人物をなめらかな三角形で出せるように (選んだときだけ、--figure-shape mesh)。ブラウザ版で音声だけのパックを作れるように。ビデオスクリーンのサバイバルのレシピ。Windows 版に FFmpeg 9.1 を同梱。README を 10 言語に。画像モードを正式な機能に。

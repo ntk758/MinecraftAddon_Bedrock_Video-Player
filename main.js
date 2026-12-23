@@ -52,8 +52,9 @@ import { BLOCK_COLORS } from "./block_colors.js";
 import { averageColor, soundPoint } from "./screen_effects.js";
 import { parseCue } from "./screen_events.js";
 import { ScreenLinks } from "./screen_links.js";
-import { STAGE_KINDS, splitBox, stagePlan, stagePosition } from "./stage_builder.js";
+import { StageRunner } from "./stage_runner.js";
 import { confirmProjection, showPersonalVolume, showScreenMenu } from "./screen_ui.js";
+import { SCAN_YIELD, addTickingAreas, boxIsLoaded, removeTickingAreasNamed, scanArea } from "./world_area.js";
 // </legacy:screen_imports>
 
 const EVENT_NAMESPACE = "badapple";
@@ -238,8 +239,6 @@ const COST_MODEL_KEY = `${EVENT_NAMESPACE}:cost_model`;
 const DEFAULT_COST_MODEL = { setBlock: 2.3, fillCall: 15, fillBlock: 0.55, listCall: 15, listBlock: 1.42 };
 // bench の結果を保存するのに必要な、1 方式あたりの合計時間 (ミリ秒)。短すぎると Date.now の 1 ms 単位の誤差が大きい
 const BENCH_MIN_TOTAL_MS = 5;
-// 常時読み込みの区画を 10x10 チャンクずつに分ける (このパックの枠に入りきらないとき、入る分だけでも登録できるように)
-const TICKING_AREA_CHUNKS_PER_SIDE = 10;
 // 盤面の比較 (変わったブロックを探す走査) をこの画素数ごとに区切って tick を跨ぐ
 const PIXELS_PER_SCAN_YIELD = 32768;
 // 何フレーム先の GOP を先読みするか
@@ -2510,16 +2509,6 @@ function ensureTickingArea(dimension, anchor, videoData) {
   return addTickingAreas(dimension, worldBoxOf(videoData, anchor), anchor.y, anchor.y, TICKING_AREA_NAME);
 }
 
-/** このパックの常時読み込みの区画のうち、名前が prefix で始まるものを外す。 */
-function removeTickingAreasNamed(prefix) {
-  const manager = world.tickingAreaManager;
-  try {
-    for (const area of manager.getAllTickingAreas()) {
-      if (String(area.identifier).startsWith(prefix)) manager.removeTickingArea(area.identifier);
-    }
-  } catch (e) { /* 何も無い */ }
-}
-
 /** 名前が prefix で始まる区画が 1 つでもあるか。 */
 function hasTickingAreaNamed(prefix) {
   try {
@@ -2527,44 +2516,6 @@ function hasTickingAreaNamed(prefix) {
   } catch (e) {
     return true;
   }
-}
-
-/**
- * box (x・z。y は y0〜y1) を 10x10 チャンクずつの区画 (名前は <name>_<番号>) にして登録する。このパックの枠に入る分だけ。
- * 戻り値: { added, needed }
- */
-function addTickingAreas(dimension, box, y0, y1, name) {
-  const manager = world.tickingAreaManager;
-  const chunk0X = Math.floor(box.x0 / 16);
-  const chunk0Z = Math.floor(box.z0 / 16);
-  const chunk1X = Math.floor(box.x1 / 16);
-  const chunk1Z = Math.floor(box.z1 / 16);
-  const step = TICKING_AREA_CHUNKS_PER_SIDE;
-  const areas = [];
-  for (let cz = chunk0Z; cz <= chunk1Z; cz += step) {
-    for (let cx = chunk0X; cx <= chunk1X; cx += step) {
-      const fromX = Math.max(box.x0, cx * 16);
-      const fromZ = Math.max(box.z0, cz * 16);
-      const toX = Math.min(box.x1, (cx + step) * 16 - 1);
-      const toZ = Math.min(box.z1, (cz + step) * 16 - 1);
-      areas.push([fromX, fromZ, toX, toZ]);
-    }
-  }
-  let added = 0;
-  for (const [index, [fromX, fromZ, toX, toZ]] of areas.entries()) {
-    const options = { dimension, from: { x: fromX, y: y0, z: fromZ }, to: { x: toX, y: y1, z: toZ } };
-    try {
-      if (!manager.hasCapacity(options)) continue;
-      // 戻り値の Promise は区画のチャンクがすべて読み込まれたら終わる。読み込みの完了は再生の前に isChunkLoaded で待つ
-      manager.createTickingArea(`${name}_${index}`, options).catch((e) => {
-        console.warn(`[${EVENT_NAMESPACE}] ticking area ${index} failed: ${e}`);
-      });
-      added++;
-    } catch (e) {
-      console.warn(`[${EVENT_NAMESPACE}] ticking area ${index} failed: ${e}`);
-    }
-  }
-  return { added, needed: areas.length };
 }
 
 /** 再生を始めるとき、常時読み込みの区画が無ければ (ワールドを開き直して消えたなど) 登録し直す。 */
@@ -3757,8 +3708,6 @@ const SCREEN_TICKING_PREFIX = "bvp_screen_";
 const SCREEN_AUDIO_RANGE = 48;
 // 拡大した画面の幅・高さの上限 (ブロック)
 const SCREEN_MAX_SIDE = 256;
-// 置く範囲を調べる・片付けるときに、この数のマスごとに tick を跨ぐ
-const SCREEN_SCAN_YIELD = 512;
 // 片付けられなかった範囲 (読み込まれていなかったなど) の一覧 (JSON の [{ dim, box }])
 const SCREEN_ORPHANS_KEY = `${EVENT_NAMESPACE}:screen_orphans`;
 const SCREEN_ORPHAN_RETRY_TICKS = 200;
@@ -3807,10 +3756,6 @@ function screenPaletteIds() {
   ids.delete("minecraft:air");
   screenPaletteIdsCache = ids;
   return ids;
-}
-
-function isAirBlock(block) {
-  return typeof block.isAir === "boolean" ? block.isAir : block.typeId === "minecraft:air";
 }
 
 /**
@@ -3964,91 +3909,16 @@ function screenScaleOptions(session, videoData) {
   return options;
 }
 
-/**
- * box の中を調べる (ジェネレータ。SCREEN_SCAN_YIELD マスごとに yield)。空気でないブロックがあれば置けない。ただし、
- * このスクリーンが前に置いた範囲 (ownedBoxes) の中の、動画のパレットのブロックは自分の画面なので置いてよい。
- * 置けなければ { reason, detail }、置ければ null。
- */
 // 置く範囲が読み込まれていないとき、常時読み込みに入れてから待つ長さと、調べ直す間隔 (tick)。コマンドの setup の待ち (10 秒) と同じ
 const SCREEN_LOAD_WAIT_TICKS = 200;
 const SCREEN_LOAD_RETRY_TICKS = 20;
 // 描き終わってから常時読み込みを外すまでの tick (続けて描くときに、外して入れ直さないように)
 const SCREEN_TICKING_GRACE_TICKS = 100;
 
-/**
- * box (x・z と y0) のチャンクがすべて読み込まれているか (チャンクごとに 1 マスを見る)。VideoPlayer.screenLoaded と同じく
- * isChunkLoaded で調べる (getBlock は読めても、置くときに「loaded and ticking でない」で失敗することがある)。
- */
-function boxIsLoaded(dimension, box) {
-  const probe = typeof dimension.isChunkLoaded === "function"
-    ? (at) => dimension.isChunkLoaded(at) : (at) => Boolean(dimension.getBlock(at));
-  const loc = { x: 0, y: box.y0, z: 0 };
-  for (let cz = Math.floor(box.z0 / 16); cz <= Math.floor(box.z1 / 16); cz++) {
-    for (let cx = Math.floor(box.x0 / 16); cx <= Math.floor(box.x1 / 16); cx++) {
-      loc.x = Math.min(Math.max(cx * 16, box.x0), box.x1);
-      loc.z = Math.min(Math.max(cz * 16, box.z0), box.z1);
-      try {
-        if (!probe(loc)) return false;
-      } catch (e) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function* scanScreenArea(dimension, box, ownedBoxes) {
+/** box に画面を置けるか (scanArea)。このスクリーンが前に置いた範囲 (ownedBoxes) の、動画のパレットのブロックは自分の画面なので置いてよい。 */
+function scanScreenArea(dimension, box, ownedBoxes) {
   const ids = screenPaletteIds();
-  const loc = { x: 0, y: 0, z: 0 };
-  let blocked = 0;
-  let first = null;
-  let n = 0;
-  for (let y = box.y0; y <= box.y1; y++) {
-    for (let x = box.x0; x <= box.x1; x++) {
-      for (let z = box.z0; z <= box.z1; z++) {
-        loc.x = x;
-        loc.y = y;
-        loc.z = z;
-        let block;
-        try {
-          block = dimension.getBlock(loc);
-        } catch (e) {
-          // 世界の外 (高さの範囲の外)
-          return { reason: "too_tall", detail: [box.y1 - box.y0 + 1] };
-        }
-        if (!block) return { reason: "not_loaded", detail: [x, y, z] };
-        if (!isAirBlock(block) && !(ids.has(block.typeId) && ownedBoxes.some((owned) => boxContains(owned, loc)))) {
-          blocked++;
-          if (!first) first = { x, y, z };
-        }
-        if (++n % SCREEN_SCAN_YIELD === 0) yield;
-      }
-    }
-  }
-  return blocked > 0 ? { reason: "blocked", detail: [first.x, first.y, first.z, blocked] } : null;
-}
-
-/**
- * 会場の範囲 (何十万〜何百万マス) が空いているかを調べる (ジェネレータ)。まず fillBlocks 1 回分の箱ごとに、空気でない
- * ブロックがあるかをゲームに聞き (containsBlock)、ある箱だけを 1 マスずつ調べる。戻り値は scanScreenArea と同じ。
- */
-function* scanVenueArea(dimension, bounds) {
-  const notAir = { excludeTypes: ["minecraft:air"] };
-  let blocked = null;
-  for (const piece of splitBox(bounds)) {
-    let empty = false;
-    try {
-      empty = !dimension.containsBlock(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), notAir);
-    } catch (e) { /* 読み込まれていないなど。1 マスずつ調べて理由を知らせる */ }
-    if (!empty) {
-      const problem = yield* scanScreenArea(dimension, piece, []);
-      if (problem && problem.reason !== "blocked") return problem;
-      if (problem && blocked) blocked.detail[3] += problem.detail[3];
-      else if (problem) blocked = problem;
-    }
-    yield;
-  }
-  return blocked;
+  return scanArea(dimension, box, (typeId, loc) => ids.has(typeId) && ownedBoxes.some((owned) => boxContains(owned, loc)));
 }
 
 /**
@@ -4085,7 +3955,7 @@ function* clearScreenArea(dimension, boxes, keep = null) {
               incomplete = true;
             }
           }
-          if (++n % SCREEN_SCAN_YIELD === 0) yield;
+          if (++n % SCAN_YIELD === 0) yield;
         }
       }
     }
@@ -4828,23 +4698,6 @@ function scaleForMedia(session, mediaId) {
   return options.filter((o) => o.scale <= session.scale).pop()?.scale ?? options[0].scale;
 }
 
-/** 大きさを変える (画面を用意し直して、同じ位置から続ける)。 */
-async function changeScreenScale(screenId, scale) {
-  const session = screenManager.get(screenId);
-  if (!session || !session.mediaId) return screenFail(session ? "no_media_selected" : "no_screen");
-  const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
-  const at = screenManager.rendererFor(session).position();
-  const result = await screenManager.setMedia(screenId, session.mediaId, { scale, keepPlaylist: true });
-  if (!result.ok) return result;
-  if (wasPlaying) {
-    const played = screenManager.play(screenId);
-    if (played.ok && at > 0) screenManager.seek(screenId, at);
-  } else if (at > 0) {
-    screenManager.seek(screenId, at);
-  }
-  return result;
-}
-
 /** 操作画面 (screen_ui.js) に渡すつなぎ。 */
 const screenUi = {
   tr,
@@ -4923,7 +4776,7 @@ const screenUi = {
         return withNotice(screenManager.setMedia(screenId, args[0], { scale: scaleForMedia(session, args[0]) }), "screen.ready", n, title);
       }
       case "scale":
-        return withNotice(changeScreenScale(screenId, args[0]), "screen.scale_set", n, args[0]);
+        return withNotice(screenManager.changeScale(screenId, args[0]), "screen.scale_set", n, args[0]);
       case "list_add":
         if (!session) return screenFail("no_screen");
         if (!isListedVideo(args[0])) return screenFail("no_media", [String(args[0])]);
@@ -5232,151 +5085,35 @@ function runScreenCommand(message, player, sourceBlock) {
   }
 }
 
-// ---- 会場 (stage_builder.js): スクリーンのまわりに映画館かライブの舞台を建て、動画を再生して、客席へ移す ----
-// /<接頭辞>:stage cinema|live [動画の ID] と、ワールドのファイル (mcworld.py。videos.js の WORLD_STAGE) に最初に入ったとき。
-// 建てる範囲が空気だけのときに限る (建物も地形も変えない)。建てたブロックは覚えない (片付けは自分でする)
-const WORLD_STAGE_KEY = `${EVENT_NAMESPACE}:world_stage`;
-const STAGE_TICKING_NAME = "bvp_stage";
-// 会場を置くとき、ここまで置いたら次へ譲る (ブロックの数。箱 1 個はブロック VENUE_FILL_COST 個分の手間と数える)
-const VENUE_FILL_YIELD = 4096;
-const VENUE_FILL_COST = 128;
-let stageBuilding = false;
-
-/** /<接頭辞>:stage の本体。 */
-function runStageCommand(message, player) {
-  const [kind, mediaId] = String(message ?? "").trim().split(/\s+/);
-  if (!STAGE_KINDS.includes(kind)) {
-    notifyPlayer(player, "stage.usage", EVENT_PREFIX);
-    return;
-  }
-  if (mediaId && !isListedVideo(mediaId)) {
-    notifyPlayer(player, "video_not_found", mediaId, EVENT_PREFIX);
-    return;
-  }
-  const at = player.location;
-  const feet = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
-  buildStage(kind, player, { mediaId, feet, facing: facingOf(player) });
-}
-
-/** ワールドのファイルに入れたアドオンなら、最初の 1 回だけ会場を建てる。 */
-function buildWorldStage(player) {
-  const kind = VIDEO_MODULE.WORLD_STAGE;
-  if (!STAGE_KINDS.includes(kind) || world.getDynamicProperty(WORLD_STAGE_KEY)) return;
-  const at = player.location;
-  const feet = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
-  try {
-    // 入った直後はまだ落ちている途中のことがあるので、地面の高さから決める
-    feet.y = player.dimension.getTopmostBlock(feet).location.y + 1;
-  } catch (e) { /* 読み込まれていなければ、立っている高さから */ }
-  buildStage(kind, player, {
-    feet, facing: 0,
-    built(viewer) {
-      world.setDynamicProperty(WORLD_STAGE_KEY, true);
-      world.setDefaultSpawnLocation(viewer);
-    },
-  });
-}
-
-/** 会場を建てる。建てられなければ理由を player に知らせ、何も置かない。 */
-function buildStage(kind, player, { mediaId, feet, facing, built = null }) {
-  if (stageBuilding) {
-    notifyPlayer(player, "stage.busy");
-    return;
-  }
-  const video = LISTED_VIDEOS.find((v) => (mediaId ? v.id === mediaId : !isAnamorphic(VIDEOS[v.id])));
-  if (!video) {
-    notifyPlayer(player, "no_videos");
-    return;
-  }
-  const videoData = VIDEOS[video.id];
-  const dimension = player.dimension;
-  const position = stagePosition(kind, videoData.width, feet, facing);
-  const layout = blockLayoutFor({ facing, position }, videoData, 1);
-  if (layout.error) {
-    screenUi.tell(player, screenFail(layout.error, layout.detail));
-    return;
-  }
-  const plan = stagePlan(kind, { facing, position, box: layout.box });
-  const { bounds } = plan;
-  const range = dimension.heightRange;
-  if (range && (bounds.y1 >= range.max || bounds.y0 < range.min)) {
-    notifyPlayer(player, "stage.too_tall", bounds.y1 - bounds.y0 + 1);
-    return;
-  }
-  if (screenManager.findOverlap(dimension.id, bounds)
-    || commandScreenBoxes().some(({ dimensionId, box }) => dimensionId === dimension.id && boxesIntersect(box, bounds))) {
-    notifyPlayer(player, "stage.overlaps");
-    return;
-  }
-  stageBuilding = true;
-  notifyPlayer(player, "stage.building");
-  addTickingAreas(dimension, bounds, bounds.y0, bounds.y1, STAGE_TICKING_NAME);
-  system.runJob((function* () {
-    let finished = false;
-    try {
-      const until = system.currentTick + SCREEN_LOAD_WAIT_TICKS;
-      while (!boxIsLoaded(dimension, bounds) && system.currentTick < until) yield;
-      const problem = yield* scanVenueArea(dimension, bounds);
-      if (problem) {
-        notifyPlayer(player, `stage.${problem.reason}`, ...problem.detail);
-        return;
-      }
-      // 置き始める前に全部調べる (このゲームに無いブロックがあっても、途中までの会場を残さない)
-      const permutations = plan.parts.map((part) => BlockPermutation.resolve(part.block, part.states));
-      let work = 0;
-      for (const [i, part] of plan.parts.entries()) {
-        const permutation = permutations[i];
-        for (const piece of splitBox(part)) {
-          dimension.fillBlocks(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), permutation);
-          // 飾りは小さい箱が何千個もあるので、何個かまとめて置いてから次へ
-          work += VENUE_FILL_COST + (piece.x1 - piece.x0 + 1) * (piece.y1 - piece.y0 + 1) * (piece.z1 - piece.z0 + 1);
-          if (work < VENUE_FILL_YIELD) continue;
-          work = 0;
-          yield;
-        }
-      }
-      const block = BlockPermutation.resolve(SCREEN_BLOCK_ID, { "minecraft:cardinal_direction": FACING_NAMES[facing] });
-      dimension.setBlockPermutation(position, block);
-      finished = true;
-    } catch (e) {
-      console.warn(`[${EVENT_NAMESPACE}] the venue was not finished: ${e}`);
-      notifyPlayer(player, "stage.failed", String(e));
-    } finally {
-      stageBuilding = false;
-      if (finished) system.run(() => openStage({ player, plan, dimension, position, facing, mediaId: video.id, built }));
-      else removeTickingAreasNamed(`${STAGE_TICKING_NAME}_`);
+// ---- 会場 (stage_runner.js): スクリーンのまわりに映画館かライブの舞台を建て、動画を再生して、客席へ移す ----
+const stageRunner = new StageRunner({
+  namespace: EVENT_NAMESPACE,
+  screenBlockId: SCREEN_BLOCK_ID,
+  manager: screenManager,
+  worldStage: VIDEO_MODULE.WORLD_STAGE,
+  facingOf,
+  notify: notifyPlayer,
+  tell: (player, result) => screenUi.tell(player, result),
+  choose(mediaId, player) {
+    if (mediaId && !isListedVideo(mediaId)) {
+      notifyPlayer(player, "video_not_found", mediaId, EVENT_PREFIX);
+      return null;
     }
-  })());
-}
-
-/** 建て終わった会場のスクリーンに動画を選んで再生し、見る人を客席へ移す。 */
-async function openStage({ player, plan, dimension, position, facing, mediaId, built }) {
-  try {
-    const created = screenManager.create({ dimensionId: dimension.id, position, facing, mountType: MOUNT_TYPES.BLOCK });
-    if (!created.ok) {
-      screenUi.tell(player, created);
-      return;
+    const video = LISTED_VIDEOS.find((v) => (mediaId ? v.id === mediaId : !isAnamorphic(VIDEOS[v.id])));
+    if (!video) {
+      notifyPlayer(player, "no_videos");
+      return null;
     }
-    const { screenId } = created.session;
-    screenManager.setOwner(screenId, player.id, player.name);
-    screenManager.setEffect(screenId, "ambient", true);
-    const ready = await screenManager.setMedia(screenId, mediaId, { scale: 1 });
-    const { x, y, z } = plan.viewer;
-    built?.({ x, y, z });
-    player.teleport({ x: x + 0.5, y, z: z + 0.5 }, { dimension, facingLocation: plan.lookAt });
-    const played = ready.ok ? screenManager.play(screenId) : ready;
-    if (played.ok) notifyPlayer(player, "stage.done", screenNumber(screenId));
-    else screenUi.tell(player, played);
-  } catch (e) {
-    console.warn(`[${EVENT_NAMESPACE}] the venue could not be opened: ${e}`);
-  } finally {
-    removeTickingAreasNamed(`${STAGE_TICKING_NAME}_`);
-  }
-}
+    return { id: video.id, width: VIDEOS[video.id].width, scale: 1 };
+  },
+  layout: (at, video) => blockLayoutFor(at, VIDEOS[video.id], video.scale),
+  otherBoxes: (dimensionId) => commandScreenBoxes().filter((screen) => screen.dimensionId === dimensionId).map((screen) => screen.box),
+  numberOf: screenNumber,
+});
 
 screenHooks = {
   runCommand: runScreenCommand,
-  stage: runStageCommand,
+  stage: (message, player) => stageRunner.command(message, player),
   tickSources: () => screenManager.tickSources(),
   everyTick: () => screenLinks.tick(),
   sync() {
@@ -5394,7 +5131,7 @@ screenHooks = {
   },
   onPlayerSpawn(player) {
     for (const renderer of screenManager.renderers.values()) renderer.vp?.playCurrentChunkFor(player);
-    whenTextsAreReady(player, () => buildWorldStage(player));
+    whenTextsAreReady(player, () => stageRunner.firstVisit(player));
   },
 };
 

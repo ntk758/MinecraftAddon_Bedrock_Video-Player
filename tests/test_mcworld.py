@@ -145,6 +145,68 @@ def test_a_combined_addon_keeps_all_four_packs(tmp_path):
     assert "resource_packs/pack1/manifest.json" in files
 
 
+def image_addon(path, **extra):
+    """画像モードだけの小さなアドオン。extra は動画の一覧に足す値 (glass など)。"""
+    import numpy as np
+
+    import convert_image_mode
+
+    frames = [np.full((36, 64, 3), 40 * i, np.uint8) for i in range(3)]
+    files, _report = convert_image_mode.build_files([{"id": "clip", "title": "Clip", "fps": 10, "frames": frames}], width=64, height=36,
+                                                    methods=["a"], namespace="demo_img", pack_name="Demo Image", log=lambda *_: None)
+    if extra:
+        name = "BP/scripts/image_videos.js"
+        namespace, videos = convert_image_mode.read_image_videos_js(files[name].decode("utf-8"))
+        files[name] = convert_image_mode.image_videos_js([{**videos[0], **extra}], namespace).encode("utf-8")
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return path
+
+
+def stages(files):
+    """会場の印のあるスクリプト → 会場。"""
+    found = {}
+    for name, data in files.items():
+        if name.endswith(("scripts/videos.js", "scripts/image_videos.js")):
+            for line in data.decode("utf-8").splitlines():
+                if line.startswith("export const WORLD_STAGE"):
+                    found[name.rsplit("/", 1)[1]] = line.split('"')[1]
+    return found
+
+
+def test_an_image_mode_addon_gets_a_venue_too(tmp_path):
+    import convert_image_mode
+
+    source = image_addon(tmp_path / "image.mcaddon")
+    files = names(mcworld.world_from_addon(source.read_bytes(), "Image", stage="live"))
+    assert stages(files) == {"image_videos.js": "live"}
+    # 動画の一覧は、足した後も前と同じに読める (次の版への直し・サブパックが読む)
+    before = zipfile.ZipFile(source).read("BP/scripts/image_videos.js").decode("utf-8")
+    after = files["behavior_packs/pack0/scripts/image_videos.js"].decode("utf-8")
+    assert convert_image_mode.read_image_videos_js(after) == convert_image_mode.read_image_videos_js(before)
+    assert "VIDEO_MODULE.WORLD_STAGE" in (ROOT / "image_mode" / "image_screens.js").read_text(encoding="utf-8")
+    assert stages(names(mcworld.world_from_addon(source.read_bytes(), "Image", stage="none"))) == {}
+
+
+@pytest.mark.parametrize("extra, expected", [({}, {"image_videos.js": "cinema"}), ({"glass": {"case": True}}, {"videos.js": "cinema"}),
+                                             ({"views": 8, "loop": True}, {"videos.js": "cinema"})])
+def test_only_one_mode_builds_the_first_venue(tmp_path, extra, expected):
+    # 両方のモードを入れたアドオンは画像モードが建てる。平面の動画が無ければ (MMD の人物など) ブロックモード
+    import convert_image_mode
+
+    blocks, image = addon(tmp_path), image_addon(tmp_path / "image.mcaddon", **extra)
+    combined = convert_image_mode.combine_addons(blocks, image, tmp_path / "both.mcaddon")
+    files = names(mcworld.world_from_addon(combined.read_bytes(), "Both", stage="cinema"))
+    assert stages(files) == expected
+
+
+def test_an_addon_with_only_figures_gets_a_plain_world(tmp_path):
+    source = image_addon(tmp_path / "image.mcaddon", glass={"case": True})
+    files = names(mcworld.world_from_addon(source.read_bytes(), "Figure", stage="cinema"))
+    assert stages(files) == {}
+
+
 def test_bad_files_are_refused(tmp_path):
     empty = io.BytesIO()
     with zipfile.ZipFile(empty, "w") as archive:

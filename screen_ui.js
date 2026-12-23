@@ -24,6 +24,8 @@ import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { PARTICLE_KINDS } from "./screen_effects.js";
 import { REDSTONE_MODES } from "./screen_events.js";
 
+// 動画を選ぶ画面の説明 (スクリーンブロックのほか)
+const LIBRARY_BODY = { projector: "screen.library.body_projector", monitor: "screen.library.body_monitor" };
 const ICONS = {
   play: "textures/items/emerald",
   pause: "textures/items/emerald",
@@ -179,8 +181,7 @@ export function showLibrary(player, screenId, ui, mode = "play") {
     return;
   }
   const form = new ActionFormData().title(ui.tr("screen.library.title"))
-    .body(ui.tr(mode === "add" ? "screen.playlist.add_body"
-      : s.mountType === "projector" ? "screen.library.body_projector" : "screen.library.body"));
+    .body(ui.tr(mode === "add" ? "screen.playlist.add_body" : LIBRARY_BODY[s.mountType] ?? "screen.library.body"));
   for (const item of items) {
     const rawtext = [{ text: item.title }];
     if (item.id === s.mediaId) rawtext.push({ text: " " }, ui.tr("screen.library.current"));

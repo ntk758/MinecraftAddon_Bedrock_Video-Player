@@ -23,7 +23,7 @@ export const STORAGE_VERSION = 1;
 export const PLAYBACK_STATES = Object.freeze({ IDLE: "idle", PLAYING: "playing", PAUSED: "paused", STOPPED: "stopped" });
 
 /** 設置方式。projector は将来 (Phase 4) のために値だけ決めておく。 */
-export const MOUNT_TYPES = Object.freeze({ BLOCK: "block", PROJECTOR: "projector" });
+export const MOUNT_TYPES = Object.freeze({ BLOCK: "block", PROJECTOR: "projector", MONITOR: "monitor" });
 
 /** 描画方式。 */
 export const RENDERER_TYPES = Object.freeze({ BLOCK: "block", IMAGE: "image" });
@@ -785,6 +785,20 @@ export class ScreenManager {
     if (!keepPlaylist) session.playlistIndex = -1;
     this.save(session);
     return { ok: true, session };
+  }
+
+  /** 大きさを変える (画面を用意し直して、同じ位置から続ける)。 */
+  async changeScale(screenId, scale) {
+    this.restore();
+    const session = this.registry.get(screenId);
+    if (!session?.mediaId) return fail(session ? "no_media_selected" : "no_screen");
+    const wasPlaying = session.playbackState === PLAYBACK_STATES.PLAYING;
+    const at = this.rendererFor(session).position();
+    const result = await this.setMedia(screenId, session.mediaId, { scale, keepPlaylist: true });
+    if (!result.ok) return result;
+    if (wasPlaying && !this.play(screenId).ok) return result;
+    if (at > 0) this.seek(screenId, at);
+    return result;
   }
 
   /** 再生する (止めた位置から。fromStart なら先頭から)。 */

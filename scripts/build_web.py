@@ -28,10 +28,10 @@ import fetch_cutout  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 # ブラウザ版が使う、リポジトリのファイル (ルートからの相対パス)
 APP_FILES = [
-    "convert.py", "conversion_profiles.py", "gui_i18n.py", "pack_builder.py", "pack_metadata.py", "legacy_target.py", "main.js",
+    "convert.py", "conversion_profiles.py", "gui_i18n.py", "pack_builder.py", "block_models.py", "pack_metadata.py", "legacy_target.py", "main.js",
     "subtitles.py", "mcworld.py",
     "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js", "playback_tuning.js", "screen_events.js", "screen_effects.js",
-    "screen_links.js", "block_colors.js", "stage_builder.js", "venue_shapes.js", "venue_cinema.js", "venue_live.js", "manifest.json",
+    "screen_links.js", "block_colors.js", "world_area.js", "stage_runner.js", "stage_builder.js", "venue_shapes.js", "venue_cinema.js", "venue_live.js", "manifest.json",
     *[str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "mvcodec").glob("*.py"))],
     # 画像モード (別のアドオン)。image_main.js は出来たアドオンの中身に入る
     "convert_image_mode.py", "image_mode/image_main.js", "image_mode/image_clock.js", "image_mode/image_screens.js",

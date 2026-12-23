@@ -146,7 +146,7 @@ Sound plays in 4-second chunks, so after reopening a world it can be silent unti
 - 🪄 **Trompe-l'oeil**: a figure painted for your eye that looks solid from wherever you stand (correct for one viewer).
 - 🕺 **MMD dances** as a block figure, a glass-case figure or a rendered video.
 - 🖼 **Image mode**: smooth video as textures at up to 30 fps.
-- 📺 **Video Screen block**: place up to 16 screens, each with its own video, controlled from the screen or by commands.
+- 📺 **Video Screen block**: place up to 16 screens, each with its own video, controlled from the screen or by commands. Image mode also has a **Monitor** block, a desk-sized gaming monitor that plays videos inside its frame.
 - 🎚 **Redstone and effects**: a Video Screen can play while it has a redstone signal, light the room in the colors of the picture, give off particles and run commands at set times in the video.
 - 🎬 **Cinema and live stage**: build a venue around a screen with one command, or make a world file (`.mcworld`) that already has one.
 - 🧭 **Remote control**: play, pause, stop, seek, volume, next and previous video, video list.
@@ -197,6 +197,7 @@ Operators can use these commands (in a single-player world, that is you). `badap
 | `/badapple_img:method a\|c` | Switch the frame method (`a` is the default) |
 | `/badapple_img:mmdcamera` | Watch from the MMD camera; run again to stop |
 | `/badapple_img:film [speed] [seconds]` | Film the screen with preset camera moves; run again to stop |
+| `/badapple_img:stage cinema\|live [video ID]` | Build a cinema or a live stage in front of you and play the video on its screen, enlarged up to 64 blocks wide. Needs open, flat ground |
 
 The old form `/scriptevent badapple:setup` still works, with cheats on.
 

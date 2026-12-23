@@ -140,7 +140,7 @@ El sonido se reproduce en fragmentos de 4 segundos, así que al volver a abrir u
 - 🪄 **Trampantojo**: una figura pintada para tu ojo que parece sólida desde donde estés (correcta para un solo espectador).
 - 🕺 **Bailes MMD** como figura de bloques, figura en vitrina o vídeo renderizado.
 - 🖼 **Modo imagen**: vídeo fluido como texturas hasta a 30 fps.
-- 📺 **Bloque Pantalla de vídeo**: coloca hasta 16 pantallas, cada una con su vídeo, controladas desde la pantalla o con comandos.
+- 📺 **Bloque Pantalla de vídeo**: coloca hasta 16 pantallas, cada una con su vídeo, controladas desde la pantalla o con comandos. El modo imagen tiene además un bloque **Monitor**, un monitor gaming de sobremesa que reproduce los vídeos dentro de su marco.
 - 🎚 **Redstone y efectos**: una Pantalla de vídeo puede reproducir mientras recibe una señal de redstone, iluminar la sala con los colores de la imagen, soltar partículas y ejecutar comandos en momentos concretos del vídeo.
 - 🎬 **Cine y escenario en vivo**: construye un recinto alrededor de una pantalla con un solo comando, o crea un archivo de mundo (`.mcworld`) que ya lo incluye.
 - 🧭 **Mando**: reproducir, pausar, detener, saltar, volumen, vídeo siguiente y anterior, lista de vídeos.
@@ -191,6 +191,7 @@ Los operadores pueden usar estos comandos (en un mundo de un solo jugador, eres 
 | `/badapple_img:method a\|c` | Cambia el método de fotogramas (`a` es el predeterminado) |
 | `/badapple_img:mmdcamera` | Mira desde la cámara MMD; ejecútalo otra vez para parar |
 | `/badapple_img:film [speed] [seconds]` | Graba la pantalla con movimientos de cámara predefinidos; ejecútalo otra vez para parar |
+| `/badapple_img:stage cinema\|live [ID del vídeo]` | Construye delante de ti un cine o un escenario en vivo y reproduce el vídeo en su pantalla, ampliado hasta 64 bloques de ancho. Necesita un terreno llano y despejado |
 
 La forma antigua `/scriptevent badapple:setup` sigue funcionando, con los trucos activados.
 

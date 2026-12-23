@@ -140,7 +140,7 @@ Le son est lu par morceaux de 4 secondes, donc après la réouverture d'un monde
 - 🪄 **Trompe-l'œil** : une figure peinte pour votre œil, qui paraît pleine d'où que vous la regardiez (exact pour un seul spectateur).
 - 🕺 **Danses MMD** en figurine en blocs, en figurine en vitrine ou en vidéo rendue.
 - 🖼 **Mode image** : une vidéo fluide en textures jusqu'à 30 fps.
-- 📺 **Bloc Écran vidéo** : placez jusqu'à 16 écrans, chacun avec sa propre vidéo, contrôlés depuis l'écran ou par commandes.
+- 📺 **Bloc Écran vidéo** : placez jusqu'à 16 écrans, chacun avec sa propre vidéo, contrôlés depuis l'écran ou par commandes. Le mode image a aussi un bloc **Moniteur**, un écran de PC gaming qui lit les vidéos dans son cadre.
 - 🎚 **Redstone et effets** : un Écran vidéo peut jouer tant qu'il reçoit un signal de redstone, éclairer la pièce aux couleurs de l'image, émettre des particules et lancer des commandes à des moments précis de la vidéo.
 - 🎬 **Cinéma et scène de concert** : construisez une salle autour d'un écran avec une seule commande, ou créez un fichier de monde (`.mcworld`) qui en contient déjà une.
 - 🧭 **Télécommande** : lecture, pause, arrêt, déplacement dans la vidéo, volume, vidéo suivante et précédente, liste des vidéos.
@@ -191,6 +191,7 @@ Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous).
 | `/badapple_img:method a\|c` | Change la méthode d'affichage des images (`a` par défaut) |
 | `/badapple_img:mmdcamera` | Regarde depuis la caméra MMD ; relancez pour arrêter |
 | `/badapple_img:film [speed] [seconds]` | Filme l'écran avec des mouvements de caméra prédéfinis ; relancez pour arrêter |
+| `/badapple_img:stage cinema\|live [ID de vidéo]` | Construit devant vous un cinéma ou une scène de concert et lit la vidéo sur son écran, agrandie jusqu'à 64 blocs de large. Il faut un terrain plat et dégagé |
 
 L'ancienne forme `/scriptevent badapple:setup` fonctionne toujours, avec les commandes de triche activées.
 

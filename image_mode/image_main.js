@@ -19,7 +19,7 @@ import { filmDuration, filmPose } from "./film_shots.js";
 // 時計と音声のチャンクの計算 (スクリーンブロックの画面 image_screens.js と同じ決まり)
 import { advancePlayMs, alignToChunk, chunkToPlay, clampFrame, frameAt } from "./image_clock.js";
 // スクリーンブロック (<名前空間>:video_screen) の画面。そちらのエンティティ (タグ付き) は、ここの片付けで消さない
-import { isBlockScreenEntity } from "./image_screens.js";
+import { isBlockScreenEntity, runStage } from "./image_screens.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -763,6 +763,7 @@ function runAction(action, args, player) {
     case "remote": showRemote(player); break;
     case "mmdcamera": toggleCamera(player); break;
     case "film": toggleFilm(player, args); break;
+    case "stage": runStage(args, player); break;
     default: break;
   }
 }
@@ -1023,6 +1024,7 @@ const COMMANDS = [
   // (実機 2026-11-23。/list も同じ警告が出るが、v6.33.0 から公開しているので名前は変えない)
   ["mmdcamera", "Watch from the MMD camera (run again to stop)", null],
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
+  ["stage", "Build a venue around a screen in front of you and play a video (cinema or live, then a video ID)", "text"],
 ];
 
 // String の引数は 1 語だけなので、setup face align のように並べられるよう、文字の引数は TEXT_WORDS 個まで受ける

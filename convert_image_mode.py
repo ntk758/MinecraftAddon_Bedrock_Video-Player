@@ -27,8 +27,8 @@ from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
 from image_mode.ambient import AmbientTrack
 from gui_i18n import LOCALES, addon_lang_files
-from image_mode.rp import LIGHTING_MODES, rp_files
-from pack_builder import (_language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
+from image_mode.rp import LIGHTING_MODES, resizable, rp_files, scale_script, visible_bounds
+from pack_builder import (IMAGE_BLOCK_KINDS, STAGE_SCRIPTS, _language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
                           with_spatial_sounds, write_file_atomic)
 from pack_metadata import version_text
 
@@ -48,10 +48,15 @@ IMAGE_EXTRA_SCRIPTS = {
     "screen_events.js": APP_DIR / "screen_events.js",
     "screen_effects.js": APP_DIR / "screen_effects.js",
     "screen_links.js": APP_DIR / "screen_links.js",
+    # 会場 (映画館・ライブの舞台)
+    **{name: APP_DIR / name for name in STAGE_SCRIPTS},
 }
 # リモコンの画面 (screen_ui.js) の文は、ブロックモードと同じ locales の addon.screen.* を bvp.screen.* として入れる
+# 会場の知らせ (addon.stage.* → bvp.stage.*) も同じ
 SCREEN_KEY_PREFIX = "addon.screen."
 SCREEN_LANG_PREFIX = "bvp.screen."
+STAGE_KEY_PREFIX = "addon.stage."
+STAGE_LANG_PREFIX = "bvp.stage."
 
 DEFAULT_NAMESPACE = "bvpimg"
 # 立体 (.vox) の既定の fps (ブロックモードの立体と同じ 10)
@@ -125,10 +130,11 @@ def lang_files(namespace: str | None = None) -> dict[str, str]:
     if namespace is None:
         return files
     screens = addon_lang_files(key_prefix=SCREEN_KEY_PREFIX, lang_prefix=SCREEN_LANG_PREFIX)
+    stages = addon_lang_files(key_prefix=STAGE_KEY_PREFIX, lang_prefix=STAGE_LANG_PREFIX)
     for path in list(files):
         if path.endswith(".lang"):
             language = _language_of_lang_file(path, None)
-            files[path] = files[path] + screens[path] + screen_block_lang_line(namespace, language, projector=False)
+            files[path] = files[path] + screens[path] + stages[path] + screen_block_lang_line(namespace, language, IMAGE_BLOCK_KINDS)
     return files
 
 
@@ -157,6 +163,10 @@ def default_id(path: Path, used: set[str]) -> str:
     return candidate
 
 
+# 画面の大きさ (image_screens.js が書き、クライアントの scripts.scale が読む)。モニターは 1 より小さく、会場は 1 より大きい
+SCALE_PROPERTY = {"type": "float", "range": [0.001, 16.0], "default": 1.0, "client_sync": True}
+
+
 def entity_json(video: dict, method: str, namespace: str) -> dict:
     """BP のエンティティ (画面)。動かない・落ちない・ぶつからない・押されない・ダメージを受けない・消えない。
 
@@ -164,6 +174,7 @@ def entity_json(video: dict, method: str, namespace: str) -> dict:
     client_sync でクライアントへ送り、リソースパック側の pre_animation がコマを計算する。
     """
     ns = namespace
+    size = {f"{ns}:scale": SCALE_PROPERTY} if resizable(video) else {}
     return {
         "format_version": "1.26.0",
         "minecraft:entity": {
@@ -178,6 +189,7 @@ def entity_json(video: dict, method: str, namespace: str) -> dict:
                     f"{ns}:frame": {"type": "int", "range": [0, max(video["frame_count"] - 1, 1)], "default": 0,
                                     "client_sync": True},
                     f"{ns}:seq": {"type": "int", "range": [0, 1023], "default": 0, "client_sync": True},
+                    **size,
                 },
             },
             "components": {
@@ -510,12 +522,36 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
     for name, source in IMAGE_EXTRA_SCRIPTS.items():
         put(f"BP/scripts/{name}", source.read_text(encoding="utf-8"))
-    # スクリーンブロック (プロジェクターは画像モードにはまだ無い)
-    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+    # スクリーンブロックとモニター (プロジェクターは画像モードにはまだ無い)
+    for path, content in screen_block_files(namespace, pack_name, IMAGE_BLOCK_KINDS).items():
         put(path, content)
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)
+
+
+def _add_scale(files: dict[str, bytes], namespace: str, videos: list[dict]) -> None:
+    """v6.47 までのパックの画面のエンティティに、大きさ (プロパティ <名前空間>:scale と scripts.scale) を足し、カリングの範囲を
+    一番大きい絵に合わせる。"""
+    for video in videos:
+        if not resizable(video):
+            continue
+        for method in video.get("methods") or ["a"]:
+            name = f"screen_{video['id']}_{method}"
+            for path, keys, extra in (
+                    (f"BP/entities/{name}.json", ("minecraft:entity", "description", "properties"), {f"{namespace}:scale": SCALE_PROPERTY}),
+                    (f"RP/entity/{name}.entity.json", ("minecraft:client_entity", "description", "scripts"), {"scale": scale_script(namespace)}),
+                    (f"RP/models/entity/{name}.geo.json", ("minecraft:geometry", 0, "description"), visible_bounds(video))):
+                if path not in files:
+                    continue
+                document = json.loads(files[path])
+                place = document
+                for key in keys:
+                    place = place[key]
+                if extra.items() <= place.items():
+                    continue
+                place.update(extra)
+                files[path] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
@@ -524,7 +560,7 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
     データ (シート・人物・音・一覧・サブパック) は同じ bytes のまま。UUID・名前空間・パック名・RP の subpacks は前のまま
     (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。"""
     files = dict(files)
-    namespace, _videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
+    namespace, videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
     old_bp = json.loads(files["BP/manifest.json"])
     old_rp = json.loads(files["RP/manifest.json"])
     pack_name = re.sub(r"\s+v\d+\.\d+\.\d+$", "", old_bp["header"]["name"])
@@ -544,10 +580,14 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
     files["BP/scripts/film_shots.js"] = FILM_SHOTS_SCRIPT.read_text(encoding="utf-8").encode("utf-8")
     for name, source in IMAGE_EXTRA_SCRIPTS.items():
         files[f"BP/scripts/{name}"] = source.read_text(encoding="utf-8").encode("utf-8")
-    for path, content in screen_block_files(namespace, pack_name, projector=False).items():
+    # v6.47 までのスクリーンブロックの絵 (立方体の横と上)
+    for side in ("side", "top"):
+        files.pop(f"RP/textures/blocks/{namespace}_video_screen_{side}.png", None)
+    for path, content in screen_block_files(namespace, pack_name, IMAGE_BLOCK_KINDS).items():
         files[path] = content.encode("utf-8") if isinstance(content, str) else content
     for relative, content in lang_files(namespace).items():
         files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
+    _add_scale(files, namespace, videos)
     sounds = "RP/sounds/sound_definitions.json"
     if sounds in files:
         document = json.loads(files[sounds])

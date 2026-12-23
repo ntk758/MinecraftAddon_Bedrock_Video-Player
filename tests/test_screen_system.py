@@ -56,6 +56,36 @@ def read_png(data):
     return width, height, depth, color
 
 
+def check_block_shape(z, block, terrain):
+    """ブロックの定義・形・絵が互いに合っている (名前の違い・足りないファイルは、ゲームではブロックが見えなくなる)。"""
+    components, name = block["components"], block["description"]["identifier"].split(":")[1]
+    # material_instances があるのに geometry が無いと、Minecraft は定義ごと読まない (PC の実機で見つけた)
+    shapes = {shape["description"]["identifier"]: shape for path in z.namelist() if path.startswith("RP/models/blocks/")
+              for shape in json.loads(z.read(path))["minecraft:geometry"]}
+    shape = shapes[components["minecraft:geometry"]]
+    used = {face["material_instance"] for bone in shape["bones"] for cube in bone["cubes"] for face in cube["uv"].values()
+            if "material_instance" in face}
+    instances = components["minecraft:material_instances"]
+    assert used <= set(instances) and "*" in instances
+    # 1 つのブロックの描き方は 1 種類 (混ざると、ゲームが定義をはじく)
+    assert len({instance["render_method"] for instance in instances.values()}) == 1
+    for instance in instances.values():
+        path = terrain["texture_data"][instance["texture"]]["textures"]
+        size = (shape["description"]["texture_width"], shape["description"]["texture_height"])
+        assert read_png(z.read(f"RP/{path}.png")) == (*size, 8, 6)
+    # 4 方向。投影台とモニターの手前は置いた人、プロジェクターのレンズは置いた人が見ていた方
+    turns = {re.search(r"== '(\w+)'", p["condition"]).group(1): p["components"]["minecraft:transformation"]["rotation"]
+             for p in block["permutations"]}
+    away = {"north": 0, "west": 90, "south": 180, "east": 270}
+    add = 0 if name == "projector" else 180
+    assert turns == {facing: [0, (angle + add) % 360, 0] for facing, angle in away.items()}
+    # 当たり判定と枠は、ゲームで許される範囲の中 (Microsoft の collision_box・selection_box)
+    for box in ("minecraft:collision_box", "minecraft:selection_box"):
+        low, size = components[box]["origin"], components[box]["size"]
+        assert all(-8 <= low[i] and low[i] + size[i] <= 8 for i in (0, 2)) and 0 <= low[1] and low[1] + size[1] <= 16
+    assert 0 <= components["minecraft:light_emission"] <= 15
+
+
 def test_the_addon_has_a_complete_screen_block():
     z = build()
     names = set(z.namelist())
@@ -69,15 +99,10 @@ def test_the_addon_has_a_complete_screen_block():
     assert "const SCREEN_BLOCK_ID = `${EVENT_NAMESPACE}:video_screen`;" in main
     assert 'const EVENT_NAMESPACE = "ns";' in main
     assert "ns:screen_controller" in components
-    # material_instances があるのに geometry が無いと、Minecraft は定義ごと読まない (PC の実機で見つけた)
-    assert components["minecraft:geometry"] == "minecraft:geometry.full_block"
     # テクスチャの参照先: material_instances の名前 → terrain_texture.json → PNG
     terrain = json.loads(z.read("RP/textures/terrain_texture.json"))
     assert terrain["texture_name"] == "atlas.terrain"
-    for instance in components["minecraft:material_instances"].values():
-        path = terrain["texture_data"][instance["texture"]]["textures"]
-        assert f"RP/{path}.png" in names
-        assert read_png(z.read(f"RP/{path}.png")) == (16, 16, 8, 6)
+    check_block_shape(z, block, terrain)
     # data モジュール (ブロックの定義を読ませる) があり、UUID はどれも別
     bp = json.loads(z.read("BP/manifest.json"))
     rp = json.loads(z.read("RP/manifest.json"))
@@ -107,12 +132,12 @@ def test_identifiers_do_not_collide_between_two_addons():
         ids += [*terrain["texture_data"]]
         for name in ("video_screen", "projector"):
             block = json.loads(z.read(f"BP/blocks/{name}.json"))["minecraft:block"]
-            ids.append(block["description"]["identifier"])
+            ids += [block["description"]["identifier"], block["components"]["minecraft:geometry"]]
         # カスタムコンポーネントは 2 つのブロックで共有する (アドオンごとに 1 つ)
         ids += sorted({k for name in ("video_screen", "projector")
                        for k in json.loads(z.read(f"BP/blocks/{name}.json"))["minecraft:block"]["components"]
                        if not k.startswith("minecraft:")})
-    # 1 つのアドオンに: テクスチャ 4・ブロック 2・コンポーネント 1
+    # 1 つのアドオンに: テクスチャ 2・ブロック 2・形 2・コンポーネント 1
     assert len(ids) == len(set(ids)) == 14
 
 
@@ -206,14 +231,10 @@ def test_the_addon_has_a_projector_block():
     assert description["traits"]["minecraft:placement_direction"]["enabled_states"] == ["minecraft:cardinal_direction"]
     # スクリーンブロックと同じカスタムコンポーネント (main.js が置く・使う・壊すを受ける)
     assert "ns:screen_controller" in components
-    assert components["minecraft:geometry"] == "minecraft:geometry.full_block"
     main = z.read("BP/scripts/main.js").decode("utf-8")
     assert "const PROJECTOR_BLOCK_ID = `${EVENT_NAMESPACE}:projector`;" in main
     terrain = json.loads(z.read("RP/textures/terrain_texture.json"))
-    for instance in components["minecraft:material_instances"].values():
-        path = terrain["texture_data"][instance["texture"]]["textures"]
-        assert f"RP/{path}.png" in names
-        assert read_png(z.read(f"RP/{path}.png")) == (16, 16, 8, 6)
+    check_block_shape(z, block, terrain)
     # スクリーンブロックのテクスチャも残っている (terrain_texture.json を上書きしていない)
     screen = json.loads(z.read("BP/blocks/video_screen.json"))["minecraft:block"]["components"]
     for instance in screen["minecraft:material_instances"].values():
@@ -234,7 +255,8 @@ def test_the_legacy_target_has_no_projector():
     assert "PROJECTOR_BLOCK_ID" not in z.read("BP/scripts/main.js").decode("utf-8")
 
 
-@pytest.mark.parametrize("make", [pack_builder.projector_block_recipe, pack_builder.screen_block_recipe])
+@pytest.mark.parametrize("make", [pack_builder.projector_block_recipe, pack_builder.screen_block_recipe,
+                                  pack_builder.monitor_block_recipe])
 def test_recipe_docstring_counts_match_the_pattern(make):
     """docstring の材料の数がレシピの並びと合う (プロジェクターは鉄 7 なのに 6 と書いてあった。#242)。"""
     shaped = make("bvp:x")["minecraft:recipe_shaped"]
