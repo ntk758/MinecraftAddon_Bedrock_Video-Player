@@ -21,7 +21,7 @@ def test_unit_tests(module):
     assert re.search(r"^(?:ℹ|#) fail 0$", result.stdout, re.M), result.stdout[-2000:]
 
 
-@pytest.mark.parametrize("module", MODULES)
+@pytest.mark.parametrize("module", MODULES + ("venue_shapes", "venue_cinema", "venue_live"))
 def test_modules_do_not_import_minecraft(module):
     text = (ROOT / f"{module}.js").read_text(encoding="utf-8")
     assert "@minecraft" not in text

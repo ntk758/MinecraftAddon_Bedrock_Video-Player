@@ -30,7 +30,8 @@ CODEC_SCRIPT = APP_DIR / "codec.js"
 # main.js と screen_system.js がいつも import するもの。旧版向けの出力にも入れる
 SHARED_SCRIPTS = ("screen_system.js", "film_shots.js", "playback_tuning.js", "screen_events.js", "screen_effects.js")
 # スクリーンブロックのときだけ import するもの (main.js の legacy:screen_imports の範囲)
-SCREEN_BLOCK_SCRIPTS = ("screen_ui.js", "screen_links.js", "block_colors.js", "stage_builder.js")
+SCREEN_BLOCK_SCRIPTS = ("screen_ui.js", "screen_links.js", "block_colors.js", "stage_builder.js", "venue_shapes.js", "venue_cinema.js",
+                        "venue_live.js")
 ADDON_SCRIPTS = ("main.js", "codec.js", *SHARED_SCRIPTS, *SCREEN_BLOCK_SCRIPTS)
 # main.js にこの印があれば、スクリーンブロック (BP/blocks・テクスチャ・ブロック名) も入れる。旧版向けの出力
 # (legacy_target.py) は印の範囲ごと消すので、ブロックも入れない (カスタムコンポーネント V2 は Script API 2.x から)

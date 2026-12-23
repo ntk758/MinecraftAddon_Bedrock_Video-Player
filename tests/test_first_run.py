@@ -17,18 +17,24 @@ def keys(out, key):
 
 
 def test_welcome_is_shown_once_and_not_after_setup(scene, tmp_path):
-    steps = [{"spawn": True}, {"spawn": True}, {"event": "badapple:setup"}]
+    steps = [{"spawn": True}, {"spawn": True}, {"run": 60}, {"event": "badapple:setup"}]
     out = drive(tmp_path / "a", {"demo": scene[0]}, steps)
     assert out["errors"] == []
     welcome = keys(out, "welcome")
     assert len(welcome) == 1 and "badapple:" in welcome[0] and '"to":"player"' in welcome[0]
     # 画面を置いた後のワールドでは、新しく入った人にも出さない
-    later = drive(tmp_path / "b", {"demo": scene[0]}, [{"event": "badapple:setup"}, {"spawn": True}])
+    later = drive(tmp_path / "b", {"demo": scene[0]}, [{"event": "badapple:setup"}, {"spawn": True}, {"run": 60}])
     assert keys(later, "welcome") == []
 
 
+def test_the_welcome_waits_until_the_texts_are_loaded(scene, tmp_path):
+    # 入った直後はリソースパックの文がまだ読まれていないことがあり、「bvp.welcome」のまま表示された (実機 2026-12-23)
+    out = drive(tmp_path / "a", {"demo": scene[0]}, [{"spawn": True}, {"run": 10}])
+    assert out["errors"] == [] and keys(out, "welcome") == []
+
+
 def test_respawning_does_not_repeat_the_welcome(scene, tmp_path):
-    out = drive(tmp_path / "a", {"demo": scene[0]}, [{"spawn": "respawn"}])
+    out = drive(tmp_path / "a", {"demo": scene[0]}, [{"spawn": "respawn"}, {"run": 60}])
     assert keys(out, "welcome") == []
 
 

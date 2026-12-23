@@ -169,6 +169,19 @@ export const dimension = {
     if (location.y < this.heightRange.min || location.y >= this.heightRange.max) throw new Error("LocationOutOfWorldBoundariesError");
     return blockAt(location);
   },
+  // Dimension.containsBlock(volume, filter): filter に合うブロックが 1 つでもあれば true。読み込まれていない所があれば例外
+  containsBlock({ from, to }, { excludeTypes = [], includeTypes = null }) {
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          if (options.unloadedZ !== undefined && z >= options.unloadedZ) throw new Error("UnloadedChunksError");
+          const type = board.get(`${x},${y},${z}`) ?? "minecraft:air";
+          if (!excludeTypes.includes(type) && (!includeTypes || includeTypes.includes(type))) return true;
+        }
+      }
+    }
+    return false;
+  },
   // Script API 2.4.0
   isChunkLoaded(location) {
     return !(options.unloadedZ !== undefined && location.z >= options.unloadedZ);

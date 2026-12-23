@@ -217,5 +217,5 @@ export const FRAME_DATA = {
 | レッドストーン・時刻のコマンド・スクリプトイベント | `redstoneAction`・`CueRunner`・`eventMessage` (計算だけ) | `screen_events.js` |
 | 光・粒・位置のある音 | 色と明るさ、置く場所 (計算だけ)。色はブロックモードが `block_colors.js`、画像モードが変換で作る `ambient` の列 (`image_mode/ambient.py`) | `screen_effects.js` |
 | 上の 3 つと Minecraft のつなぎ | `ScreenLinks` (API は引数で受け、両方のモードで使う) | `screen_links.js` |
-| 会場 | 部品の並びを計算し、`main.js` が建てる ([docs/WORLD_EXPORT.md](docs/WORLD_EXPORT.md)) | `stage_builder.js`、`mcworld.py` |
+| 会場 | 部品の並びを計算し、`main.js` が建てる ([docs/WORLD_EXPORT.md](docs/WORLD_EXPORT.md)) | `stage_builder.js`、`venue_cinema.js`、`venue_live.js`、`venue_shapes.js`、`mcworld.py` |
 | ほかのアドオン向けの部品 | 上のファイルを `scripts/build_sdk.py` が写す | `packages/minecraft-video-engine/` |

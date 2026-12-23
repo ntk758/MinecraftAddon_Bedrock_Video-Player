@@ -45,13 +45,30 @@ def test_the_command_builds_a_venue_and_plays_the_video(scene, tmp_path, kind):
     assert record["media"] == "a" and record["state"] == "playing" and record["ambient"] is True
     # プレイヤー (0, 64, 100) が見ている北に、地面より下を使わずに建つ
     assert place[2] < 100 and min(y for _x, y, _z in blocks) == 64
-    assert "minecraft:sea_lantern" in blocks.values() or kind == "cinema"
+    assert ("minecraft:shroomlight" if kind == "live" else "minecraft:mangrove_stairs") in blocks.values()
     # 客席に移る。画面の方を向く
     [move] = out["teleports"]
     assert move["location"]["z"] > place[2] and move["facing"]["z"] == pytest.approx(place[2] + 0.5)
     # 建て終わったら、常時読み込みは会場の分を外す
     assert not any("bvp_stage" in name for name in out["tickingAreas"])
     assert_texts_are_translated(out)
+
+
+@pytest.mark.parametrize("kind", ["cinema", "live"])
+def test_the_files_of_the_venues_are_in_every_build(kind):
+    # アドオン (EXE も pack_builder を使う)・ブラウザ版のどちらにも入る
+    import pack_builder
+    for name in (f"venue_{kind}.js", "venue_shapes.js", "stage_builder.js"):
+        assert name in pack_builder.ADDON_SCRIPTS
+        assert f'"{name}"' in (ROOT / "scripts" / "build_web.py").read_text(encoding="utf-8")
+
+
+def test_a_large_venue_is_not_built_one_box_per_tick(scene, tmp_path):
+    # 会場は 1000〜5000 個の箱でできている。1 tick に 1 個ずつでは何分もかかる
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [cmd("stage", "live"), {"runUntil": "bvp.stage.done", "max": 200}, {"run": 5}])
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.stage.done")) == 1
 
 
 @pytest.mark.parametrize("kind", ["cinema", "live"])
@@ -65,7 +82,7 @@ def test_every_block_of_the_venue_exists_in_the_game(scene, tmp_path, kind):
 
 def test_nothing_is_left_behind_when_a_block_is_unknown(scene, tmp_path):
     path, _ = scene
-    steps = [{"unknownBlocks": ["minecraft:iron_bars"]}, cmd("stage", "live"), {"runUntil": "bvp.stage.failed", "max": 900},
+    steps = [{"unknownBlocks": ["minecraft:iron_bars", "minecraft:spruce_leaves"]}, cmd("stage", "live"), {"runUntil": "bvp.stage.failed", "max": 900},
              {"run": 5}]
     out = drive(tmp_path / "addon", {"a": path}, steps)
     assert world_of(out) == {}
@@ -109,6 +126,12 @@ def test_the_world_file_builds_it_once_on_the_first_visit(scene, tmp_path):
     assert len(out["teleports"]) == 1 and len(screens(out, "second")) == 1
     # 次からは会場の客席に出る
     assert out["defaultSpawn"] == {k: int(v // 1) for k, v in out["teleports"][0]["location"].items()}
+
+
+def test_the_world_file_waits_until_the_texts_are_loaded(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [{"spawn": True}, {"run": 10}], prepare=world_with("cinema"))
+    assert out["errors"] == [] and messages_with(out, "bvp.stage.building") == []
 
 
 def test_an_ordinary_addon_builds_nothing_on_joining(scene, tmp_path):

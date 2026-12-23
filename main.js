@@ -196,6 +196,8 @@ const AUDIO_CHUNK_SECONDS = 10;
 const LATE_JOIN_AUDIO_SECONDS = 1;
 // ワールドに入ったときの案内を出したプレイヤーの印 (プレイヤーごとに 1 回)
 const WELCOMED_KEY = `${EVENT_NAMESPACE}:welcomed`;
+// ワールドに入ってから最初の文を出すまで
+const FIRST_MESSAGE_TICKS = 40;
 // 手順書の本を渡したプレイヤーの印 (最初の setup で 1 回だけ渡す。guide でいつでももう 1 冊もらえる)
 const GUIDE_GIVEN_KEY = `${EVENT_NAMESPACE}:guide_given`;
 // setup の確認 (置く前に枠を見せる) で、枠を描き直す間隔 (tick) と、一度に出す粒の数の上限
@@ -3343,8 +3345,19 @@ world.afterEvents.playerSpawn.subscribe((event) => {
   } catch (e) {
     return;
   }
-  notifyPlayer(player, "welcome", EVENT_PREFIX);
+  whenTextsAreReady(player, () => notifyPlayer(player, "welcome", EVENT_PREFIX));
 });
+
+/**
+ * 入ったばかりの player に文を出す処理 say を、少し待ってから行う。入った直後のクライアントは、リソースパックの文を
+ * まだ読んでいないことがあり、「bvp.welcome」のようなキーがそのまま表示された (実機 1.26.71、2026-12-23)。
+ */
+function whenTextsAreReady(player, say) {
+  system.runTimeout(() => {
+    // 待つ間に抜けた (Script API 1.x では isValid は関数)
+    if ((typeof player.isValid === "function" ? player.isValid() : player.isValid) !== false) say();
+  }, FIRST_MESSAGE_TICKS);
+}
 
 // プレイヤーの権限 (PlayerPermissionLevel.Operator)。enum を import すると、無い版の Script API で読み込めないので数で比べる
 const OPERATOR_PERMISSION_LEVEL = 2;
@@ -4013,6 +4026,29 @@ function* scanScreenArea(dimension, box, ownedBoxes) {
     }
   }
   return blocked > 0 ? { reason: "blocked", detail: [first.x, first.y, first.z, blocked] } : null;
+}
+
+/**
+ * 会場の範囲 (何十万〜何百万マス) が空いているかを調べる (ジェネレータ)。まず fillBlocks 1 回分の箱ごとに、空気でない
+ * ブロックがあるかをゲームに聞き (containsBlock)、ある箱だけを 1 マスずつ調べる。戻り値は scanScreenArea と同じ。
+ */
+function* scanVenueArea(dimension, bounds) {
+  const notAir = { excludeTypes: ["minecraft:air"] };
+  let blocked = null;
+  for (const piece of splitBox(bounds)) {
+    let empty = false;
+    try {
+      empty = !dimension.containsBlock(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), notAir);
+    } catch (e) { /* 読み込まれていないなど。1 マスずつ調べて理由を知らせる */ }
+    if (!empty) {
+      const problem = yield* scanScreenArea(dimension, piece, []);
+      if (problem && problem.reason !== "blocked") return problem;
+      if (problem && blocked) blocked.detail[3] += problem.detail[3];
+      else if (problem) blocked = problem;
+    }
+    yield;
+  }
+  return blocked;
 }
 
 /**
@@ -5201,6 +5237,9 @@ function runScreenCommand(message, player, sourceBlock) {
 // 建てる範囲が空気だけのときに限る (建物も地形も変えない)。建てたブロックは覚えない (片付けは自分でする)
 const WORLD_STAGE_KEY = `${EVENT_NAMESPACE}:world_stage`;
 const STAGE_TICKING_NAME = "bvp_stage";
+// 会場を置くとき、ここまで置いたら次へ譲る (ブロックの数。箱 1 個はブロック VENUE_FILL_COST 個分の手間と数える)
+const VENUE_FILL_YIELD = 4096;
+const VENUE_FILL_COST = 128;
 let stageBuilding = false;
 
 /** /<接頭辞>:stage の本体。 */
@@ -5277,17 +5316,22 @@ function buildStage(kind, player, { mediaId, feet, facing, built = null }) {
     try {
       const until = system.currentTick + SCREEN_LOAD_WAIT_TICKS;
       while (!boxIsLoaded(dimension, bounds) && system.currentTick < until) yield;
-      const problem = yield* scanScreenArea(dimension, bounds, []);
+      const problem = yield* scanVenueArea(dimension, bounds);
       if (problem) {
         notifyPlayer(player, `stage.${problem.reason}`, ...problem.detail);
         return;
       }
       // 置き始める前に全部調べる (このゲームに無いブロックがあっても、途中までの会場を残さない)
       const permutations = plan.parts.map((part) => BlockPermutation.resolve(part.block, part.states));
+      let work = 0;
       for (const [i, part] of plan.parts.entries()) {
         const permutation = permutations[i];
         for (const piece of splitBox(part)) {
           dimension.fillBlocks(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), permutation);
+          // 飾りは小さい箱が何千個もあるので、何個かまとめて置いてから次へ
+          work += VENUE_FILL_COST + (piece.x1 - piece.x0 + 1) * (piece.y1 - piece.y0 + 1) * (piece.z1 - piece.z0 + 1);
+          if (work < VENUE_FILL_YIELD) continue;
+          work = 0;
           yield;
         }
       }
@@ -5350,7 +5394,7 @@ screenHooks = {
   },
   onPlayerSpawn(player) {
     for (const renderer of screenManager.renderers.values()) renderer.vp?.playCurrentChunkFor(player);
-    buildWorldStage(player);
+    whenTextsAreReady(player, () => buildWorldStage(player));
   },
 };
 

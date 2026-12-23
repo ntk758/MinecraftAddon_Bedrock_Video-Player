@@ -468,7 +468,7 @@ python build_standalone.py
 ├── codec.js                   # Minecraft-independent decoder shared by main.js and Node tests
 ├── screen_system.js / screen_ui.js   # Video Screen blocks: state, schedule, menus (block mode and image mode)
 ├── playback_tuning.js / screen_events.js / screen_effects.js / screen_links.js   # Device tuning, redstone and cues, light and particles
-├── stage_builder.js           # Plans of the cinema and the live stage
+├── stage_builder.js / venue_*.js     # Plans of the cinema and the live venue
 ├── mcworld.py                 # .mcworld writer (level.dat, pack lists)
 ├── packages/minecraft-video-engine/  # Library for other add-ons (copied from the modules above by scripts/build_sdk.py)
 ├── manifest.json              # Behavior Pack manifest template
