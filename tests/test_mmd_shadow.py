@@ -3,6 +3,7 @@
 形は自分で組んだ箱 (地面の板と宙に浮く立方体)。材質の描画の印 (PMX の 0x02 地面影・0x04 影を落とす・0x08 影を受ける) は
 このファイルの中で付ける (人形のフィクスチャは印が 0 なので使わない)。
 """
+import dataclasses
 import math
 import shutil
 import sys
@@ -301,8 +302,9 @@ def test_video_job_defaults_and_fingerprint_follow_the_shadow_settings(tmp_path)
     assert base.self_shadow is True and base.ground_shadow is True and base.shadow_quality == "standard"
     reference = mmd_video.job_fingerprint(base)
     for change in ({"self_shadow": False}, {"ground_shadow": False}, {"shadow_quality": "high"}):
-        assert mmd_video.job_fingerprint(_job(tmp_path, **change)) != reference, change
-    assert mmd_video.job_fingerprint(_job(tmp_path)) == reference
+        # 同じファイルのまま、設定だけを変える (書き直すと、秒の変わり目でファイルの時刻も変わる)
+        assert mmd_video.job_fingerprint(dataclasses.replace(base, **change)) != reference, change
+    assert mmd_video.job_fingerprint(dataclasses.replace(base)) == reference
 
 
 def test_render_video_passes_the_shadow_settings_to_the_workers(tmp_path, monkeypatch):
