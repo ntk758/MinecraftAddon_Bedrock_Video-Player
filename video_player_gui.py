@@ -2326,6 +2326,7 @@ class PackBuilderApp(tk.Tk):
                 # ブロックモードの動画が 1 本も無い (MMD の人物だけ) なら、画像モードのアドオンだけを作る
                 block_needed = bool(videos)
                 video_index_entries = []
+                image_output = None
                 notes.video = None
                 if block_needed:
                     notes.begin("assemble")
@@ -2396,16 +2397,21 @@ class PackBuilderApp(tk.Tk):
             # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)。
             # 数も並べた動画の数にする (前は一覧の行の数で、2D 版・動画に描いた MMD・一覧に出さない背景の映像とずれていた)
             guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
-            world = self._build_world(output, pack_name)
+            extra = []
+            if image_output and block_needed:
+                # 両方のモードを作ったときは、画像モードのファイルとコマンドも出す (1 つにまとめたら、まとめたファイル)
+                file = image_output if image_output.exists() else output
+                extra.append(self.tr("build.image_done", output=file, ns=f"{namespace}{IMAGE_NAMESPACE_SUFFIX}",
+                                     mib=f"{file.stat().st_size / 1024 / 1024:.1f}"))
+            world, world_made = self._build_world(output, pack_name)
             shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
-            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids, "world": self.building_world}
+            self.building_guide = {"namespace": guide_namespace, "ids": shown_ids, "extra": extra + [world] * world_made}
             text = self.tr("build.success", output=output, videos=", ".join(shown_ids), count=len(shown_ids),
                            ns=guide_namespace)
             if failures:
                 text += "\n" + self.tr("build.some_failed", count=len(failures),
                                        ids=", ".join(video_id for video_id, _ in failures))
-            if world:
-                text += "\n" + world
+            text = "\n".join([text, *extra, *([world] if world else [])])
             self.messages.put(("success", text))
         except BuildCancelled:
             self.messages.put(("cancelled", self.tr("build.cancelled")))
@@ -2455,21 +2461,19 @@ class PackBuilderApp(tk.Tk):
         notes.end("clip")
         return clip
 
-    def _build_world(self, output: Path, pack_name: str) -> str:
+    def _build_world(self, output: Path, pack_name: str) -> tuple[str, bool]:
         """選んでいれば、できたアドオンの隣にワールドのファイル (.mcworld) を作る。失敗してもアドオンはそのまま。
 
-        できたときの知らせに足す 1 行 (作れなかったときは理由、選んでいなければ空) を返す。作れたときの行は
-        building_world にも入れ、「再生のしかた」に出す (前は処理ログの途中に出るだけだった)。"""
-        self.building_world = ""
+        (できたときの知らせに足す 1 行、作れたか) を返す。作れなかったときの行は理由、選んでいなければ空。作れたときの行は
+        「再生のしかた」にも出す (前は処理ログの途中に出るだけだった)。"""
         choice = getattr(self, "world_key", DEFAULT_WORLD)
         if choice == DEFAULT_WORLD:
-            return ""
+            return "", False
         try:
             world = mcworld.write_world(output, name=pack_name, stage=choice)
         except Exception as failure:  # noqa: BLE001
-            return self.tr("build.world_failed", error=str(failure))
-        self.building_world = self.tr("build.world_done", output=world)
-        return self.building_world
+            return self.tr("build.world_failed", error=str(failure)), False
+        return self.tr("build.world_done", output=world), True
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""
@@ -2740,8 +2744,7 @@ class PackBuilderApp(tk.Tk):
             namespace, video_ids = self.namespace_var.get().strip() or "badapple", self.video_ids()
         commands = "\n".join("  " + command for command in play_commands(namespace, video_ids or ["<ID>"]))
         text = self.tr("after.guide", output=self.last_output or "", commands=commands, ns=namespace)
-        world = (guide or {}).get("world")
-        return f"{text}\n{world}" if world else text
+        return "\n".join([text, *(guide or {}).get("extra", [])])
 
     def open_output_folder(self) -> None:
         from gui_wizard import open_folder

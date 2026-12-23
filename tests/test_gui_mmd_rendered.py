@@ -156,6 +156,22 @@ def test_an_image_only_build_reports_why_it_failed(tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("combine", [False, True])
+def test_a_build_with_both_modes_tells_both_commands(tmp_path, combine):
+    """ブロックモードと画像モードの両方を作ったら、画像モードのコマンドも知らせと案内に出す (前は処理ログの途中だけ)。"""
+    output = tmp_path / "out.mcaddon"
+    app = Headless()
+    app.image_combine_var = _Var(combine)
+    (kind, text), log = build(app, [entry(tmp_path, figure=True, rendered=False, block=True)], output)
+    assert kind == "success", log
+    app.last_output, app.last_guide = output, app.building_guide
+    file = output if combine else tmp_path / f"out{gui.IMAGE_MODE_SUFFIX}.mcaddon"
+    for shown in (text, gui.PackBuilderApp.play_guide_text(app)):
+        assert "/badapple:setup" in shown and "/badapple_img:setup" in shown and str(file) in shown
+    assert file.is_file()
+
+
+@needs_ffmpeg
 def test_a_still_image_is_left_out_of_image_mode_and_the_rest_is_built(tmp_path):
     """前は画像モードの変換が 1 枚の画像を読めず、「動画の長さを読めませんでした」で画像モードのアドオン全体が
     作れなかった (ブラウザ版は作れる)。画像は画像モードから外して知らせ、動画は入れる (リリース前の QA)。
