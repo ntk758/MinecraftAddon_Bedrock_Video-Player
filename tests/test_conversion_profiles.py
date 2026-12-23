@@ -86,3 +86,9 @@ def test_the_tables_are_the_single_source():
     assert gui.DEFAULT_PALETTE == conversion_profiles.PROFILES["recommended"]["palette"]
     assert gui.DEFAULT_DITHER == conversion_profiles.PROFILES["recommended"]["dither_method"]
     assert (convert.WIDTH, convert.HEIGHT) == (64, 64)
+
+
+def test_there_is_a_preset_for_small_devices():
+    """スマートフォンと Switch 向け。選ばなければ、既定の出力は変わらない。"""
+    assert conversion_profiles.QUALITY_PRESETS["mobile"] == (64, 36, 10)
+    assert conversion_profiles.DEFAULT_PRESET == "high" and conversion_profiles.QUALITY_PRESETS["high"] == (128, 128, 10)

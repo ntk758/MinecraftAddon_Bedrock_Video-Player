@@ -119,6 +119,9 @@ def test_windows_app_adds_the_flat_version(tmp_path):
         def _write_previews(self, *args):
             return gui.PackBuilderApp._write_previews(self, *args)
 
+        def _build_world(self, *args):
+            return gui.PackBuilderApp._build_world(self, *args)
+
     app = Headless()
     output = tmp_path / "pair.mcaddon"
     gui.PackBuilderApp._build_pack(app, [{"file_path": str(video), "video_id": "clip", "thumb_sec": 0}], output,

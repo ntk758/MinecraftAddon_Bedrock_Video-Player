@@ -8,6 +8,7 @@
 動きベクトルを持たないブロックは前フレームのまま。予測との違いは通常の RLE ランで送る。
 """
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 MV_BLOCK = 8
 MV_RANGE = 4
@@ -76,6 +77,61 @@ class _Shifter:
         return np.not_equal(shifted, cur2d, out=out)
 
 
+_LOW7, _TOP, _ONES = (np.uint64(int(byte * 8, 16)) for byte in ("7f", "80", "01"))
+
+
+def _block_costs(prev2d, cur2d, candidates):
+    """候補ごとの、8×8 のブロックで一致しない画素の数 (候補, 行, 列)。番号が 1 バイトに収まらないときは None。
+
+    8 画素を uint64 の 1 つの数にして、一致しない画素をまとめて数える (画素ごとに比べるより数倍速い)。
+    画面の外にはみ出すブロックの部分は数えない。"""
+    low, high = min(prev2d.min(), cur2d.min()), max(prev2d.max(), cur2d.max())
+    if high - low > 255:  # 下の 1 バイトだけを比べるので、違う番号が同じ値になる
+        return None
+    height, width = cur2d.shape
+    rows, cols = -(-height // 8), -(-width // 8)
+    margin = max(max(abs(dx), abs(dy)) for dx, dy in candidates)
+    right, bottom = cols * 8 - width, rows * 8 - height
+    padded = np.pad(prev2d.astype(np.uint8), ((margin, margin + bottom), (margin, margin + right)), mode="edge")
+    target = np.zeros((rows * 8, cols * 8), np.uint8)
+    target[:height, :width] = cur2d
+    target = target.view(np.uint64)
+    inside = None
+    if right or bottom:
+        inside = np.zeros((rows * 8, cols * 8), np.uint8)
+        inside[:height, :width] = 1
+        inside = inside.view(np.uint64)
+
+    costs = np.empty((len(candidates), rows, cols), dtype=np.int32)
+    columns = {}
+    for k, (dx, dy) in enumerate(candidates):
+        columns.setdefault(dx, []).append((dy, k))
+    for dx, members in columns.items():
+        # 横のずれが同じ候補は、ずらした絵を 1 回だけ写し、縦のずれは行の切り出しで済ませる
+        shifted = np.ascontiguousarray(padded[:, margin + dx:margin + dx + cols * 8]).view(np.uint64)
+        first = min(dy for dy, _k in members)
+        window = shifted[margin + first:margin + max(dy for dy, _k in members) + rows * 8]
+        views = sliding_window_view(window, rows * 8, axis=0).transpose(0, 2, 1)
+        different = views[[dy - first for dy, _k in members]] if len(members) < len(views) else views
+        different = different ^ target
+        # 0 でないバイトを 1 にする
+        marks = different & _LOW7
+        marks += _LOW7
+        marks |= different
+        marks &= _TOP
+        marks >>= np.uint64(7)
+        if inside is not None:
+            marks &= inside
+        marks = marks.reshape(len(members), rows, 8, cols)
+        half = marks[:, :, :4] + marks[:, :, 4:]
+        half = half[:, :, :2] + half[:, :, 2:]
+        total = half[:, :, 0] + half[:, :, 1]
+        total *= _ONES  # 8 つのバイトの和が一番上のバイトに出る (多くても 64)
+        order = [k for dy, k in members] if len(members) < len(views) else [k for _dy, k in sorted(members)]
+        costs[order] = total >> np.uint64(56)
+    return costs
+
+
 def estimate_global_motion(prev2d, cur2d, search_range=GLOBAL_SEARCH_RANGE):
     """縮小画像で画面全体の動き (カメラのパンなど) を 1 本だけ探す。縮小しない解像度なら None。"""
     height, width = cur2d.shape
@@ -83,6 +139,12 @@ def estimate_global_motion(prev2d, cur2d, search_range=GLOBAL_SEARCH_RANGE):
     if factor == 1:
         return None
     small_cur = cur2d[::factor, ::factor]
+    span = range(-search_range, search_range + 1)
+    candidates = [(dx, dy) for dy in span for dx in span]
+    costs = _block_costs(prev2d[::factor, ::factor], small_cur, candidates)
+    if costs is not None:
+        dx, dy = candidates[int(costs.sum(axis=(1, 2)).argmin())]
+        return dx * factor, dy * factor
     shifter = _Shifter(prev2d[::factor, ::factor], search_range)
     mismatch = np.empty(small_cur.shape, dtype=bool)
     best, best_cost = (0, 0), None
@@ -111,14 +173,17 @@ def estimate_motion(prev, cur, width, height, block=MV_BLOCK, search_range=MV_RA
     global_vector = estimate_global_motion(prev2d, cur2d)
     candidates = candidate_vectors(search_range, global_vector, vector_limit(width, height, search_range))
 
-    costs = np.empty((len(candidates), len(row_starts), len(col_starts)), dtype=np.int32)
-    shifter = _Shifter(prev2d, max(max(abs(dx), abs(dy)) for dx, dy in candidates))
-    mismatch = np.empty(cur2d.shape, dtype=bool)
-    for k, (dx, dy) in enumerate(candidates):
-        shifter.mismatch(cur2d, dx, dy, mismatch)
-        # 行方向は小さな整数型で足してから int32 で列方向に足す (ブロックの 1 列は最大 MV_BLOCK 画素)
-        rows = np.add.reduceat(mismatch.view(np.uint8), row_starts, axis=0, dtype=np.uint8 if block < 256 else np.int32)
-        costs[k] = np.add.reduceat(rows, col_starts, axis=1, dtype=np.int32)
+    costs = _block_costs(prev2d, cur2d, candidates) if block == 8 else None
+    if costs is None:
+        costs = np.empty((len(candidates), len(row_starts), len(col_starts)), dtype=np.int32)
+        shifter = _Shifter(prev2d, max(max(abs(dx), abs(dy)) for dx, dy in candidates))
+        mismatch = np.empty(cur2d.shape, dtype=bool)
+        for k, (dx, dy) in enumerate(candidates):
+            shifter.mismatch(cur2d, dx, dy, mismatch)
+            # 行方向は小さな整数型で足してから int32 で列方向に足す (ブロックの 1 列は最大 MV_BLOCK 画素)
+            rows = np.add.reduceat(mismatch.view(np.uint8), row_starts, axis=0,
+                                   dtype=np.uint8 if block < 256 else np.int32)
+            costs[k] = np.add.reduceat(rows, col_starts, axis=1, dtype=np.int32)
 
     best_k = costs.argmin(axis=0)
     best_cost = np.take_along_axis(costs, best_k[None], axis=0)[0]

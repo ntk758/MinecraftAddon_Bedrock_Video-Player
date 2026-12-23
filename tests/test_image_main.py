@@ -19,7 +19,8 @@ VIDEOS = [{"id": "demo", "title": "demo", "fps": 30, "frame_count": 300, "audio_
            "screen_blocks": [16, 9], "methods": ["a"], "width": 256, "height": 144}]
 
 MOCK = r"""
-export const log = { messages: [], sounds: [], commands: [], spawned: [], volumes: [], placed: [], spawnRotations: [], writes: [], cameras: [], playerMessages: [] };
+export const log = { messages: [], sounds: [], commands: [], spawned: [], volumes: [], placed: [], spawnRotations: [], writes: [], cameras: [], playerMessages: [],
+                     soundPlaces: [], particles: [], scriptEvents: [] };
 const dynamic = globalThis.__dynamic ?? (globalThis.__dynamic = new Map());
 const entities = globalThis.__entities ?? (globalThis.__entities = new Map());
 globalThis.__time ??= 1000;
@@ -66,17 +67,28 @@ const dimension = {
     && (!families || families.includes("bvp_screen")) && (!tags || tags.every((t) => e.tags.has(t)))); },
   getBlock(location) {
     const b = blocks.get(`${location.x},${location.y},${location.z}`);
-    return { typeId: b?.typeId ?? "minecraft:air", location, dimension,
+    return { typeId: b?.typeId ?? "minecraft:air", isAir: !b, location, dimension,
              permutation: { getState: (name) => (name === "minecraft:cardinal_direction" ? FACING_NAMES[b?.facing ?? 0] : undefined) } };
   },
+  setBlockType(location, typeId) {
+    const key = `${location.x},${location.y},${location.z}`;
+    if (typeId === "minecraft:air") blocks.delete(key);
+    else blocks.set(key, { typeId });
+  },
+  spawnParticle(id, location, variables) { log.particles.push({ id, location, color: variables?.colors?.["variable.color"] ?? null }); },
 };
+export class MolangVariableMap {
+  colors = {};
+  setColorRGB(name, color) { this.colors[name] = color; }
+}
 const player = {
   typeId: "minecraft:player", id: "p1", name: "Steve", location: { x: 0, y: 64, z: 0 }, dimension,
   // カメラ (MMD のカメラの視点)。setCamera と clear を log.cameras に残す
   camera: { setCamera(preset, options) { log.cameras.push([preset, options]); }, clear() { log.cameras.push(["clear"]); } },
   sendMessage(m) { log.playerMessages.push(m.rawtext[0].translate); },
   getViewDirection: () => ({ x: 0, y: 0, z: -1 }), getRotation: () => ({ x: 0, y: 180 }),
-  playSound(id, options) { log.sounds.push([globalThis.__time, id, globalThis.__now]); log.volumes.push(options?.volume ?? null); },
+  playSound(id, options) { log.sounds.push([globalThis.__time, id, globalThis.__now]); log.volumes.push(options?.volume ?? null);
+    if (options?.location) log.soundPlaces.push({ id, location: options.location }); },
   // 見ているブロック (テストで globalThis.__lookAt に入れる)
   getBlockFromViewDirection: () => globalThis.__lookAt ?? undefined,
 };
@@ -93,6 +105,12 @@ export const world = {
                  itemUse: { subscribe: (h) => { globalThis.__itemUse = h; } } },
 };
 export const system = {
+  get currentTick() { return globalThis.__time; },
+  // ゲームと同じく、送ったアドオン自身にも次の tick で届く
+  sendScriptEvent(id, message) {
+    log.scriptEvents.push({ id, data: JSON.parse(message) });
+    timeouts.push([0, () => globalThis.__script({ id, message })]);
+  },
   runInterval: (f) => intervals.push(f), run: (f) => timeouts.push([0, f]), runTimeout: (f, t) => timeouts.push([t, f]),
   clearRun: (id) => { if (typeof id === "number" && intervals[id - 1]) intervals[id - 1] = () => {}; },
   afterEvents: { scriptEventReceive: { subscribe: (h) => { globalThis.__script = h; } } },
@@ -146,6 +164,11 @@ export function breakBlock(x, y, z) {
   blocks.delete(`${x},${y},${z}`);
   component()?.onPlayerBreak?.({ block, player, dimension, brokenBlockPermutation: block.permutation });
 }
+// ブロックにレッドストーンの信号が届く
+export function powerBlock(x, y, z, powerLevel, previousPowerLevel) {
+  component()?.onRedstoneUpdate?.({ block: dimension.getBlock({ x, y, z }), dimension, powerLevel, previousPowerLevel });
+}
+export function lights() { return [...blocks].filter(([, b]) => b.typeId.startsWith("minecraft:light_block")).map(([key, b]) => [key, b.typeId]); }
 // ブロックだけを消す (イベントを取りこぼした: 爆発など)
 export function eraseBlock(x, y, z) { blocks.delete(`${x},${y},${z}`); }
 """
@@ -158,11 +181,15 @@ class Form {
   body(b) { this.bodyText = b; return this; }
   button(label) { this.buttons.push(label.rawtext?.[0]?.translate ?? label.rawtext?.[0]?.text); return this; }
   slider(label, min, max, options) { this.sliders.push({ min, max, ...options }); return this; }
+  dropdown() { return this; }
+  toggle() { return this; }
   show() {
     globalThis.__forms.push({ kind: this.kind, title: this.titleText?.translate ?? this.titleText?.rawtext?.[0]?.translate, buttons: this.buttons, sliders: this.sliders });
     const answer = (globalThis.__answers ?? []).shift();
     if (answer === undefined) return Promise.resolve({ canceled: true });
-    return Promise.resolve(this.kind === "action" ? { canceled: false, selection: answer } : { canceled: false, formValues: [answer] });
+    // 負の数は、下から数えたボタン
+    return Promise.resolve(this.kind === "action" ? { canceled: false, selection: answer < 0 ? this.buttons.length + answer : answer }
+      : { canceled: false, formValues: Array.isArray(answer) ? answer : [answer] });
   }
 }
 export class ActionFormData extends Form { constructor() { super("action"); } }
@@ -219,6 +246,8 @@ for (const step of steps) {
   if (step.useBlock) mock.useBlock(...step.useBlock);
   if (step.breakBlock) mock.breakBlock(...step.breakBlock);
   if (step.eraseBlock) mock.eraseBlock(...step.eraseBlock);
+  if (step.powerBlock) mock.powerBlock(...step.powerBlock);
+  if (step.lights) out.push({ label: step.lights, lights: mock.lights() });
   // tick を進めながら、フォームの Promise と system.run を流す
   if (step.settle) for (let i = 0; i < step.settle; i++) { mock.tick(); await new Promise((r) => setTimeout(r, 0)); }
   if (step.entities) out.push({ label: step.entities, entities: mock.screens().map((e) => ({
@@ -239,7 +268,8 @@ process.stdout.write(JSON.stringify({ snaps: out, log: { ...mock.log, console: c
 
 # image_main.js と一緒に BP/scripts に入れるスクリプト (convert_image_mode.IMAGE_EXTRA_SCRIPTS と同じ)
 EXTRA_SCRIPTS = [ROOT / "image_mode" / "image_clock.js", ROOT / "image_mode" / "image_screens.js",
-                 ROOT / "screen_system.js", ROOT / "screen_ui.js"]
+                 ROOT / "screen_system.js", ROOT / "screen_ui.js", ROOT / "playback_tuning.js", ROOT / "screen_events.js",
+                 ROOT / "screen_effects.js", ROOT / "screen_links.js"]
 
 
 def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.js"):
@@ -263,7 +293,7 @@ def run(tmp_path, steps, videos=VIDEOS, main=ROOT / "image_mode" / "image_main.j
         (work / source.name).write_text(text.replace('from "@minecraft/server"', 'from "./mock_proxy.js"'), encoding="utf-8")
     (work / "mock_proxy.js").write_text(
         "const m = globalThis.__mock;\nexport const { world, system, CommandPermissionLevel, CustomCommandParamType, "
-        "CustomCommandStatus } = m;\n", encoding="utf-8")
+        "CustomCommandStatus, MolangVariableMap } = m;\n", encoding="utf-8")
     (work / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (work / "driver.mjs").write_text(DRIVER, encoding="utf-8")
     max_frame = max(video["frame_count"] for video in videos) - 1

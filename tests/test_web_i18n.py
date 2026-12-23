@@ -193,4 +193,5 @@ def test_length_defaults_to_the_whole_video():
     limit = re.search(r'max="([0-9.]+)"', field)
     assert limit is None or float(limit.group(1)) >= 86400
     app = (WEB / "app.js").read_text(encoding="utf-8")
-    assert "Math.min(video.duration, durationLimit(s))" in app
+    # 編集していない動画の範囲は最初から最後まで (tests/js/clip_edit_test.mjs)。上限は「変換する長さ」の欄だけ
+    assert "ClipEdit.range(v, durationLimit(s))" in app

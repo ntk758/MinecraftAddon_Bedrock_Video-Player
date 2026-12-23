@@ -7,9 +7,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import fetch_pyodide  # noqa: E402
+import pack_builder  # noqa: E402
 
 WEB = ROOT / "web"
 
@@ -40,7 +42,7 @@ def test_the_site_gets_pyodide_and_is_rebuilt_for_the_screen_scripts():
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "python scripts/fetch_pyodide.py --out web_dist/pyodide" in pages
     assert pages.index("scripts/build_web.py --out web_dist") < pages.index("scripts/fetch_pyodide.py --out web_dist/pyodide")
-    for path in ("'screen_system.js'", "'screen_ui.js'", "'film_shots.js'", "'image_mode/**'", "'scripts/fetch_pyodide.py'"):
+    for path in ("'image_mode/**'", "'scripts/fetch_pyodide.py'", *(f"'{name}'" for name in pack_builder.ADDON_SCRIPTS)):
         assert path in pages, path
 
 

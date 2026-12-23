@@ -13,9 +13,14 @@
  *   距離で減らして鳴らす (ブロックモードと同じ audioFalloff)
  * - 保存の鍵は <名前空間>: で始まる (画像モードの名前空間は <接頭辞>_img なので、ブロックモードのスクリーンと混ざらない)
  * - MMD の人物・ガラスケース・角度で絵を切り替える立体は、スクリーンブロックでは選べない (unsupported_video)
+ * - 演出と連動 (レッドストーン・光・粒・位置のある音・ほかのアドオンへの知らせ) は screen_links.js。光の色は、変換のときに
+ *   求めた色の列 (動画の一覧の ambient。前の版で作ったパックには無いので光らない)
  */
-import { world, system } from "@minecraft/server";
+import { world, system, MolangVariableMap } from "@minecraft/server";
 import { PLAYBACK_STATES, PlaybackScheduler, RENDERER_TYPES, ScreenManager, audioFalloff, distanceToBox } from "./screen_system.js";
+import { TUNING_RANGE, lowestTierOf, profileFor } from "./playback_tuning.js";
+import { colorFromHex, soundPoint } from "./screen_effects.js";
+import { ScreenLinks } from "./screen_links.js";
 import { showScreenMenu } from "./screen_ui.js";
 import { IMAGE_VIDEOS, NAMESPACE } from "./image_videos.js";
 import { advancePlayMs, alignToChunk, chunkToPlay, clampFrame, frameAt } from "./image_clock.js";
@@ -99,6 +104,8 @@ export class ImageScreenRenderer {
     this.lastNow = null;
     this.pausedFrame = 0;
     this.playedChunk = -1;
+    // 鳴らしている音の ID (位置のある音かどうかで違う)
+    this.playedSound = null;
     this.volume = session.volume ?? 1;
     this.ticksSinceSync = 0;
     this.dirty = false;
@@ -324,28 +331,34 @@ export class ImageScreenRenderer {
     this.playedChunk = chunk;
     if (this.volume <= 0) return;
     const box = this.session.box;
+    const spatial = Boolean(this.session.spatial && box);
+    this.playedSound = spatial ? `${soundId(video, chunk)}.pos` : soundId(video, chunk);
     for (const player of world.getAllPlayers()) {
       try {
         if (player.dimension?.id !== this.session.dimensionId) continue;
         const gain = box ? audioFalloff(distanceToBox(box, player.location), undefined, AUDIO_RANGE) : 1;
         const volume = this.volume * gain;
-        if (volume > 0) player.playSound(soundId(video, chunk), { volume });
+        if (volume <= 0) continue;
+        player.playSound(this.playedSound, spatial ? { volume, location: soundPoint(box, player.location) } : { volume });
       } catch (e) { /* その人には鳴らせない */ }
     }
   }
 
   /** 鳴らしている音を、画面のまわりの人だけ止める (コマンドの画面の同じ音は遠くなら止めない)。 */
   stopAudio() {
-    if (!this.video || this.playedChunk < 0) {
-      this.playedChunk = -1;
-      return;
-    }
+    this.playedChunk = -1;
+    if (!this.playedSound) return;
     try {
       const p = this.session.position;
       this.dimension().runCommand(
-        `execute positioned ${p.x} ${p.y} ${p.z} run stopsound @a[r=${AUDIO_RANGE + 16}] ${soundId(this.video, this.playedChunk)}`);
+        `execute positioned ${p.x} ${p.y} ${p.z} run stopsound @a[r=${AUDIO_RANGE + 16}] ${this.playedSound}`);
     } catch (e) { /* 鳴っていない */ }
-    this.playedChunk = -1;
+    this.playedSound = null;
+  }
+
+  /** 今の画面の色と明るさ (変換のときに求めた列から)。無ければ null。 */
+  screenColor() {
+    return colorFromHex(this.video?.ambient, this.position());
   }
 
   async release() {
@@ -371,15 +384,16 @@ function checkMount(session) {
   return block.typeId === SCREEN_BLOCK_ID ? "ok" : "missing";
 }
 
+const storage = {
+  read: (key) => {
+    const value = world.getDynamicProperty(key);
+    return typeof value === "string" ? value : undefined;
+  },
+  write: (key, value) => world.setDynamicProperty(key, value),
+};
 let scheduler = null;
 export const screenManager = new ScreenManager({
-  storage: {
-    read: (key) => {
-      const value = world.getDynamicProperty(key);
-      return typeof value === "string" ? value : undefined;
-    },
-    write: (key, value) => world.setDynamicProperty(key, value),
-  },
+  storage,
   createRenderer: (session) => new ImageScreenRenderer(session),
   checkMount,
   scheduler: {
@@ -389,10 +403,37 @@ export const screenManager = new ScreenManager({
   log: (message) => console.warn(`[${NAMESPACE}] ${message}`),
   scaleFor: () => 1,
 });
+const reported = new Set();
+const screenLinks = new ScreenLinks({
+  namespace: NAMESPACE,
+  manager: screenManager,
+  dimensionOf: (id) => world.getDimension(id),
+  currentTick: () => system.currentTick,
+  colorOf: (session) => screenManager.renderers.get(session.screenId)?.screenColor() ?? null,
+  profileOf: (session) => profileFor("auto", lowestTierOf(world.getAllPlayers(), (player) => (
+    player.dimension.id === session.dimensionId && distanceToBox(session.box, player.location) <= TUNING_RANGE))),
+  later: (callback, ticks) => system.runTimeout(callback, ticks),
+  send: (id, message) => system.sendScriptEvent(id, message),
+  // 時刻の出来事を登録するコマンドは、画像モードには無い
+  runCommand: () => {},
+  colorVariables(color) {
+    const variables = new MolangVariableMap();
+    variables.setColorRGB("variable.color", color);
+    return variables;
+  },
+  storage,
+  onError(key, e) {
+    if (reported.has(key)) return;
+    reported.add(key);
+    console.warn(`[${NAMESPACE}] screen ${key} failed: ${e}`);
+  },
+});
+screenManager.onChange = (event) => screenLinks.onChange(event);
 scheduler = new PlaybackScheduler({
   runInterval: (callback, ticks) => system.runInterval(callback, ticks),
   clearRun: (id) => system.clearRun?.(id),
   sources: () => screenManager.tickSources(),
+  everyTick: () => screenLinks.tick(),
 });
 
 function screenNumber(screenId) {
@@ -424,6 +465,7 @@ const screenUi = {
       width: session.screenWidth, height: session.screenHeight, rendererType: session.rendererType,
       playlist: session.playlist.map((id) => ({ id, title: videoTitle(id) })), playlistIndex: session.playlistIndex,
       mountType: session.mountType, projection: null,
+      redstone: session.redstone, ambient: session.ambient, particles: session.particles, spatial: session.spatial,
     };
   },
   media() {
@@ -480,6 +522,11 @@ const screenUi = {
         return withNotice(screenManager.stepPlaylist(screenId, 1), "screen.playing", n);
       case "prev":
         return withNotice(screenManager.stepPlaylist(screenId, -1), "screen.playing", n);
+      case "effect": {
+        const [name, value] = args;
+        const shown = typeof value === "boolean" ? tr(value ? "screen.loop_on" : "screen.loop_off") : tr(`screen.${name}.${value}`);
+        return withNotice(screenManager.setEffect(screenId, name, value), "screen.effect_set", n, tr(`screen.effects.${name}`), shown);
+      }
       case "remove":
         return screenManager.remove(screenId).then((result) => (result.ok
           ? { ...result, notice: result.pending ? "screen.removed_pending" : "screen.removed", noticeArgs: [n] } : result));
@@ -598,6 +645,7 @@ function onEntityLoad(entity) {
 world.afterEvents.worldLoad?.subscribe(() => {
   screenManager.restore();
   screenManager.validateMounts();
+  screenLinks.worldLoaded();
   // 止めた画面の絵 (最後のコマ) を書き直す
   for (const session of screenManager.list()) {
     if (!session.mediaId) continue;
@@ -667,6 +715,12 @@ system.beforeEvents.startup.subscribe((event) => {
         const dimensionId = e.dimension.id;
         const location = { ...e.block.location };
         system.run(() => onBroken(dimensionId, location));
+      },
+      onRedstoneUpdate(e) {
+        const dimensionId = e.dimension.id;
+        const location = { ...e.block.location };
+        const { powerLevel, previousPowerLevel } = e;
+        system.run(() => screenLinks.powered(dimensionId, location, powerLevel, previousPowerLevel));
       },
     });
   } catch (e) {

@@ -78,6 +78,7 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 **B. Convert your own video in the browser (no install, beta)**
 - Open the [web converter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), pick videos and press *Create .mcaddon*. It works on Windows, Mac, Linux, Chromebook and phones, and your videos never leave the browser.
 - Pictures (still block art), camera clips, MagicaVoxel animations (`.vox`) and MMD models with a dance (`.pmx` + `.vmd`) work too. After building, you can preview how it will look in Minecraft next to the original.
+- *Edit* on a video lets you trim it on a timeline, choose the shape of the screen and write subtitles before you build.
 - It converts on the CPU only, so the Windows app is faster for long videos. The page is in 10 languages and counts only page opens and finished add-ons (GoatCounter, no cookies, no file names or videos; you can turn it off on the page).
 
 **C. Convert on Windows (faster, more options)**
@@ -146,6 +147,8 @@ Sound plays in 4-second chunks, so after reopening a world it can be silent unti
 - 🕺 **MMD dances** as a block figure, a glass-case figure or a rendered video.
 - 🖼 **Image mode**: smooth video as textures at up to 30 fps.
 - 📺 **Video Screen block**: place up to 16 screens, each with its own video, controlled from the screen or by commands.
+- 🎚 **Redstone and effects**: a Video Screen can play while it has a redstone signal, light the room in the colors of the picture, give off particles and run commands at set times in the video.
+- 🎬 **Cinema and live stage**: build a venue around a screen with one command, or make a world file (`.mcworld`) that already has one.
 - 🧭 **Remote control**: play, pause, stop, seek, volume, next and previous video, video list.
 - 🔓 **No cheats and no experimental toggles**: only the stable Script API is used.
 - 🌐 **10 languages** in the add-on, the Windows app and the web converter.
@@ -172,6 +175,9 @@ Operators can use these commands (in a single-player world, that is you). `badap
 | `/badapple:film [speed] [seconds]` | Film the screen with preset camera moves; run again to stop |
 | `/badapple:subtitles [on\|off]` | Show or hide subtitles for you (anyone can use this one) |
 | `/badapple:myvolume [0-100]` | Set how loud the video sounds for you, 0 to 100; with nothing after it, show the current value (anyone can use this one) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Match playback to the devices nearby: `auto` (default) redraws the picture less often when a low-memory phone or console is near, `off` never does |
+| `/badapple:stage cinema\|live [video ID]` | Build a cinema or a live stage in front of you, with a screen that plays the video. Needs open, flat ground |
+| `/badapple:sync` | Line up sound and picture again for everyone, and show the server TPS and how late the picture was |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Control Video Screen blocks by number, the nearest one or all of them, also from command blocks ([screen commands](docs/SCREEN_COMMANDS.md), Japanese) |
 
 **Image mode** (`/badapple_img:`)

@@ -1,0 +1,117 @@
+"""会場 (映画館・ライブの舞台) を建てて再生する (/<接頭辞>:stage と、ワールドのファイルに入れたとき)。モックの Minecraft、Node が要る。
+
+建てる形の計算は tests/js/stage_builder_test.mjs で確かめる。実機の結果は docs/TESTING.md の 10 章。
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフィクスチャ)
+from test_screen_block import assert_texts_are_translated, messages_with, world_of  # noqa: E402
+from test_screen_commands import cmd  # noqa: E402
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
+
+ROOT = Path(__file__).resolve().parent.parent
+SCREEN = "badapple:video_screen"
+DONE = {"runUntil": "bvp.stage.done", "max": 900}
+
+
+def screens(out, label):
+    saved = next(d for d in out["dps"].items() if d[0] == label)[1]
+    return [json.loads(value) for key, value in saved.items() if key.startswith("badapple:screen.")]
+
+
+def world_with(kind):
+    def prepare(work):
+        text = (work / "videos.js").read_text(encoding="utf-8")
+        (work / "videos.js").write_text(text + f'export const WORLD_STAGE = "{kind}";\n', encoding="utf-8")
+    return prepare
+
+
+@pytest.mark.parametrize("kind", ["cinema", "live"])
+def test_the_command_builds_a_venue_and_plays_the_video(scene, tmp_path, kind):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [cmd("stage", kind), DONE, {"run": 5}, {"dp": "end"}])
+    assert out["errors"] == []
+    blocks = world_of(out)
+    [place] = [at for at, block in blocks.items() if block == SCREEN]
+    [record] = screens(out, "end")
+    assert record["media"] == "a" and record["state"] == "playing" and record["ambient"] is True
+    # プレイヤー (0, 64, 100) が見ている北に、地面より下を使わずに建つ
+    assert place[2] < 100 and min(y for _x, y, _z in blocks) == 64
+    assert "minecraft:sea_lantern" in blocks.values() or kind == "cinema"
+    # 客席に移る。画面の方を向く
+    [move] = out["teleports"]
+    assert move["location"]["z"] > place[2] and move["facing"]["z"] == pytest.approx(place[2] + 0.5)
+    # 建て終わったら、常時読み込みは会場の分を外す
+    assert not any("bvp_stage" in name for name in out["tickingAreas"])
+    assert_texts_are_translated(out)
+
+
+@pytest.mark.parametrize("kind", ["cinema", "live"])
+def test_every_block_of_the_venue_exists_in_the_game(scene, tmp_path, kind):
+    # モックはどんな名前でも置ける。実機では minecraft:note_block (Java 版の名前) で止まり、ライブの会場が建たなかった
+    known = set((ROOT / "tests/data/bedrock_blocks.txt").read_text(encoding="utf-8").splitlines())
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [cmd("stage", kind), DONE, {"run": 5}])
+    assert {b for b in world_of(out).values() if b.startswith("minecraft:")} - known == set()
+
+
+def test_nothing_is_left_behind_when_a_block_is_unknown(scene, tmp_path):
+    path, _ = scene
+    steps = [{"unknownBlocks": ["minecraft:iron_bars"]}, cmd("stage", "live"), {"runUntil": "bvp.stage.failed", "max": 900},
+             {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert world_of(out) == {}
+    assert len(messages_with(out, "bvp.stage.failed")) == 1
+
+
+def test_a_building_in_the_way_is_left_alone(scene, tmp_path):
+    path, _ = scene
+    steps = [{"setBlock": {"x": 0, "y": 66, "z": 80, "id": "minecraft:stone"}}, cmd("stage", "cinema"),
+             {"runUntil": "bvp.stage.blocked", "max": 900}, {"run": 5}, {"dp": "end"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert world_of(out) == {(0, 66, 80): "minecraft:stone"}
+    assert screens(out, "end") == [] and out["teleports"] == []
+
+
+def test_a_wrong_word_shows_how_to_write_it(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [cmd("stage", "castle"), {"run": 3}, cmd("stage"), {"run": 3},
+                                                  cmd("stage", "live", "nothing"), {"run": 3}])
+    assert out["errors"] == [] and world_of(out) == {}
+    assert len(messages_with(out, "bvp.stage.usage")) == 2
+    assert len(messages_with(out, "bvp.video_not_found")) == 1
+
+
+def test_too_tall_a_venue_is_refused(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [{"y": 305}, cmd("stage", "live"), {"run": 5}])
+    assert out["errors"] == [] and world_of(out) == {}
+    assert len(messages_with(out, "bvp.stage.too_tall")) == 1
+
+
+def test_the_world_file_builds_it_once_on_the_first_visit(scene, tmp_path):
+    path, _ = scene
+    steps = [{"spawn": True}, DONE, {"run": 5}, {"dp": "first"}, {"world": "first"},
+             {"worldLoad": True}, {"spawn": True}, {"run": 100}, {"dp": "second"}, {"world": "second"}]
+    out = drive(tmp_path / "addon", {"a": path}, steps, prepare=world_with("cinema"))
+    assert out["errors"] == []
+    assert len(messages_with(out, "bvp.stage.done")) == 1
+    assert [s["media"] for s in screens(out, "first")] == ["a"]
+    assert len(out["teleports"]) == 1 and len(screens(out, "second")) == 1
+    # 次からは会場の客席に出る
+    assert out["defaultSpawn"] == {k: int(v // 1) for k, v in out["teleports"][0]["location"].items()}
+
+
+def test_an_ordinary_addon_builds_nothing_on_joining(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [{"spawn": True}, {"run": 200}])
+    assert out["errors"] == [] and world_of(out) == {} and out["teleports"] == []

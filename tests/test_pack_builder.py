@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import convert  # noqa: E402
-from pack_builder import AUDIO_CHUNK_SECONDS, build_addon, build_addon_bytes  # noqa: E402
+from pack_builder import ADDON_SCRIPTS, AUDIO_CHUNK_SECONDS, build_addon, build_addon_bytes  # noqa: E402
 
 
 def wav(seconds, rate=22050):
@@ -81,7 +81,8 @@ def test_build_web_site(tmp_path):
         assert (out / name).is_file(), name
     files = json.loads((out / "files.json").read_text(encoding="utf-8"))
     assert files == APP_FILES
-    for required in ("convert.py", "pack_builder.py", "mvcodec/entropy.py", "locales/ja.json", "main.js", "manifest.json"):
+    for required in ("convert.py", "pack_builder.py", "mvcodec/entropy.py", "locales/ja.json", "manifest.json",
+                     *ADDON_SCRIPTS):
         assert required in files and (out / "app" / required).is_file(), required
 
 

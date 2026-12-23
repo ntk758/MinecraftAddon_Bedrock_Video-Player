@@ -131,3 +131,69 @@ def test_the_screen_stops_on_the_last_frame_at_the_end(tmp_path):
     screen = tagged(out, "end")[0]
     assert screen["props"]["bvpimg:state"] == 2
     assert screen["props"]["bvpimg:frame"] == 299
+
+
+# --- 演出と連動 (screen_links.js。ブロックモードと同じもの) ---
+
+# 操作画面のいちばん下の「演出と連動」。止まっているときと再生中で、ボタンの数は同じ
+EFFECTS_BUTTON = -1
+# 赤 (暗め) が 1 秒、そのあと白
+AMBIENT = "ff00003" * 2 + "fffffff" * 30
+
+
+def effects(block, redstone=1, ambient=False, particles=0, spatial=False):
+    """演出の画面を開いて選ぶ (レッドストーン 0 無し・1 合わせる・2 押すたび、粒 0 無し・1 きらめき・2 煙・3 泡)。"""
+    return [{"answers": [EFFECTS_BUTTON, [redstone, ambient, particles, spatial]]}, {"useBlock": block}, {"settle": 4}]
+
+
+def events(out):
+    return [e["data"]["type"] for e in out["log"]["scriptEvents"] if e["id"] == "bvpimg:event"]
+
+
+def test_a_redstone_signal_plays_and_pauses_the_screen(tmp_path):
+    steps = [{"settle": 110}] + place_and_play(A) + [
+        {"powerBlock": [*A, 15, 0]}, {"settle": 3}, {"powerBlock": [*A, 0, 15]}, {"settle": 3}, {"entities": "off"},
+        {"powerBlock": [*A, 7, 0]}, {"settle": 3}, {"entities": "on"}]
+    out = run(tmp_path, steps)
+    assert tagged(out, "off")[0]["props"]["bvpimg:state"] == 2
+    assert tagged(out, "on")[0]["props"]["bvpimg:state"] == 1
+    # 状態の変化を、ほかのアドオンに知らせる。自分に戻ってきたものは操作にしない
+    assert events(out) == ["play", "pause", "play"]
+    assert out["log"]["playerMessages"].count("bvpimg.unknown") == 0 and not any("event" in m for m in out["log"]["messages"])
+
+
+def test_the_light_follows_the_colours_made_at_conversion(tmp_path):
+    videos = [{**VIDEOS[0], "ambient": AMBIENT}, VIDEOS[1]]
+    steps = place_and_play(A) + effects(A, ambient=True) + [{"settle": 3}, {"lights": "red"}, {"settle": 40}, {"lights": "white"},
+                                                            {"answers": [0]}, {"useBlock": A}, {"settle": 4}, {"lights": "paused"}]
+    out = run(tmp_path, steps, videos=videos)
+    found = {s["label"]: s["lights"] for s in out["snaps"] if "lights" in s}
+    assert found["red"] and {block for _, block in found["red"]} == {"minecraft:light_block_3"}
+    # 画面 (z = -6) の 1 ブロック手前
+    assert {key.split(",")[2] for key, _ in found["red"]} == {"-5"}
+    assert {block for _, block in found["white"]} == {"minecraft:light_block_15"}
+    assert found["paused"] == []
+    glow = [p for p in out["log"]["particles"] if p["id"] == "bvpimg:ambient_glow"]
+    assert glow[0]["color"] == {"red": 1, "green": 0, "blue": 0} and glow[-1]["color"] == {"red": 1, "green": 1, "blue": 1}
+
+
+def test_a_video_from_an_older_version_has_no_light(tmp_path):
+    out = run(tmp_path, place_and_play(A) + effects(A, ambient=True) + [{"settle": 30}, {"lights": "after"}])
+    assert next(s["lights"] for s in out["snaps"] if s["label"] == "after") == []
+
+
+def test_particles_come_from_the_edge_of_the_screen(tmp_path):
+    out = run(tmp_path, place_and_play(A) + effects(A, particles=2) + [{"settle": 25}])
+    kinds = {p["id"] for p in out["log"]["particles"]}
+    assert kinds == {"bvpimg:fx_smoke"}
+
+
+def test_the_sound_with_a_place_comes_from_the_screen(tmp_path):
+    steps = place_and_play(A) + effects(A, spatial=True) + [{"settle": 90}, {"answers": [0]}, {"useBlock": A}, {"settle": 4}]
+    out = run(tmp_path, steps)
+    places = out["log"]["soundPlaces"]
+    assert [p["id"] for p in places] == ["bvpimg.img.demo.chunk_1.pos"]
+    # 画面は 16×9。x は -7〜8、y は 65〜73、z = -6
+    assert places[0]["location"] == {"x": 1, "y": 69.5, "z": -5.5}
+    # 位置のある音も、一時停止で止まる
+    assert any(c.endswith("bvpimg.img.demo.chunk_1.pos") and "stopsound" in c for c in out["log"]["commands"])

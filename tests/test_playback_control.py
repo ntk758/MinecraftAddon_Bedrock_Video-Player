@@ -32,7 +32,9 @@ def drive(work, videos, steps, prepare=None, listing_extra=None, subtitles=None)
     (無ければ videos.js に SUBTITLES は無い。古いアドオンと同じ)。
     """
     work.mkdir(parents=True)
-    for name in ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js"):
+    from pack_builder import ADDON_SCRIPTS
+
+    for name in ADDON_SCRIPTS:
         shutil.copy(ROOT / name, work / name)
     shutil.copy(ROOT / "tests" / "js" / "drive_main.mjs", work / "drive_main.mjs")
     imports, entries, listing = [], [], []

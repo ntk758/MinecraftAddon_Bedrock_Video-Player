@@ -72,6 +72,7 @@ Du kannst auch einen **Videobildschirm**-Block aus dem Kreativinventar (*Gegenst
 **B. Eigenes Video im Browser konvertieren (ohne Installation, Beta)**
 - Öffne den [Web-Konverter](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), wähle Videos und klicke auf *.mcaddon erstellen*. Er läuft unter Windows, Mac, Linux, auf Chromebooks und Handys, und deine Videos verlassen nie den Browser.
 - Bilder (stehende Blockkunst), Kameraaufnahmen, MagicaVoxel-Animationen (`.vox`) und MMD-Modelle mit Tanz (`.pmx` + `.vmd`) funktionieren auch. Nach dem Erstellen kannst du neben dem Original ansehen, wie es in Minecraft aussehen wird.
+- Mit *Bearbeiten* kannst du ein Video vor dem Erstellen auf einer Zeitleiste kürzen, die Form des Bildschirms wählen und Untertitel schreiben.
 - Er konvertiert nur auf der CPU, daher ist die Windows-App bei langen Videos schneller. Die Seite gibt es in 10 Sprachen, und sie zählt nur Seitenaufrufe und fertige Add-ons (GoatCounter, keine Cookies, keine Dateinamen oder Videos; du kannst das auf der Seite abschalten).
 
 **C. Unter Windows konvertieren (schneller, mehr Optionen)**
@@ -140,6 +141,8 @@ Der Ton wird in Stücken von 4 Sekunden abgespielt, daher kann es nach dem erneu
 - 🕺 **MMD-Tänze** als Blockfigur, als Figur in der Glasvitrine oder als gerendertes Video.
 - 🖼 **Bildmodus**: flüssiges Video als Texturen mit bis zu 30 fps.
 - 📺 **Videobildschirm-Block**: Platziere bis zu 16 Bildschirme mit je eigenem Video, gesteuert am Bildschirm oder per Befehl.
+- 🎚 **Redstone und Effekte**: Ein Videobildschirm kann abspielen, solange ein Redstone-Signal anliegt, den Raum in den Farben des Bildes beleuchten, Partikel abgeben und zu festen Zeiten im Video Befehle ausführen.
+- 🎬 **Kino und Live-Bühne**: Baue mit einem Befehl einen Saal um einen Bildschirm oder erstelle eine Weltdatei (`.mcworld`), in der er schon steht.
 - 🧭 **Fernbedienung**: Abspielen, Pause, Stopp, Springen, Lautstärke, nächstes und vorheriges Video, Videoliste.
 - 🔓 **Keine Cheats und keine experimentellen Schalter**: Es wird nur die stabile Script API verwendet.
 - 🌐 **10 Sprachen** im Add-on, in der Windows-App und im Web-Konverter.
@@ -166,6 +169,9 @@ Operatoren können diese Befehle verwenden (in einer Einzelspielerwelt bist das 
 | `/badapple:film [speed] [seconds]` | Filmt den Bildschirm mit vorgegebenen Kamerafahrten; erneut ausführen zum Stoppen |
 | `/badapple:subtitles [on\|off]` | Blendet Untertitel für dich ein oder aus (diesen Befehl kann jeder verwenden) |
 | `/badapple:myvolume [0-100]` | Stellt ein, wie laut das Video für dich klingt (0 bis 100); ohne Wert zeigt er den aktuellen (diesen Befehl kann jeder verwenden) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Passt die Wiedergabe an die Geräte in der Nähe an: `auto` (Standard) zeichnet das Bild seltener neu, wenn ein Handy oder eine Konsole mit wenig Speicher in der Nähe ist, `off` nie |
+| `/badapple:stage cinema\|live [Video-ID]` | Baut vor dir ein Kino oder eine Live-Bühne mit einem Bildschirm, der das Video abspielt. Braucht offenen, ebenen Boden |
+| `/badapple:sync` | Gleicht Ton und Bild für alle neu ab und zeigt die Server-TPS und wie weit das Bild zurücklag |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Steuert Videobildschirm-Blöcke nach Nummer, den nächstgelegenen oder alle, auch aus Befehlsblöcken ([Bildschirmbefehle](docs/SCREEN_COMMANDS.md), auf Japanisch) |
 
 **Bildmodus** (`/badapple_img:`)

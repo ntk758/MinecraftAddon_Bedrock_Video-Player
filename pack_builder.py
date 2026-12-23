@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -25,17 +26,18 @@ APP_DIR = Path(__file__).resolve().parent
 MANIFEST = APP_DIR / "manifest.json"
 MAIN_SCRIPT = APP_DIR / "main.js"
 CODEC_SCRIPT = APP_DIR / "codec.js"
-# スクリーンの管理 (複数のスクリーン) と、スクリーンブロックの操作画面。main.js が import する
-SCREEN_SYSTEM_SCRIPT = APP_DIR / "screen_system.js"
-SCREEN_UI_SCRIPT = APP_DIR / "screen_ui.js"
 # アドオンの scripts/ に入れるファイル (テストもこの一覧でモックの作業フォルダに並べる)
-FILM_SHOTS_SCRIPT = APP_DIR / "film_shots.js"
-ADDON_SCRIPTS = ("main.js", "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js")
+# main.js と screen_system.js がいつも import するもの。旧版向けの出力にも入れる
+SHARED_SCRIPTS = ("screen_system.js", "film_shots.js", "playback_tuning.js", "screen_events.js", "screen_effects.js")
+# スクリーンブロックのときだけ import するもの (main.js の legacy:screen_imports の範囲)
+SCREEN_BLOCK_SCRIPTS = ("screen_ui.js", "screen_links.js", "block_colors.js", "stage_builder.js")
+ADDON_SCRIPTS = ("main.js", "codec.js", *SHARED_SCRIPTS, *SCREEN_BLOCK_SCRIPTS)
 # main.js にこの印があれば、スクリーンブロック (BP/blocks・テクスチャ・ブロック名) も入れる。旧版向けの出力
 # (legacy_target.py) は印の範囲ごと消すので、ブロックも入れない (カスタムコンポーネント V2 は Script API 2.x から)
 SCREEN_BLOCK_MARKER = "// <legacy:screens>"
-# カスタムブロックの定義の版 (カスタムコンポーネント V2 を書ける版)。アドオンの min_engine_version (1.26.10) より古い
-SCREEN_BLOCK_FORMAT = "1.21.90"
+# カスタムブロックの定義の版。minecraft:redstone_consumer を実験なしで使えるのは 1.26.0 から (Microsoft の Update 1.26.0)。
+# アドオンの min_engine_version (1.26.10) より古い
+SCREEN_BLOCK_FORMAT = "1.26.0"
 # スクリーンブロックのレシピの定義の版 (Microsoft の Troubleshooting Add-Ons にある minecraft:recipe_shaped の例と同じ)
 RECIPE_FORMAT = "1.21.40"
 
@@ -232,6 +234,86 @@ def projector_block_textures() -> dict[str, bytes]:
     return {"side": _png_rgba(side), "top": _png_rgba(top)}
 
 
+def _round_texture(alpha) -> bytes:
+    """白い粒の絵 (16x16)。alpha(真ん中からの距離 0〜1) が不透明度 (0〜1)。色は粒の定義で付ける。"""
+    rows = []
+    for y in range(16):
+        distances = [min(1.0, math.hypot(x - 7.5, y - 7.5) / 8) for x in range(16)]
+        rows.append([(255, 255, 255, round(255 * max(0.0, min(1.0, alpha(d))))) for d in distances])
+    return _png_rgba(rows)
+
+
+def _sparkle_texture() -> bytes:
+    """きらめきの絵 (16x16)。真ん中が明るい十字の光。"""
+    rows = []
+    for y in range(16):
+        across = [(abs(x - 7.5) / 8, abs(y - 7.5) / 8) for x in range(16)]
+        rows.append([(255, 255, 255, round(255 * max(0.0, 1 - 9 * a * b - max(a, b)))) for a, b in across])
+    return _png_rgba(rows)
+
+
+def _particle(identifier: str, texture: str, material: str, lifetime, size, color: list, speed=0, direction=None,
+              acceleration=None) -> dict:
+    """粒を 1 つ出して終わる粒の定義 (Microsoft の Smoke_particle の例と同じ形)。出す場所と数は screen_links.js が決める。"""
+    components = {
+        "minecraft:emitter_rate_instant": {"num_particles": 1},
+        "minecraft:emitter_lifetime_once": {"active_time": 1},
+        "minecraft:emitter_shape_point": {"direction": direction or [0, 1, 0]},
+        "minecraft:particle_initial_speed": speed,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": lifetime},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": acceleration or [0, 0, 0]},
+        "minecraft:particle_appearance_billboard": {
+            "size": size, "facing_camera_mode": "lookat_xyz",
+            "uv": {"texture_width": 16, "texture_height": 16, "uv": [0, 0], "uv_size": [16, 16]},
+        },
+        "minecraft:particle_appearance_tinting": {"color": color},
+    }
+    return {"format_version": "1.10.0", "particle_effect": {
+        "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
+        "components": components}}
+
+
+def screen_particle_files(namespace: str) -> dict:
+    """スクリーンの演出の粒 (screen_links.js が <接頭辞>:ambient_glow と <接頭辞>:fx_<種類> を出す) の定義と絵。"""
+    age = "variable.particle_age / variable.particle_lifetime"
+    fade = f"math.sin(180 * {age})"  # 出るときも消えるときも、ゆっくり
+    drift = ["math.random(-1, 1)", 1, "math.random(-1, 1)"]
+    kinds = {
+        # 画面の平均の色の、ぼんやりした光。色は variable.color.r / g / b で受け取る (MolangVariableMap.setColorRGB)
+        "ambient_glow": (_round_texture(lambda d: (1 - d) ** 2), dict(
+            material="particles_add", lifetime=1.6, size=[1.1, 1.1],
+            color=["variable.color.r", "variable.color.g", "variable.color.b", f"0.35 * {fade}"])),
+        "fx_sparkle": (_sparkle_texture(), dict(
+            material="particles_add", lifetime="math.random(0.6, 1.2)", size=[f"0.18 * {fade}", f"0.18 * {fade}"],
+            color=[1, 0.95, 0.7, fade], speed=0.3, direction=drift)),
+        "fx_smoke": (_round_texture(lambda d: 0.8 * (1 - d)), dict(
+            material="particles_blend", lifetime="math.random(1.5, 2.5)", size=[f"0.3 + 0.4 * {age}", f"0.3 + 0.4 * {age}"],
+            color=[0.8, 0.8, 0.85, f"0.35 * (1 - {age})"], speed=0.25, direction=drift, acceleration=[0, 0.15, 0])),
+        "fx_bubble": (_round_texture(lambda d: 0 if d >= 1 else 0.15 + max(0, 1 - abs(d - 0.8) * 6)), dict(
+            material="particles_blend", lifetime="math.random(1.5, 3)", size=[0.12, 0.12],
+            color=[0.75, 0.92, 1, 0.8], speed=0.35, direction=drift, acceleration=[0, 0.3, 0])),
+    }
+    files = {}
+    for kind, (png, look) in kinds.items():
+        texture = f"textures/particle/{namespace}_{kind}"
+        files[f"RP/{texture}.png"] = png
+        files[f"RP/particles/{namespace}_{kind}.json"] = json.dumps(
+            _particle(f"{namespace}:{kind}", texture, **look), ensure_ascii=False, indent=2) + "\n"
+    return files
+
+
+def with_spatial_sounds(sound_definitions: dict) -> dict:
+    """音の定義に、位置のある音 (<ID>.pos。同じファイル) を足したもの。スクリーンの「位置のある音」だけが使う。
+
+    ui の音には位置が無いので、record で鳴らす。画面からの距離で音を小さくするのは main.js なので、main.js が音を置く
+    距離 (screen_effects.js の SOUND_REACH) までは、ゲームでは小さくならないようにする。"""
+    result = dict(sound_definitions)
+    for key, definition in sound_definitions.items():
+        if not key.endswith(".pos"):
+            result[f"{key}.pos"] = {**definition, "category": "record", "min_distance": 16.0, "max_distance": 64.0}
+    return result
+
+
 def projector_block_recipe(block_id: str) -> dict:
     """プロジェクターの作業台のレシピ (鉄インゴット 7・ガラス 1・レッドストーン 1)。スクリーンブロックと並びを変える。"""
     return {
@@ -287,6 +369,8 @@ def _screen_like_block(block_id: str, namespace: str, side: str, top: str, map_c
             "components": {
                 # main.js の SCREEN_COMPONENT_ID。使う・置く・壊すと main.js が呼ばれる
                 f"{namespace}:screen_controller": {},
+                # 0 = 信号が消えたときも onRedstoneUpdate を呼ぶ (消えたら止める連動に要る)
+                "minecraft:redstone_consumer": {"min_power": 0, "propagates_power": False},
                 "minecraft:destructible_by_mining": {"seconds_to_destroy": 0.5},
                 "minecraft:destructible_by_explosion": {"explosion_resistance": 6},
                 "minecraft:map_color": map_color,
@@ -307,8 +391,9 @@ def screen_block_files(namespace: str, pack_name: str, projector: bool = True) -
     """スクリーンブロック (<接頭辞>:video_screen) とプロジェクター (<接頭辞>:projector) の定義・テクスチャ・レシピ。
     識別子とテクスチャの名前は接頭辞ごとに別にする (同じワールドに 2 つのアドオンを入れても、名前がぶつからない)。
     プロジェクターは置いた向きの先の壁に画面を立てる (main.js の projectorLayoutFor、SCREEN_SYSTEM.md の Phase 4)。
-    projector=False ならスクリーンブロックだけ (画像モードのパック。プロジェクターは画像モードにはまだ無い)。"""
-    files, texture_data = {}, {}
+    projector=False ならスクリーンブロックだけ (画像モードのパック。プロジェクターは画像モードにはまだ無い)。
+    スクリーンの演出の粒も、ここで一緒に入れる。"""
+    files, texture_data = screen_particle_files(namespace), {}
     kinds = [("video_screen", "#1a2633", screen_block_textures(), screen_block_recipe)]
     if projector:
         kinds.append(("projector", "#5a5a60", projector_block_textures(), projector_block_recipe))
@@ -441,6 +526,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
                 "sounds": [{"name": f"sounds/music/{video_id}/chunk_{index}", "stream": True, "load_on_low_memory": True}],
             }
 
+    if with_screen_block:
+        sound_definitions = with_spatial_sounds(sound_definitions)
     if sound_definitions:
         put("RP/sounds/sound_definitions.json", json.dumps(
             {"format_version": "1.14.0", "sound_definitions": sound_definitions}, ensure_ascii=False, indent=2))
@@ -479,12 +566,10 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     # 再生速度は各動画データの fps から決まるので、main.js は接頭辞だけ差し替える
     put("BP/scripts/main.js", main_text.replace(NAMESPACE_LINE, f'const EVENT_NAMESPACE = "{namespace}";'))
     put("BP/scripts/codec.js", codec_text)
-    # main.js が import するので、旧版向けの出力にも入れる (スクリーンブロックを使わなくても読み込みに要る)
-    put("BP/scripts/screen_system.js", SCREEN_SYSTEM_SCRIPT.read_text(encoding="utf-8"))
-    # 撮影用のカメラ (/<接頭辞>:film) のショットの計算。main.js が import する (旧版向けの出力にも要る)
-    put("BP/scripts/film_shots.js", FILM_SHOTS_SCRIPT.read_text(encoding="utf-8"))
+    # 旧版向けの出力でも、main.js が import するものは入れる (スクリーンブロックを使わなくても読み込みに要る)
+    for name in SHARED_SCRIPTS + (SCREEN_BLOCK_SCRIPTS if with_screen_block else ()):
+        put(f"BP/scripts/{name}", (APP_DIR / name).read_text(encoding="utf-8"))
     if with_screen_block:
-        put("BP/scripts/screen_ui.js", SCREEN_UI_SCRIPT.read_text(encoding="utf-8"))
         for path, content in screen_block_files(namespace, pack_name).items():
             put(path, content)
     if icon is not None:

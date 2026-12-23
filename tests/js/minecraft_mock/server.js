@@ -5,6 +5,10 @@ export const messages = [];
 export const sounds = [];
 // 鳴らした音の音量 ({ to: "player" | "player2", id, volume })。sounds の並びは変えない (前からのテストが使う)
 export const soundVolumes = [];
+// 鳴らした場所 ({ to, id, location })。location が null なら、その人の所 (場所を指定しない鳴らし方)
+export const soundPlaces = [];
+// system.sendScriptEvent で送ったもの ([tick, id, message])
+export const scriptEvents = [];
 export const forms = [];
 // API 呼び出しの回数 (setBlockPermutation / fillBlocks) と、置いたブロックの数
 export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandFills: 0, structurePlaces: 0 };
@@ -14,12 +18,16 @@ export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandF
 // tickingOnly: true にすると、常時読み込みの区画の中とプレイヤーから 64 ブロック以内だけが読み込まれている (区画を外すと、
 //   遠くのチャンクには置けなくなる実機をまねる)
 // costs: { setBlock, fillCall, fillBlock, listCall, listBlock } (マイクロ秒) を入れると、その時間だけ待って実機の費用をまねる
+// 人を移した記録と、ワールドの最初の位置
+export const teleports = [];
+export const defaultSpawn = { location: null };
 const playerSpawnHandlers = [];
 /** プレイヤーがワールドに入った (initialSpawn) ときのように、playerSpawn を送る。 */
 export function spawnPlayer(initialSpawn = true, who = "first") {
   const target = who === "second" ? secondPlayer : player;
   for (const handler of playerSpawnHandlers) handler({ player: target, initialSpawn });
 }
+// unknownBlocks: 名前の配列を入れると、そのブロックの BlockPermutation.resolve が実機と同じ失敗をする
 export const options = { fillBlocks: true, failZ: undefined, unloadedZ: undefined, costs: null };
 // フォームを開いたときの応答 (server-ui モックが先頭から順に返す。空なら「閉じた」)
 export const uiResponses = [];
@@ -120,8 +128,19 @@ function makeContainer() {
 
 export const dimension = {
   id: "overworld",
-  spawnParticle(effectName, location) {
-    particles.push({ effectName, ...location });
+  spawnParticle(effectName, location, molangVariables) {
+    if (restricted) throw new Error("Native function [Dimension::spawnParticle] does not have required privileges.");
+    checkLoaded(location);
+    particles.push({ effectName, ...location, ...(molangVariables ? { variables: molangVariables.variables } : {}) });
+  },
+  // 光のブロックを置く・消す (screen_links.js)。画面の描画の数え (stats.setBlockCalls) には入れない
+  setBlockType(location, blockType) {
+    if (restricted) throw new Error("Native function [Dimension::setBlockType] does not have required privileges.");
+    checkLoaded(location);
+    stats.setTypeCalls = (stats.setTypeCalls ?? 0) + 1;
+    const key = `${location.x},${location.y},${location.z}`;
+    if (blockType === "minecraft:air") board.delete(key);
+    else board.set(key, blockType);
   },
   spawnItem(item, location) {
     droppedItems.push({ typeId: item.typeId, ...location });
@@ -246,10 +265,17 @@ export const player = {
   getHeadLocation() {
     return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
   },
+  // 移した先を teleports に残す (客席へ移す。撮影用のカメラの試験は自分で location を変える)
+  teleport(location, teleportOptions = {}) {
+    if (restricted) throw new Error("Native function [Entity::teleport] does not have required privileges.");
+    teleports.push({ player: this.name, location: { ...location }, facing: teleportOptions.facingLocation ?? null });
+    Object.assign(this.location, location);
+  },
   stopMusic() {},
   playSound(id, soundOptions) {
     sounds.push(id);
     soundVolumes.push({ to: "player", id, volume: soundOptions?.volume ?? 1 });
+    soundPlaces.push({ to: "player", id, location: soundOptions?.location ?? null });
   },
   dynamicProperties: new Map(),
   getDynamicProperty(key) { return this.dynamicProperties.get(key); },
@@ -272,6 +298,7 @@ export const secondPlayer = {
   playSound(id, soundOptions) {
     sounds.push(`p2:${id}`);
     soundVolumes.push({ to: "player2", id, volume: soundOptions?.volume ?? 1 });
+    soundPlaces.push({ to: "player2", id, location: soundOptions?.location ?? null });
   },
   dynamicProperties: new Map(),
   sendMessage(message) { messages.push({ to: "player2", ...message }); },
@@ -390,6 +417,7 @@ export const world = {
     blockExplode: { subscribe: (handler) => { worldEventHandlers.blockExplode.push(handler); } },
     worldLoad: { subscribe: (handler) => { worldEventHandlers.worldLoad.push(handler); } },
   },
+  setDefaultSpawnLocation(location) { defaultSpawn.location = { ...location }; },
   getDynamicProperty: (key) => dynamicProperties[key],
   setDynamicProperty: (key, value) => {
     if (restricted) throw new Error("Native function [World::setDynamicProperty] does not have required privileges.");
@@ -472,12 +500,38 @@ export const system = {
     jobs.set(++nextJobId, generator);
     return nextJobId;
   },
+  // 実際の Minecraft と同じく、送ったものは自分のスクリプトにも次の tick に届く
+  sendScriptEvent(id, message) {
+    if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(id) || id.startsWith("minecraft:")) throw new Error(`NamespaceNameError: ${id}`);
+    if (typeof message !== "string" || message.length > 2048) throw new Error("InvalidArgumentError: message");
+    scriptEvents.push([currentTick, id, message]);
+    pendingRuns.push(() => scriptEventHandler?.({ id, message, sourceType: "Server" }));
+  },
   clearJob(id) {
     jobs.delete(id);
   },
 };
 
-export const BlockPermutation = { resolve: (id) => ({ id }) };
+export const BlockPermutation = {
+  resolve(id) {
+    if (options.unknownBlocks?.includes(id)) throw new Error(`Failed to resolve block "${id}".`);
+    return { id };
+  },
+};
+
+/** 粒に渡す変数 (MolangVariableMap)。variables に残す。 */
+export class MolangVariableMap {
+  constructor() {
+    this.variables = {};
+  }
+  setColorRGB(name, { red, green, blue }) {
+    if (![red, green, blue].every((v) => v >= 0 && v <= 1)) throw new Error("ArgumentOutOfBoundsError");
+    this.variables[name] = [red, green, blue];
+  }
+  setFloat(name, value) {
+    this.variables[name] = value;
+  }
+}
 
 export class ListBlockVolume {
   constructor(locations) {
@@ -627,6 +681,12 @@ export function placeBlock(location, typeId, facing = "north", who = player) {
 export function interactBlock(location, who = player) {
   const block = blockAt(location);
   componentOf(block.typeId)?.onPlayerInteract?.({ block, dimension, player: who, face: "Up" }, { params: {} });
+}
+
+/** レッドストーンの信号が変わった (minecraft:redstone_consumer のあるブロックに onRedstoneUpdate を送る)。 */
+export function powerBlock(location, powerLevel, previousPowerLevel) {
+  const block = blockAt(location);
+  componentOf(block.typeId)?.onRedstoneUpdate?.({ block, dimension, powerLevel, previousPowerLevel }, { params: {} });
 }
 
 /** プレイヤーがブロックを壊す (onPlayerBreak と world.afterEvents.playerBreakBlock の両方)。 */

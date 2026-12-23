@@ -40,7 +40,7 @@ from mvcodec.device import DEVICE_CHOICES, detect_gpu, empty_cache, squared_dist
 from mvcodec.fileio import write_text_atomic
 from mvcodec.limits import MAX_ID_LENGTH
 from mvcodec.dither_motion import DitherAligner
-from mvcodec.block_rdo import AUTO_BUDGET, BLOCK_ERROR_CAP, MODES as BLOCK_MODES, BlockRDO
+from mvcodec.block_rdo import AUTO_BUDGET, BLOCK_ERROR_CAP, MODES as BLOCK_MODES, BlockRDO, sum3
 # 条件付き更新のしきい値 (RGB の距離)。前のブロックの色がこれ以内しか悪くならなければ変えない
 TEMPORAL_HYSTERESIS = 24.0
 # ブロックモードのレート歪み最適化の強さ (mvcodec/block_rdo.py。0 で無効)。auto はフレームごとに選ぶ
@@ -276,7 +276,7 @@ def scene_features(frame) -> SceneFeatures:
         # 幅か高さが 1 マスでは輪郭 (勾配) を求められないので、その項は 0 にする
         edges = None
     else:
-        gx, gy = np.gradient(pixels.mean(axis=2))
+        gx, gy = np.gradient(sum3(pixels) / 3)
         edges = np.sqrt(gx**2 + gy**2)
     return SceneFeatures(pixels, hist, edges)
 
@@ -488,8 +488,8 @@ def keep_previous_blocks(indices, previous, source_rgb, palette_rgb, threshold, 
         return indices
     source = np.asarray(source_rgb, dtype=np.float32).reshape(*indices.shape, 3)
     palette = np.asarray(palette_rgb, dtype=np.float32)
-    new_error = ((palette[indices] - source) ** 2).sum(-1)
-    old_error = ((palette[previous] - source) ** 2).sum(-1)
+    new_error = sum3((palette[indices] - source) ** 2)
+    old_error = sum3((palette[previous] - source) ** 2)
     keep = old_error <= new_error + threshold * threshold
     if fresh is not None:
         keep &= ~np.asarray(fresh, bool)
@@ -601,6 +601,8 @@ def parse_args(argv=None):
     parser.add_argument("--mask-video", default=None,
                         help="extrude / inflate で立体にする範囲の動画 (白い所を立体にする)。省略時は各画素の明るさを"
                              "しきい値で分ける。scripts/make_person_videos.py で人物の範囲の動画を作れる")
+    parser.add_argument("--mask-dir", default=None, metavar="DIR",
+                        help="--mask-video と同じことを、連番の画像 (入力と同じ枚数) で渡す。ffmpeg を使わない (ブラウザ版の人物の切り抜き)")
     parser.add_argument("--extrude-threshold", type=float, default=0.5,
                         help="extrude / inflate で立体にする明るさのしきい値 (0〜1)")
     parser.add_argument("--extrude-invert", action="store_true", help="extrude / inflate で暗い部分を立体にする")
@@ -730,6 +732,12 @@ def parse_args(argv=None):
         parser.error("--view anamorphic は立体のモード (relief / extrude / inflate / vox) で使えます")
     if args.mask_video and args.mode not in ("extrude", "inflate"):
         parser.error("--mask-video は --mode extrude / inflate でだけ使えます")
+    if args.mask_dir and args.mode not in ("extrude", "inflate"):
+        parser.error("--mask-dir は --mode extrude / inflate でだけ使えます")
+    if args.mask_dir and args.mask_video:
+        parser.error("--mask-dir と --mask-video は同時に使えません")
+    if args.mask_dir and not Path(args.mask_dir).is_dir():
+        parser.error(f"--mask-dir のフォルダがありません: {args.mask_dir}")
     if args.depth_video and args.mode != "relief":
         parser.error("--depth-video は --mode relief でだけ使えます")
     if args.palette_colors != "auto" and args.palette_colors < 2:
@@ -1105,7 +1113,7 @@ def main(argv=None):
     # 立体の奥行き (relief) と立体にする範囲 (extrude / inflate) は、減色・ディザ前の元の明るさから決める。
     # ブロック色の明るさを使うと、ディザの粒が奥行きのノイズになり、境目もギザギザになるため
     source_heights = {}
-    use_source_heights = volume and not args.depth_video and not args.mask_video
+    use_source_heights = volume and not args.depth_video and not args.mask_video and not args.mask_dir
     # ブロックモードの最適化は元の色と比べて選ぶので、元フレームを全部とっておく。平面スクリーンと、2.5D の立体の色の平面にかける
     # (2.5D でない立体 (--volume-encoding voxels / --hollow) にはかけない)
     block_rdo = None
@@ -1147,6 +1155,9 @@ def main(argv=None):
     if guide_video:
         # 色の映像と同じ切り取り方 (--fit) にする (違うと、立体の形と色がずれる)
         depth_frames = ffmpeg_frame_generator(guide_video, width, height, args.fps, args.duration, args.ffmpeg, args.fit)
+    elif args.mask_dir:
+        depth_frames = image_dir_frame_generator(args.mask_dir, width, height, args.fit)
+    guide_option = "--depth-video" if args.depth_video else "--mask-video" if args.mask_video else "--mask-dir"
 
     use_planes = volume and args.volume_encoding != "voxels" and planes_supported(args.mode, args.depth, args.hollow)
     if volume and not use_planes:
@@ -1196,10 +1207,9 @@ def main(argv=None):
             if depth_frames is not None:
                 depth_frame = next(depth_frames, None)
                 if depth_frame is None:
-                    option = "--depth-video" if args.depth_video else "--mask-video"
                     raise ValueError(
-                        f"{option} のフレームが足りません: {i} フレームしかありませんが、入力は {total_frames} フレームです "
-                        f"(どちらも {args.fps} fps で読み込みます)。同じ長さの動画を指定してください"
+                        f"{guide_option} のフレームが足りません: {i} フレームしかありませんが、入力は {total_frames} フレームです "
+                        f"(どちらも {args.fps} fps で読み込みます)。同じ長さのものを指定してください"
                     )
                 heights = luminance01(depth_frame)
             encoded_frame = lifter(screen, gop_palettes_rgb[gop_id], heights)
@@ -1222,8 +1232,7 @@ def main(argv=None):
     if depth_frames is not None:
         extra = sum(1 for _ in depth_frames)
         if extra:
-            option = "--depth-video" if args.depth_video else "--mask-video"
-            print(f"warning: {option} has {extra} more frame(s) than the input; they were ignored", file=sys.stderr)
+            print(f"warning: {guide_option} has {extra} more frame(s) than the input; they were ignored", file=sys.stderr)
     encoder = encoder.best()
     chunks, index = encoder.finish()
     if encoder.stats.total_frames != total_frames:

@@ -72,6 +72,7 @@ También puedes colocar un bloque **Pantalla de vídeo** desde el inventario cre
 **B. Convierte tu propio vídeo en el navegador (sin instalar nada, beta)**
 - Abre el [conversor web](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), elige vídeos y pulsa *Crear .mcaddon*. Funciona en Windows, Mac, Linux, Chromebook y móviles, y tus vídeos nunca salen del navegador.
 - También admite imágenes (arte de bloques fijo), clips de cámara, animaciones de MagicaVoxel (`.vox`) y modelos MMD con un baile (`.pmx` + `.vmd`). Después de crear el add-on, puedes ver una vista previa de cómo se verá en Minecraft junto al original.
+- Con *Editar* puedes, antes de crear el add-on, recortar un vídeo en una línea de tiempo, elegir la forma de la pantalla y escribir subtítulos.
 - Convierte solo con la CPU, así que la app de Windows es más rápida para vídeos largos. La página está en 10 idiomas y solo cuenta las aperturas de la página y los add-ons terminados (GoatCounter, sin cookies, sin nombres de archivo ni vídeos; puedes desactivarlo en la página).
 
 **C. Convierte en Windows (más rápido, más opciones)**
@@ -140,6 +141,8 @@ El sonido se reproduce en fragmentos de 4 segundos, así que al volver a abrir u
 - 🕺 **Bailes MMD** como figura de bloques, figura en vitrina o vídeo renderizado.
 - 🖼 **Modo imagen**: vídeo fluido como texturas hasta a 30 fps.
 - 📺 **Bloque Pantalla de vídeo**: coloca hasta 16 pantallas, cada una con su vídeo, controladas desde la pantalla o con comandos.
+- 🎚 **Redstone y efectos**: una Pantalla de vídeo puede reproducir mientras recibe una señal de redstone, iluminar la sala con los colores de la imagen, soltar partículas y ejecutar comandos en momentos concretos del vídeo.
+- 🎬 **Cine y escenario en vivo**: construye un recinto alrededor de una pantalla con un solo comando, o crea un archivo de mundo (`.mcworld`) que ya lo incluye.
 - 🧭 **Mando**: reproducir, pausar, detener, saltar, volumen, vídeo siguiente y anterior, lista de vídeos.
 - 🔓 **Sin trucos ni opciones experimentales**: solo se usa la Script API estable.
 - 🌐 **10 idiomas** en el add-on, la app de Windows y el conversor web.
@@ -166,6 +169,9 @@ Los operadores pueden usar estos comandos (en un mundo de un solo jugador, eres 
 | `/badapple:film [speed] [seconds]` | Graba la pantalla con movimientos de cámara predefinidos; ejecútalo otra vez para parar |
 | `/badapple:subtitles [on\|off]` | Muestra u oculta los subtítulos para ti (cualquiera puede usar este) |
 | `/badapple:myvolume [0-100]` | Ajusta el volumen del video solo para ti, de 0 a 100; sin valor muestra el actual (cualquiera puede usar este) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Adapta la reproducción a los dispositivos cercanos: `auto` (por defecto) redibuja la imagen con menos frecuencia si hay cerca un móvil o una consola con poca memoria, `off` nunca |
+| `/badapple:stage cinema\|live [ID del vídeo]` | Construye delante de ti un cine o un escenario en vivo, con una pantalla que reproduce el vídeo. Necesita un terreno llano y despejado |
+| `/badapple:sync` | Vuelve a ajustar el sonido y la imagen para todos, y muestra los TPS del servidor y cuánto iba retrasada la imagen |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Controla bloques Pantalla de vídeo por número, la más cercana o todas, también desde bloques de comandos ([comandos de pantalla](docs/SCREEN_COMMANDS.md), en japonés) |
 
 **Modo imagen** (`/badapple_img:`)

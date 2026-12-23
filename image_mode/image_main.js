@@ -998,7 +998,8 @@ world.afterEvents.playerSpawn?.subscribe((event) => {
 
 system.afterEvents.scriptEventReceive.subscribe((event) => {
   const prefix = `${NAMESPACE}:`;
-  if (!event.id.startsWith(prefix)) return;
+  // <名前空間>:event は、スクリーンの変化をほかのアドオンへ知らせるもの (screen_links.js)。自分にも届くので、操作にしない
+  if (!event.id.startsWith(prefix) || event.id === `${prefix}event`) return;
   runAction(event.id.slice(prefix.length), event.message ?? "",
     event.sourceEntity?.typeId === "minecraft:player" ? event.sourceEntity : undefined);
 });

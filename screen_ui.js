@@ -13,13 +13,16 @@
  *   scaleOptions(screenId, mediaId)  [{ scale, width, height }] (その動画をこのスクリーンに置ける大きさ)
  *   renderers()             [{ type, label }] (このパックで使える描画方式)
  *   act(screenId, action, ...args)   操作 (play・pause・stop・seek・volume・loop・select・remove、プレイリストの list_add(ID)・
- *                           list_remove(i)・list_move(i, ±1)・list_clear()・list_play(i)・next()・prev()。i は 0 から)。
- *                           結果か結果の Promise
- *   status() の playlist は [{ id, title }]、playlistIndex は今の位置 (並びから再生していなければ -1)
+ *                           list_remove(i)・list_move(i, ±1)・list_clear()・list_play(i)・next()・prev()。i は 0 から。
+ *                           演出と連動の effect(名前, 値))。結果か結果の Promise
+ *   status() の playlist は [{ id, title }]、playlistIndex は今の位置 (並びから再生していなければ -1)。演出と連動は redstone・
+ *                           ambient・particles・spatial (screen_system.js の EFFECT_NAMES)
  *   tell(player, result)    失敗なら理由を、成功なら短い知らせをその人だけに出す
  *   later(callback, ticks)  ticks 後に callback を呼ぶ (プレイヤーが別の画面を開いていて、フォームを出せなかったとき)
  */
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
+import { PARTICLE_KINDS } from "./screen_effects.js";
+import { REDSTONE_MODES } from "./screen_events.js";
 
 const ICONS = {
   play: "textures/items/emerald",
@@ -28,6 +31,7 @@ const ICONS = {
   seek: "textures/items/clock_item",
   library: "textures/items/book_portfolio",
   settings: "textures/items/repeater",
+  effects: "textures/blocks/redstone_block",
   remove: "textures/blocks/barrier",
   // プレイリストは紙 (並びの書き付け)、次へ・前へは再生と同じ絵 (確かめ済みの名前だけを使う。tests/test_form_icons.py)
   playlist: "textures/items/paper",
@@ -121,6 +125,7 @@ export function showScreenMenu(player, screenId, ui) {
   add("playlist", "screen.playlist", ICONS.playlist);
   add("settings", "screen.settings", ICONS.settings);
   add("remove", "screen.remove", ICONS.remove);
+  add("effects", "screen.effects", ICONS.effects);
 
   showForm(form, player, ui, (response) => {
     switch (actions[response.selection]) {
@@ -148,6 +153,9 @@ export function showScreenMenu(player, screenId, ui) {
         break;
       case "settings":
         showSettings(player, screenId, ui);
+        break;
+      case "effects":
+        showEffects(player, screenId, ui);
         break;
       case "remove":
         showRemoveConfirm(player, screenId, ui);
@@ -336,6 +344,37 @@ export function showSettings(player, screenId, ui) {
         report(player, ui, ui.act(screenId, "scale", chosen.scale));
       }
     }
+  });
+}
+
+/** 演出と連動: レッドストーン・光・粒・位置のある音。変えたものだけを決める。 */
+export function showEffects(player, screenId, ui) {
+  const s = ui.status(screenId);
+  if (!s) {
+    ui.tell(player, { ok: false, reason: "no_screen" });
+    return;
+  }
+  const form = new ModalFormData().title(ui.tr("screen.effects.title"));
+  const read = [];
+  const choice = (name, values) => {
+    form.dropdown(ui.tr(`screen.effects.${name}`), values.map((value) => ui.tr(`screen.${name}.${value}`)),
+      { defaultValueIndex: Math.max(0, values.indexOf(s[name])) });
+    read.push([name, (raw) => values[Number(raw)]]);
+  };
+  const toggle = (name) => {
+    form.toggle(ui.tr(`screen.effects.${name}`), { defaultValue: s[name] });
+    read.push([name, (raw) => !!raw]);
+  };
+  choice("redstone", REDSTONE_MODES);
+  toggle("ambient");
+  choice("particles", PARTICLE_KINDS);
+  toggle("spatial");
+  showForm(form, player, ui, (response) => {
+    const values = response.formValues ?? [];
+    read.forEach(([name, parse], i) => {
+      const value = parse(values[i]);
+      if (value !== undefined && value !== s[name]) report(player, ui, ui.act(screenId, "effect", name, value));
+    });
   });
 }
 

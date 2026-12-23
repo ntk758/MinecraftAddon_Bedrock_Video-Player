@@ -74,7 +74,7 @@ def test_a_missing_script_fails_the_self_check(tmp_path, monkeypatch):
     """足りないファイルがあれば、self-check は終了コード 1 になる (リリースのワークフローが止まる)。"""
     import video_player_gui
 
-    monkeypatch.setattr(pack_builder, "SCREEN_SYSTEM_SCRIPT", tmp_path / "missing.js")
+    monkeypatch.setattr(pack_builder, "SHARED_SCRIPTS", (*pack_builder.SHARED_SCRIPTS, "missing.js"))
     assert video_player_gui.run_self_check_mode([]) == 1
 
 

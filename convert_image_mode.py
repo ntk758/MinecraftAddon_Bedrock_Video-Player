@@ -24,10 +24,11 @@ from mvcodec.fileio import work_dir
 from mvcodec.limits import MAX_ID_LENGTH, MAX_IMAGE_NAMESPACE_LENGTH, clean_title, pack_name_problem, shorten_id
 from mvcodec.resources import ffmpeg_found, use_utf8_for_pipes
 from image_mode import atlas, budget, impostor, pack_check
+from image_mode.ambient import AmbientTrack
 from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, rp_files
 from pack_builder import (_language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
-                          write_file_atomic)
+                          with_spatial_sounds, write_file_atomic)
 from pack_metadata import version_text
 
 APP_DIR = Path(__file__).resolve().parent
@@ -41,6 +42,11 @@ IMAGE_EXTRA_SCRIPTS = {
     "image_screens.js": APP_DIR / "image_mode" / "image_screens.js",
     "screen_system.js": APP_DIR / "screen_system.js",
     "screen_ui.js": APP_DIR / "screen_ui.js",
+    # 端末に合わせた重さ・レッドストーンと時刻の出来事・光と粒 (これもブロックモードと同じファイル)
+    "playback_tuning.js": APP_DIR / "playback_tuning.js",
+    "screen_events.js": APP_DIR / "screen_events.js",
+    "screen_effects.js": APP_DIR / "screen_effects.js",
+    "screen_links.js": APP_DIR / "screen_links.js",
 }
 # リモコンの画面 (screen_ui.js) の文は、ブロックモードと同じ locales の addon.screen.* を bvp.screen.* として入れる
 SCREEN_KEY_PREFIX = "addon.screen."
@@ -351,8 +357,11 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
         if views > 1 and sheet_format != "png":
             raise ConvertError(f"[{video_id}] 角度で絵を切り替える立体 (.vox) は背景を透かすので、シートは PNG だけです")
         deduper = FrameDeduper(dedup, near_threshold) if dedup != "off" else None
+        # スクリーンのまわりの光の色。角度で絵を切り替える立体は、スクリーンブロックでは選べないので要らない
+        ambient = AmbientTrack(fps) if views == 1 else None
         try:
-            sheets, layout = atlas.pack_sheets(deduper(frames()) if deduper else frames(), width, height, max_sheet,
+            stream = ambient(frames()) if ambient else frames()
+            sheets, layout = atlas.pack_sheets(deduper(stream) if deduper else stream, width, height, max_sheet,
                                                gutter, max_cells)
             frame_count = len(deduper.slots) if deduper else layout["frame_count"]
             slot_map = None
@@ -388,6 +397,7 @@ def build_files(sources: list[dict], *, width: int, height: int, methods: list[s
             "audio_chunks": 0, "audio_chunk_seconds": audio_chunk_seconds, "methods": methods,
             "lighting": lighting,
             "memory": {"texels": texels, "bytes": texels * 4},
+            **({"ambient": ambient.text} if ambient else {}),
             # まとめたときだけ: マスの数と、コマ → マスの区間 (rp.pre_animation が使う)。無ければコマ = マス
             **({"cells": layout["frame_count"], "slot_map": slot_map} if slot_map else {}),
             # 角度で絵を切り替える立体 (image_mode/impostor.py): 向きの数と、終わりで頭へ戻すこと
@@ -462,7 +472,8 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
                 json.dumps(entity_json(video, method, namespace), ensure_ascii=False, indent=2) + "\n")
     if sound_definitions:
         put("RP/sounds/sound_definitions.json", json.dumps(
-            {"format_version": "1.14.0", "sound_definitions": sound_definitions}, ensure_ascii=False, indent=2) + "\n")
+            {"format_version": "1.14.0", "sound_definitions": with_spatial_sounds(sound_definitions)},
+            ensure_ascii=False, indent=2) + "\n")
     for relative, content in lang_files(namespace).items():
         put(f"RP/{relative}", content)
     bp_manifest, rp_manifest = manifests(namespace, pack_name)
@@ -513,6 +524,11 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
         files[path] = content.encode("utf-8") if isinstance(content, str) else content
     for relative, content in lang_files(namespace).items():
         files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
+    sounds = "RP/sounds/sound_definitions.json"
+    if sounds in files:
+        document = json.loads(files[sounds])
+        document["sound_definitions"] = with_spatial_sounds(document["sound_definitions"])
+        files[sounds] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return files
 
 
@@ -901,6 +917,19 @@ def _build_subpacks(args: argparse.Namespace, inputs: list[Path], ids: list[str]
             "選びます (PC の実機で選べることは確かめた。スマートフォン・コンソールが自分で選ぶことは未確認)")
     args.plan = {"subpacks": subpacks}
     return _write_output(args, files, report, log)
+
+
+def build_tiered_files(make_sources, sizes: list[tuple[int, int, int]], **options) -> tuple[dict, dict]:
+    """Tier ごとの大きさで build_files を呼び、サブパックに分ける (ブラウザ版。ffmpeg を使う Windows 版は _build_subpacks)。
+
+    make_sources(幅, 高さ) はその大きさのコマの sources、sizes は [(Tier, 幅, 高さ), ...] (小さい順)。1 つなら分けない。"""
+    builds = [(tier, *build_files(make_sources(width, height), width=width, height=height, **options))
+              for tier, width, height in sizes]
+    _tier, top_files, top_report = builds[-1]
+    if len(builds) == 1:
+        return top_files, top_report
+    files, subpacks = split_subpacks(builds)
+    return files, {**top_report, "subpacks": subpacks, "warnings": builds[0][2]["warnings"]}
 
 
 def split_subpacks(builds: list[tuple[int, dict, dict]]) -> tuple[dict, list[dict]]:

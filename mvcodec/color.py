@@ -3,6 +3,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from mvcodec.block_colors import BLOCK_COLORS
+from mvcodec.block_rdo import sum3
 
 CONCRETE_PALETTE = [
     {"name": "white",      "block": "minecraft:white_concrete",      "rgb": (255, 255, 255)},
@@ -462,6 +463,40 @@ def _neighbour_views(axis, step):
     return tuple(dst), tuple(src)
 
 
+def _windows(values, size, combine):
+    """(H, W) の size × size の窓ごとに combine でまとめた (H − size + 1, W − size + 1)。
+    1 方向ずつ、まとめた幅を倍に伸ばしていくので、窓の中を全部調べるより速い。"""
+    for axis in (0, 1):
+        done = 1
+        while done < size:
+            step = min(done, size - done)
+            ahead, behind = [slice(None)] * 2, [slice(None)] * 2
+            ahead[axis], behind[axis] = slice(step, None), slice(None, -step)
+            values = combine(values[tuple(ahead)], values[tuple(behind)])
+            done += step
+    return values
+
+
+def window_all(values, size):
+    """真偽の (H, W) の、size × size の窓がまるごと True か。"""
+    return _windows(values, size, np.logical_and)
+
+
+def window_any(values, size):
+    """真偽の (H, W) の、size × size の窓に True があるか。"""
+    return _windows(values, size, np.logical_or)
+
+
+def _ordered_bits(values):
+    """float32 を、大小の順番が同じ int32 にする (負の数はビットを反転する)。_ordered_bits_back で元に戻る。"""
+    bits = values.view(np.int32)
+    return np.where(bits < 0, bits ^ 0x7FFFFFFF, bits)
+
+
+def _ordered_bits_back(bits):
+    return np.where(bits < 0, bits ^ 0x7FFFFFFF, bits).astype(np.int32).view(np.float32)
+
+
 def flat_mask(rgb, window=FLAT_WINDOW, threshold=FLAT_STD, reach=FLAT_REACH, max_range=FLAT_RANGE, grow=FLAT_GROW,
               min_size=FLAT_MIN_SIZE):
     """元のフレーム (H, W, 3) で「色が一定の面」にある画素 (True) を返す。3 段で決める:
@@ -475,35 +510,38 @@ def flat_mask(rgb, window=FLAT_WINDOW, threshold=FLAT_STD, reach=FLAT_REACH, max
 
     rgb = np.asarray(rgb, dtype=np.uint8)
     lab = rgb_to_oklab(rgb.reshape(-1, 3)).reshape(*rgb.shape[:2], 3).astype(np.float64)  # OkLab × 100
-    variance = (_box_mean(lab * lab, window) - _box_mean(lab, window) ** 2).sum(-1)
+    variance = sum3(_box_mean(lab * lab, window) - _box_mean(lab, window) ** 2)
     flat = np.sqrt(np.maximum(variance, 0.0)) < threshold
     if not flat.any():
         return flat
     if reach > 0:
         # 最大と最小をまとめて伝える: (色, −色) の最大を隣から受け取る。平らでない画素は cap (−∞) で打ち消して、
         # 平らな画素どうしだけでつながるようにする
-        cap = np.where(flat, np.float32(np.inf), np.float32(-np.inf))[..., None]
-        extreme = np.minimum(np.concatenate([lab, -lab], axis=-1).astype(np.float32), cap)
+        # 小数の大小は、順番を保つ整数 (_ordered_bits) にして比べる。結果は同じで、ブラウザ版 (Pyodide) では
+        # np.maximum が float32 の約 5 倍速い (この繰り返しが、平らな面の多い映像の変換時間の約 3 割だった)
+        cap = _ordered_bits(np.where(flat, np.float32(np.inf), np.float32(-np.inf)))[..., None]
+        extreme = np.minimum(_ordered_bits(np.concatenate([lab, -lab], axis=-1).astype(np.float32)), cap)
+        spread_to = np.empty_like(extreme)
+        views = [_neighbour_views(axis, step) for axis in (0, 1) for step in (1, -1)]
         for i in range(reach):
-            spread_to = extreme.copy()
-            for axis in (0, 1):
-                for step in (1, -1):
-                    dst, src = _neighbour_views(axis, step)
-                    np.maximum(spread_to[dst], extreme[src], out=spread_to[dst])
+            spread_to[...] = extreme
+            for dst, src in views:
+                np.maximum(spread_to[dst], extreme[src], out=spread_to[dst])
             np.minimum(spread_to, cap, out=spread_to)
             if i % 8 == 7 and np.array_equal(spread_to, extreme):
                 break
-            extreme = spread_to
+            extreme, spread_to = spread_to, extreme
+        extreme = _ordered_bits_back(extreme)
         hi, neg_lo = extreme[..., :3], extreme[..., 3:]
         with np.errstate(invalid="ignore"):
-            flat &= np.sqrt(((hi + neg_lo) ** 2).sum(-1)) < max_range
+            flat &= np.sqrt(sum3((hi + neg_lo) ** 2)) < max_range
     # 角まで届くよう、上下左右に (窓の半分の幅) × 2 歩まで広げる
-    # 隣どうしの色の差は変わらないので、上下左右それぞれ 1 回だけ求める
+    # 隣どうしの色の差は変わらず、向きを替えても同じなので、縦と横で 1 回ずつだけ求める
     links = []
     for axis in (0, 1):
-        for step in (1, -1):
-            dst, src = _neighbour_views(axis, step)
-            links.append((dst, src, ((lab[dst] - lab[src]) ** 2).sum(-1) < grow * grow))
+        dst, src = _neighbour_views(axis, 1)
+        close = sum3((lab[dst] - lab[src]) ** 2) < grow * grow
+        links += [(dst, src, close), (src, dst, close)]
     for _ in range(2 * (window // 2) + 1):
         grown = flat.copy()
         for dst, src, close in links:
@@ -513,24 +551,84 @@ def flat_mask(rgb, window=FLAT_WINDOW, threshold=FLAT_STD, reach=FLAT_REACH, max
         flat = grown
     if min_size > 1 and flat.any():
         pad = min_size // 2
-        inside = np.lib.stride_tricks.sliding_window_view(np.pad(flat, pad), (min_size, min_size)).all(axis=(-1, -2))
-        flat &= np.lib.stride_tricks.sliding_window_view(np.pad(inside, pad), (min_size, min_size)).any(axis=(-1, -2))
+        inside = window_all(np.pad(flat, pad), min_size)
+        flat &= window_any(np.pad(inside, pad), min_size)
     return flat
 
 
-def _knoll_group(src, noise, inverse, pal_lin, pal_lab, pal_tex, pair, alpha, beta, radius, steps, error_gain):
+class ColorMemory:
+    """前のコマまでに求めた色の答えを、パレットごとに覚えておく。動画の隣のコマは色の多くが同じなので、新しい色だけを計算する。
+
+    ブラウザ版だけが使う (mvcodec/web_speed.py)。ブラウザの numpy は色を 1 つずつ計算するので、一緒に計算する色が違っても答えは
+    同じ。Windows 版の numpy (OpenBLAS) は、まとめ方で最後の桁が変わることがあるので使わない。"""
+
+    LIMIT = 200_000  # 1 つのパレットで覚える色の数。超えたら覚え直す
+    PALETTES = 4     # 平らな面とそれ以外で 2 つずつ使う。場面 (GOP) が替わっても戻ってくることがあるので、前の場面の分も残す
+
+    def __init__(self):
+        self._tables = {}
+
+    def size(self):
+        return max((len(table[0]) for table in self._tables.values()), default=0)
+
+    def lookup(self, palette, keys, solve):
+        """小さい順に並べた色 keys (U,) の答え。solve(新しい色) は、最後の軸が色の配列の組を返す。"""
+        table = self._tables.pop(palette, None)
+        if table is None:
+            table = (keys, *solve(keys))
+        else:
+            at = np.searchsorted(table[0], keys)
+            known = table[0][np.minimum(at, len(table[0]) - 1)] == keys
+            fresh = keys[~known]
+            if len(fresh) and len(table[0]) + len(fresh) > self.LIMIT:
+                table = (keys, *solve(keys))
+            elif len(fresh):
+                # 色が 1 つだけの計算は、numpy の足す順番が変わる。2 つにして、いつもと同じ順番で計算する
+                found = solve(np.repeat(fresh, 2)) if len(fresh) == 1 else solve(fresh)
+                table = tuple(np.insert(old, at[~known], new[..., :len(fresh)], axis=-1)
+                              for old, new in zip(table, (fresh, *found)))
+        self._tables[palette] = table
+        while len(self._tables) > self.PALETTES:
+            del self._tables[next(iter(self._tables))]
+        at = np.searchsorted(table[0], keys)
+        return tuple(values[..., at] for values in table[1:])
+
+
+# web_speed.install が ColorMemory を入れる。None なら毎回計算する
+color_memory = None
+
+
+def _knoll_group(keys, noise, inverse, pal_lin, pal_lab, pal_tex, pair, alpha, beta, radius, steps, error_gain):
     """_knoll_flat_areas の 1 組 (同じ α, β の画素): 色ごとの候補を作り、(画素ごとの番号, 一番近いブロック) を返す。
-    src は違う色 (U, 3) の uint8、inverse は画素から色への番号、noise は画素ごとのノイズ (0〜1)。"""
+    keys は違う色 (U,) の 0xRRGGBB (小さい順)、inverse は画素から色への番号、noise は画素ごとのノイズ (0〜1)。"""
+
+    def solve(colors):
+        src = np.stack([(colors >> 16) & 0xFF, (colors >> 8) & 0xFF, colors & 0xFF], 1).astype(np.uint8)
+        return _knoll_colors(src, pal_lin, pal_lab, pal_tex, pair, alpha, beta, radius, steps, error_gain)
+
+    if color_memory is None or len(keys) == 1:
+        first, cands, mixed = solve(keys)
+    else:
+        palette = (pal_lin.tobytes(), pal_tex.tobytes(), alpha, beta, radius, steps, error_gain)
+        first, cands, mixed = color_memory.lookup(palette, keys, solve)
+    one = first[inverse]
+    if beta >= 1.0:  # 混ぜない (単色)
+        return one, one
+    pick = np.clip((noise * steps).astype(np.int32), 0, steps - 1)
+    return np.where(mixed[inverse], cands[pick, inverse], one), one
+
+
+def _knoll_colors(src, pal_lin, pal_lab, pal_tex, pair, alpha, beta, radius, steps, error_gain):
+    """色 src (U, 3) の uint8 ごとの (一番近いブロック (U,), 明るさ順の混ぜる候補 (steps, U), 混ぜるか (U,))。"""
     pal_w = pal_lab * _CHROMA_SCALE
     pal_sq = (pal_w ** 2).sum(1)
     pen = alpha * pal_tex ** 2
     goal = _srgb_to_linear_np(src)
     goal_lab = _linear_to_oklab_np(goal)
     first = (pal_sq[None] - 2.0 * (goal_lab * _CHROMA_SCALE) @ pal_w.T + pen[None]).argmin(1)
-    one = first[inverse]
-    if beta >= 1.0:  # 混ぜない (単色)
-        return one, one
-    limit = np.maximum(radius, FLAT_MIX_ERROR_FACTOR * np.sqrt(((pal_lab[first] - goal_lab) ** 2).sum(1)))
+    if beta >= 1.0:
+        return first, first[None], np.zeros(len(first), bool)
+    limit = np.maximum(radius, FLAT_MIX_ERROR_FACTOR * np.sqrt(sum3((pal_lab[first] - goal_lab) ** 2)))
     blocked = pair[first] > limit[:, None]  # (U, K): 混ぜてはいけない相手
     err = np.zeros_like(goal)
     cands = np.empty((steps, len(src)), np.int32)
@@ -542,13 +640,11 @@ def _knoll_group(src, noise, inverse, pal_lin, pal_lab, pal_tex, pair, alpha, be
         cands[i] = c
         err += goal - pal_lin[c]
     mix_lab = _linear_to_oklab_np(pal_lin[cands].mean(0))
-    j_mix = ((mix_lab - goal_lab) ** 2).sum(1) + beta * (
-        ((pal_lab[cands] - mix_lab[None]) ** 2).sum(-1) + pal_tex[cands] ** 2).mean(0)
-    j_one = ((pal_lab[first] - goal_lab) ** 2).sum(1) + beta * pal_tex[first] ** 2
+    j_mix = sum3((mix_lab - goal_lab) ** 2) + beta * (
+        sum3((pal_lab[cands] - mix_lab[None]) ** 2) + pal_tex[cands] ** 2).mean(0)
+    j_one = sum3((pal_lab[first] - goal_lab) ** 2) + beta * pal_tex[first] ** 2
     order = np.argsort(pal_lab[:, 0][cands], axis=0, kind="stable")
-    cands = np.take_along_axis(cands, order, 0)
-    pick = np.clip((noise * steps).astype(np.int32), 0, steps - 1)
-    return np.where((j_mix < j_one)[inverse], cands[pick, inverse], one), one
+    return first, np.take_along_axis(cands, order, 0), j_mix < j_one
 
 
 def _knoll_flat_areas(rgb, palette_rgb, noise01, edge_mask, steps, error_gain, pal_tex, flat, settings):
@@ -575,9 +671,8 @@ def _knoll_flat_areas(rgb, palette_rgb, noise01, edge_mask, steps, error_gain, p
         part = pixels[selected]
         key = (part[:, 0].astype(np.int32) << 16) | (part[:, 1].astype(np.int32) << 8) | part[:, 2]
         unique_keys, inverse = np.unique(key, return_inverse=True)
-        src = np.stack([(unique_keys >> 16) & 0xFF, (unique_keys >> 8) & 0xFF, unique_keys & 0xFF], 1).astype(np.uint8)
-        out[selected], one[selected] = _knoll_group(src, noise[selected], inverse.reshape(-1), pal_lin, pal_lab, tex,
-                                                    pair, alpha, beta, settings["radius"], steps, error_gain)
+        out[selected], one[selected] = _knoll_group(unique_keys, noise[selected], inverse.reshape(-1), pal_lin, pal_lab,
+                                                    tex, pair, alpha, beta, settings["radius"], steps, error_gain)
     if edge_mask is not None:
         out = np.where(np.asarray(edge_mask, dtype=np.float32).reshape(-1) < 0.5, one, out)
     return out.reshape(shape)

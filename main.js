@@ -6,7 +6,7 @@
 // <legacy:imports> (ブラウザ版の旧版向けの出力 (legacy_target.py) はこの範囲を 1.x の書き方に置き換える)
 import {
   world, system, BlockPermutation, BlockVolume, ListBlockVolume, CommandPermissionLevel, CustomCommandParamType,
-  CustomCommandStatus, ItemStack,
+  CustomCommandStatus, ItemStack, MolangVariableMap,
 } from "@minecraft/server";
 // </legacy:imports>
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
@@ -46,7 +46,13 @@ import {
 import {
   MOUNT_TYPES, PLAYBACK_STATES, PlaybackScheduler, ScreenManager, audioFalloff, boxContains, boxesIntersect, distanceToBox, makeBox, sameBox,
 } from "./screen_system.js";
+import { PlaybackClock, QUALITY_MODES, TUNING_RANGE, TickGovernor, lowestTierOf, minFrameTicks, profileFor } from "./playback_tuning.js";
 // <legacy:screen_imports> (旧版向けの出力では消す。スクリーンブロックは Script API 2.x で動く)
+import { BLOCK_COLORS } from "./block_colors.js";
+import { averageColor, soundPoint } from "./screen_effects.js";
+import { parseCue } from "./screen_events.js";
+import { ScreenLinks } from "./screen_links.js";
+import { STAGE_KINDS, splitBox, stagePlan, stagePosition } from "./stage_builder.js";
 import { confirmProjection, showPersonalVolume, showScreenMenu } from "./screen_ui.js";
 // </legacy:screen_imports>
 
@@ -55,6 +61,8 @@ const TICKS_PER_SECOND = 20;
 // 動画データに fps が無い旧形式の場合だけ使う 1 フレームあたりの tick 数
 const FRAME_INTERVAL_TICKS = 1;
 const EVENT_PREFIX = `${EVENT_NAMESPACE}:`;
+// スクリーンブロックがほかのアドオンへ送る知らせ (screen_links.js)。自分にも届くので、操作としては受け取らない
+const EVENT_ANNOUNCEMENT = `${EVENT_PREFIX}event`;
 const SUBTITLES = VIDEO_MODULE.SUBTITLES ?? {};
 // 同じ字幕を actionbar に出し直す間隔 (actionbar は数秒で消える)
 const SUBTITLE_REFRESH_TICKS = 20;
@@ -214,6 +222,10 @@ const LIST_BATCH = 4096;
 // list = 色ごとの座標リストを fillBlocks / block = 1 個ずつ
 const RENDER_MODES = ["auto", "rect", "list", "block"];
 const RENDER_MODE_KEY = `${EVENT_NAMESPACE}:render_mode`;
+// 端末とサーバーの遅れに合わせる強さ (playback_tuning.js の QUALITY_MODES)
+const QUALITY_KEY = `${EVENT_NAMESPACE}:quality`;
+// 近くの端末の段階を見直す間隔 (tick)
+const TUNING_REFRESH_TICKS = 40;
 // 置き方の費用のモデル (マイクロ秒)。/scriptevent <接頭辞>:bench で測った値をワールドに保存し、auto が使う。
 //   rect  = fillCall × 箱の数 + fillBlock × 箱のブロック数 + setBlock × 1 個だけのマス
 //   list  = listCall × 呼び出し数 (≒ 色の数) + listBlock × ブロック数
@@ -255,25 +267,43 @@ const BLOCK_ID_ALIASES = {
 
 // スクリーンブロック (screen_system.js) とのつなぎ。ファイルの最後の legacy:screens の印の範囲で入れる (旧版向けの出力では null のまま)。
 //   tickSources()        スケジューラーに渡す、スクリーンブロックの描画するもの
+//   everyTick()          描くものがある tick ごとの仕事 (光・粒・時刻の出来事)
+//   sync()               再生中のスクリーンの音と映像を合わせ直す。合わせ直す前の計測 ([{ stats, resyncs }]) を返す
 //   overlapsScreen(dimensionId, box)  コマンドで置く画面の箱と重なるスクリーンブロックの ID (無ければ null)
 //   onPlayerSpawn(player)  途中で入ってきた人に、スクリーンブロックの今の音を鳴らす
 let screenHooks = null;
 // /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
-const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list"];
+const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list",
+                        "cue", "cues", "cuedel", "cueclear", "redstone", "ambient", "particles", "spatial"];
 // 独自のコマンドの操作 (値の種類で分ける)。list の後ろの語は 1 語にまとめる (listplay = list play)
 const SCREEN_NUMBER_ACTIONS = ["play", "pause", "stop", "info", "next", "prev", "loop", "seek", "volume", "list", "listplay", "listremove",
-                               "listclear"];
-const SCREEN_SET_ACTIONS = ["select", "listadd", "onend", "loop"];
+                               "listclear", "cues", "cuedel", "cueclear"];
+const SCREEN_SET_ACTIONS = ["select", "listadd", "onend", "loop", "cue", "redstone", "ambient", "particles", "spatial"];
 
-/** 独自のコマンドの値を、/scriptevent と同じ文字の形にする: ("3", "listplay", 2) -> "3 listplay 2"、onend の値は "" で囲む。 */
+/** 独自のコマンドの値を、/scriptevent と同じ文字の形にする: ("3", "listplay", 2) -> "3 listplay 2"、onend・cue の値は "" で囲む。 */
 function screenCommandText(target, action, value) {
   if (value === undefined) return `${target} ${action}`;
-  return `${target} ${action} ${action === "onend" ? `"${value}"` : String(value)}`;
+  return `${target} ${action} ${action === "onend" || action === "cue" ? `"${value}"` : String(value)}`;
 }
 
 function currentRenderMode() {
   const saved = world.getDynamicProperty(RENDER_MODE_KEY);
   return RENDER_MODES.includes(saved) ? saved : "auto";
+}
+
+let qualityCache = null;
+function currentQuality() {
+  if (qualityCache === null) {
+    const saved = world.getDynamicProperty(QUALITY_KEY);
+    qualityCache = QUALITY_MODES.includes(saved) ? saved : "auto";
+  }
+  return qualityCache;
+}
+
+/** 画面 (箱) の近くにいる人の、いちばん弱い端末の段階。分からなければ null。 */
+function lowestTierNear(dimensionId, box) {
+  return lowestTierOf(world.getAllPlayers(),
+    (player) => player.dimension.id === dimensionId && distanceToBox(box, player.location) <= TUNING_RANGE);
 }
 
 let costModelCache = null;
@@ -557,6 +587,7 @@ class VideoPlayer {
    *   playAudio(trackId, volume) / stopAudio(trackId) / playAudioFor(player, trackId, volume)
    *                       この画面の音声だけを鳴らす・止める (ほかの画面の音を止めない)
    *   audience()          字幕を見せる人 (この画面の音が届く人)。無ければ全員
+   *   onSubtitle(text)    字幕が変わった (消えたら "")
    */
   constructor(anchor, dimension, videoId, hooks = null) {
     // 保存した anchor (x・y・z だけ) にも、setup で決めた向きを付ける
@@ -575,7 +606,14 @@ class VideoPlayer {
     this.ticksPerFrame = ticksPerFrameOf(this.videoData);
 
     this.currentFrame = 0;
+    // 映像の時計 (tick)。サーバーが遅れると実時間に合わせて飛ぶので、本当に過ぎた tick の数は ranTicks で数える
     this.elapsedTicks = 0;
+    this.ranTicks = 0;
+    this.clock = new PlaybackClock();
+    this.clockStarted = false;
+    this.tuningCache = null;
+    // 最後にフレームを描き始めた時計の値 (描き直しの上限。null なら次のフレームをすぐ描く)
+    this.lastFrameTick = null;
     this.running = false;
     this.currentAudioChunk = -1;
     this.masterVolume = hooks?.volume ?? savedVolume();
@@ -687,19 +725,19 @@ class VideoPlayer {
       viewRedraws: 0,
     };
     // 30 秒ごとの記録の区切り (前の行からの tick と実時間で TPS を出す)
-    this.statsTraceTick = this.elapsedTicks;
+    this.statsTraceTick = this.ranTicks;
     this.statsTraceWall = Date.now();
   }
 
   /** 再生中、STATS_TRACE_TICKS ごとに「stats」の 1 行を書く。記録で再生を止めない (例外は握りつぶす)。 */
   traceStats() {
-    if (this.statsTraceTick === undefined || this.elapsedTicks - this.statsTraceTick < STATS_TRACE_TICKS) return;
+    if (this.statsTraceTick === undefined || this.ranTicks - this.statsTraceTick < STATS_TRACE_TICKS) return;
     try {
       const now = Date.now();
       const seconds = (now - this.statsTraceWall) / 1000;
-      const tps = seconds > 0 ? ((this.elapsedTicks - this.statsTraceTick) / seconds).toFixed(1) : "-";
+      const tps = seconds > 0 ? ((this.ranTicks - this.statsTraceTick) / seconds).toFixed(1) : "-";
       const drift = this.playStatsSummary()?.driftSeconds ?? 0;
-      this.statsTraceTick = this.elapsedTicks;
+      this.statsTraceTick = this.ranTicks;
       this.statsTraceWall = now;
       console.log(`[${EVENT_NAMESPACE}] stats video=${this.videoId} frame=${this.currentFrame} `
                   + `playMs=${Math.round(this.elapsedTicks * 1000 / TICKS_PER_SECOND)} now=${now} tps=${tps} driftS=${drift.toFixed(2)}`);
@@ -711,7 +749,7 @@ class VideoPlayer {
     const st = this.playStats;
     if (st && st.wallStart !== null && st.wallEnd === null) {
       st.wallEnd = Date.now();
-      st.tickEnd = this.elapsedTicks;
+      st.tickEnd = this.ranTicks;
       // 停止・クリアで再生位置が 0 に戻っても、止めた時点の位置で映像の遅れを計算する
       st.frameEnd = this.currentFrame;
     }
@@ -732,7 +770,7 @@ class VideoPlayer {
       maxLateTicks: st.maxLateTicks,
       avgFrameMs: st.scriptMs / st.frames,
       maxFrameMs: st.maxFrameMs,
-      tps: ((st.wallEnd !== null ? st.tickEnd : this.elapsedTicks) - st.tickStart) / seconds,
+      tps: ((st.wallEnd !== null ? st.tickEnd : this.ranTicks) - st.tickStart) / seconds,
       driftSeconds: seconds - videoSeconds,
       stageProjAvg: st.stageProjCount > 0 ? st.stageProjMs / st.stageProjCount : 0,
       stageProjMax: st.stageProjMax,
@@ -1762,7 +1800,9 @@ class VideoPlayer {
     if (cues.length === 0 || !this.videoData) return;
     const cue = activeCue(cues, frameToSeconds(this.videoData, this.currentFrame) * 1000);
     const tick = system.currentTick;
-    if (cue === (this.subtitleCue ?? null) && (!cue || tick - this.subtitleShownTick < SUBTITLE_REFRESH_TICKS)) return;
+    const changed = cue !== (this.subtitleCue ?? null);
+    if (!changed && (!cue || tick - this.subtitleShownTick < SUBTITLE_REFRESH_TICKS)) return;
+    if (changed) this.hooks?.onSubtitle?.(cue ? cue[2] : "");
     this.subtitleCue = cue;
     this.subtitleShownTick = tick;
     const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
@@ -1778,6 +1818,7 @@ class VideoPlayer {
   clearSubtitle() {
     if (!this.subtitleCue) return;
     this.subtitleCue = null;
+    this.hooks?.onSubtitle?.("");
     const audience = this.hooks?.audience ? this.hooks.audience() : world.getAllPlayers();
     for (const viewer of audience) {
       if (subtitlesOff(viewer)) continue;
@@ -1821,6 +1862,33 @@ class VideoPlayer {
     }
   }
 
+  /** 近くの端末に合わせた調整 (playback_tuning.js の profileFor)。TUNING_REFRESH_TICKS ごとに見直す。 */
+  tuning() {
+    const mode = currentQuality();
+    const now = system.currentTick;
+    const cache = this.tuningCache;
+    if (cache && cache.mode === mode && now - cache.tick < TUNING_REFRESH_TICKS) return cache.profile;
+    const tier = mode === "auto" ? lowestTierNear(this.dimension.id, commandScreenBox(this.videoData, this.anchor)) : null;
+    this.tuningCache = { mode, tick: now, profile: profileFor(mode, tier) };
+    return this.tuningCache.profile;
+  }
+
+  /** 映像の時計を 1 tick 進める。サーバーが遅れて音 (実時間) に置いていかれていれば、合わせ直す。 */
+  advanceClock() {
+    this.ranTicks++;
+    if (!this.tuning().resync) {
+      this.clockStarted = false;
+      this.elapsedTicks++;
+      return;
+    }
+    const now = Date.now();
+    if (!this.clockStarted) {
+      this.clockStarted = true;
+      this.clock.reset(now, this.elapsedTicks);
+    }
+    this.elapsedTicks = this.clock.advance(now, this.elapsedTicks + 1);
+  }
+
   /**
    * 1 tick 分を進める。budget はスケジューラーが分けた予算 ({ timeMs, maxYields })。無ければ 1 tick 分の全部
    * (スクリーンが 1 つなら、スケジューラーも全部を渡す)。
@@ -1830,7 +1898,7 @@ class VideoPlayer {
     const timeBudget = budget?.timeMs ?? TICK_TIME_BUDGET_MS;
     // だまし絵の描き直しの途中なら、それを先に進める (再生中は時計も進める)
     if (this.viewIterator) {
-      if (this.running && this.startDelayTicks === 0 && this.chunkWaitTicks === 0) this.elapsedTicks++;
+      if (this.running && this.startDelayTicks === 0 && this.chunkWaitTicks === 0) this.advanceClock();
       // 描き直しの間も、出ている字幕を出し直す (止めると actionbar が数秒で消える)
       if (this.running) this.updateSubtitles();
       if (this.advanceJob(this.viewIterator, budget)) this.viewIterator = null;
@@ -1854,7 +1922,7 @@ class VideoPlayer {
       }
       this.chunkWaitTicks = 0;
     }
-    this.elapsedTicks++;
+    this.advanceClock();
     this.traceStats();
 
     if (!this.frameIterator) {
@@ -1865,29 +1933,35 @@ class VideoPlayer {
         else notify("playback_finished", this.anchor.x, this.anchor.y, this.anchor.z);
         return;
       }
-      // 動画の fps に合わせて、表示時刻が来るまで次のフレームを始めない
-      if (this.currentFrame * this.ticksPerFrame >= this.elapsedTicks) {
+      // 動画の fps に合わせて、表示時刻が来るまで次のフレームを始めない。弱い端末が近くにいるときは、描き直しの間も空ける
+      const gap = this.figure || this.lastFrameTick === null ? 0 : minFrameTicks(this.tuning().maxFps);
+      let plannedTick = Math.floor(this.currentFrame * this.ticksPerFrame) + 1;
+      if (gap > 0) plannedTick = Math.max(plannedTick, this.lastFrameTick + gap);
+      if (this.elapsedTicks < plannedTick) {
         this.startViewRedraw(budget);
         return;
       }
+      const frameAt = (tick) => Math.min(this.frameCount - 1, Math.floor((tick - 1) / this.ticksPerFrame));
+      // 間を空けたために過ぎたコマは、遅れに数えない
+      if (gap > 0) this.currentFrame = Math.max(this.currentFrame, frameAt(plannedTick));
       // 描くのが追いつかず 2 コマ以上遅れたら、途中のコマは置かずに今のコマへ飛ぶ (盤面との差で置くので画面は正しい。
       //   以前は全部のコマを置いて映像が遅れ続け、音声のチャンクの間が空いていた)。復元は decodeTo が順に行う
-      const scheduledFrame = this.currentFrame;
-      const dueFrame = Math.min(this.frameCount - 1, Math.floor((this.elapsedTicks - 1) / this.ticksPerFrame));
+      const dueFrame = frameAt(this.elapsedTicks);
       if (dueFrame > this.currentFrame + 1 && !this.figure) {
         if (this.playStats) this.playStats.droppedFrames = (this.playStats.droppedFrames ?? 0) + dueFrame - this.currentFrame;
         this.currentFrame = dueFrame;
       }
+      this.lastFrameTick = this.elapsedTicks;
       this.frameIterator = this.applyFrameJob(this.currentFrame);
       const st = this.playStats;
       if (st) {
         if (st.wallStart === null) {
           st.wallStart = Date.now();
-          st.tickStart = this.elapsedTicks - 1;
+          st.tickStart = this.ranTicks - 1;
         }
         // 予定の tick (表示時刻が来た最初の tick) から何 tick 遅れて描き始めたか
         // 飛ばしたときは、飛ばす前のコマの予定から数える (遅れていたことが統計に残るように)
-        st.frameLate = this.elapsedTicks - (Math.floor(scheduledFrame * this.ticksPerFrame) + 1);
+        st.frameLate = this.elapsedTicks - plannedTick;
         st.frameMs = 0;
       }
     }
@@ -1982,6 +2056,8 @@ class VideoPlayer {
     this.frameIterator = null;
     this.currentFrame = 0;
     this.elapsedTicks = 0;
+    this.clockStarted = false;
+    this.lastFrameTick = null;
     this.running = true;
     this.startDelayTicks = START_LOAD_DELAY_TICKS;
     this.chunkWaitTicks = CHUNK_WAIT_TICKS;
@@ -2025,11 +2101,22 @@ class VideoPlayer {
     }
     this.cancelJob();
     this.elapsedTicks = Math.floor(this.currentFrame * this.ticksPerFrame);
+    this.clockStarted = false;
+    this.lastFrameTick = null;
     this.currentAudioChunk = -1;
     this.syncAudioForFrame(this.currentFrame);
     this.running = true;
     this.placeFailureNotified = false;
     this.resetPlayStats();
+  }
+
+  /** 再生したまま frame へ動く (直近のキーフレームから復元して、盤面との差で置く)。 */
+  playFrom(frame) {
+    this.stopPlayback();
+    this.frameIterator = null;
+    this.currentFrame = frame;
+    this.forceRedraw = true;
+    this.resume();
   }
 
   canResume() {
@@ -2167,6 +2254,7 @@ class VideoPlayer {
  * スクリーンブロックの画面で分ける。画面が 1 つなら予算は全部 (以前と同じ)。runInterval は 1 つだけで、描くものが
  * 無くなったら止める。ある画面の描画が例外を投げても、ほかの画面は描き続ける。
  */
+const governor = new TickGovernor();
 const scheduler = new PlaybackScheduler({
   runInterval: (callback, ticks) => system.runInterval(callback, ticks),
   clearRun: (id) => system.clearRun(id),
@@ -2174,6 +2262,12 @@ const scheduler = new PlaybackScheduler({
   budgetMs: TICK_TIME_BUDGET_MS,
   maxYields: MAX_YIELDS_PER_TICK,
   onError: (source, e) => warnOnce(`tick:${source.key}`, `Screen ${source.key} failed to draw: ${e}`),
+  everyTick() {
+    // サーバーが遅れている間は、1 tick に使う時間を減らす (/<接頭辞>:quality off なら減らさない)
+    governor.sample(Date.now());
+    scheduler.budgetMs = currentQuality() === "off" ? TICK_TIME_BUDGET_MS : governor.budgetMs(TICK_TIME_BUDGET_MS);
+    screenHooks?.everyTick();
+  },
 });
 
 /** スケジューラーが毎 tick 描くもの。コマンドで置いた画面は、止めている間も毎 tick 呼ぶ (だまし絵の描き直しのため。以前と同じ)。 */
@@ -2336,6 +2430,45 @@ function setRenderMode(mode) {
   }
   world.setDynamicProperty(RENDER_MODE_KEY, mode);
   notify("render_mode_set", mode);
+}
+
+/** /<接頭辞>:quality auto|low|medium|high|off */
+function setQuality(mode) {
+  if (!QUALITY_MODES.includes(mode)) {
+    notify("quality_usage", EVENT_PREFIX, currentQuality());
+    return;
+  }
+  world.setDynamicProperty(QUALITY_KEY, mode);
+  qualityCache = mode;
+  notify("quality_set", mode);
+}
+
+/**
+ * /<接頭辞>:sync: 再生中の画面を、今の音の区切り (10 秒ごと) の先頭から、音と映像をそろえて再生し直す (途中から鳴らす API が
+ * 無いので、区切りの先頭まで戻る)。直す前の TPS と映像の遅れも知らせる。
+ */
+function syncPlayback() {
+  const measured = [];
+  for (const vp of activePlayers.values()) {
+    if (!vp.running) continue;
+    measured.push({ stats: vp.playStatsSummary(), resyncs: vp.clock.resyncs });
+    vp.playFrom(secondsToFrame(vp.videoData, chunkStart(frameToSeconds(vp.videoData, vp.currentFrame))));
+  }
+  if (screenHooks) measured.push(...screenHooks.sync());
+  if (measured.length === 0) {
+    notify("sync_none");
+    return;
+  }
+  const stats = measured.map((m) => m.stats).filter(Boolean);
+  const tps = stats.length > 0 ? Math.min(...stats.map((s) => s.tps)) : governor.tps;
+  const late = Math.max(0, ...stats.map((s) => s.driftSeconds));
+  const resyncs = measured.reduce((sum, m) => sum + m.resyncs, 0);
+  notify("sync_done", measured.length, Math.min(20, tps).toFixed(1), late.toFixed(2), resyncs);
+}
+
+/** その秒を含む音の区切りの始まり (秒)。 */
+function chunkStart(seconds) {
+  return Math.floor(seconds / AUDIO_CHUNK_SECONDS) * AUDIO_CHUNK_SECONDS;
 }
 
 function getAnchorKeyStr(anchor) {
@@ -3391,6 +3524,12 @@ function runAction(action, message, player, sourceBlock = undefined) {
     case "render":
       setRenderMode(event.message?.trim());
       break;
+    case "quality":
+      setQuality(event.message?.trim());
+      break;
+    case "sync":
+      syncPlayback();
+      break;
     case "setup":
       if (!player) {
         notify("setup_needs_player");
@@ -3417,6 +3556,9 @@ function runAction(action, message, player, sourceBlock = undefined) {
       // スクリーンブロックは旧版向けの出力には無い (screenHooks が null)
       if (screenHooks) screenHooks.runCommand(event.message, player, sourceBlock);
       else console.warn(`[${EVENT_NAMESPACE}] screen blocks are not in this add-on`);
+      break;
+    case "stage":
+      if (screenHooks && player) screenHooks.stage(event.message, player);
       break;
     case "gui":
     case "remote":
@@ -3460,7 +3602,7 @@ function runAction(action, message, player, sourceBlock = undefined) {
 
 // /scriptevent <接頭辞>:<操作> [文字] (以前の版からの書き方。チートが要る)
 system.afterEvents.scriptEventReceive.subscribe((event) => {
-  if (!event.id.startsWith(EVENT_PREFIX)) return;
+  if (!event.id.startsWith(EVENT_PREFIX) || event.id === EVENT_ANNOUNCEMENT) return;
   runAction(event.id.slice(EVENT_PREFIX.length), event.message ?? "", event.sourceEntity, event.sourceBlock);
 });
 
@@ -3486,6 +3628,9 @@ const CUSTOM_COMMANDS = [
   ["remote", "Open the remote control", null],
   ["guide", "Get the guide book", null],
   ["render", "Set the render mode (auto, rect, list, block)", "text"],
+  ["quality", "Match playback to nearby devices (auto, low, medium, high, off)", "text"],
+  ["stage", "Build a venue around a screen in front of you and play a video (cinema or live, then a video ID)", "text"],
+  ["sync", "Line up the sound and picture again for everyone", null],
   ["bench", "Measure the block placement speed", null],
   ["stats", "Show playback statistics", null],
   ["film", "Film the screen with preset camera moves (speed, seconds; run again to stop)", "numbers"],
@@ -3514,7 +3659,7 @@ function registerCustomCommands(registry) {
     ["screen", "Control a screen block by its number (from players or command blocks)", [screen, action], [number], (n, a, v) => [String(n), a, v]],
     ["screennear", "Control the screen block nearest to you or to the command block", [action], [number], (a, v) => ["near", a, v]],
     ["screenall", "Control every screen block", [action], [number], (a, v) => ["all", a, v]],
-    ["screenset", "Set a screen block's video, playlist, on-end command or loop (select, listadd, onend, loop)",
+    ["screenset", "Set a screen block's video, playlist, commands, loop or effects",
       [screen, { name: setActionEnum, type: CustomCommandParamType.Enum }, { name: "value", type: CustomCommandParamType.String }], [],
       (n, a, v) => [String(n), a, v]],
   ];
@@ -3995,8 +4140,8 @@ class BlockScreenRenderer {
     // いま常時読み込みに入れてある範囲 (loadBox。同じ範囲なら入れ直さない)
     this.tickingKey = null;
     this.onFinished = null;
-    // 今のチャンクの音を鳴らしたプレイヤー (ID)。止めるときは、この人たちの分だけを止める (stopAudio)
-    this.audioListeners = new Set();
+    // 今のチャンク (audioTrack) の音を鳴らしたプレイヤーの ID → 鳴らした音の ID。止めるときは、この人たちの分だけを止める (stopAudio)
+    this.audioListeners = new Map();
     this.audioTrack = null;
   }
 
@@ -4025,6 +4170,7 @@ class BlockScreenRenderer {
       playAudioFor: (player, trackId, volume) => {
         if (this.inAudioRange(player)) this.playSoundTo(player, trackId, volume);
       },
+      onSubtitle: (text) => screenLinks.subtitle(this.session, text),
     };
   }
 
@@ -4052,25 +4198,43 @@ class BlockScreenRenderer {
     }
   }
 
-  /** 画面からの距離で減らし (8 ブロックまで 1、48 で 0)、その人の音量 (/myvolume) をかけて鳴らす。0 なら鳴らさない。 */
+  /**
+   * 画面からの距離で減らし (8 ブロックまで 1、48 で 0)、その人の音量 (/myvolume) をかけて鳴らす。0 なら鳴らさない。
+   * 位置のある音 (spatial) は、位置を持つ別の音 (<ID>.pos) を画面の方から鳴らす (soundPoint)。
+   */
   playSoundTo(player, trackId, volume) {
+    const spatial = this.session.spatial;
+    const soundId = spatial ? `${trackId}.pos` : trackId;
     let heard;
+    let location;
     try {
+      location = spatial ? soundPoint(this.audioBox(), player.location) : player.location;
       heard = volume * audioFalloff(distanceToBox(this.audioBox(), player.location), undefined, SCREEN_AUDIO_RANGE)
         * personalVolume(player);
     } catch (e) {
-      heard = volume;
+      return; // 抜けた
     }
     if (!(heard > 0)) return;
     try {
-      player.playSound(trackId, { location: player.location, volume: heard, pitch: 1.0 });
+      player.playSound(soundId, { location, volume: heard, pitch: 1.0 });
       if (this.audioTrack !== trackId) {
         this.audioTrack = trackId;
-        this.audioListeners = new Set();
+        this.audioListeners = new Map();
       }
-      this.audioListeners.add(player.id);
+      this.audioListeners.set(player.id, soundId);
     } catch (e) {
-      warnOnce(`audio:${trackId}`, `Cannot play sound ${trackId}: ${e}`);
+      warnOnce(`audio:${soundId}`, `Cannot play sound ${soundId}: ${e}`);
+    }
+  }
+
+  /** 音の届く範囲に戻ってきた人に、今のチャンクを鳴らす (チャンクの始まりのうちだけ。VideoPlayer.playCurrentChunkFor)。 */
+  playToNewListeners() {
+    const vp = this.vp;
+    if (!vp?.running || vp.currentAudioChunk < 0) return;
+    for (const player of world.getAllPlayers()) {
+      try {
+        if (!this.audioListeners.has(player.id)) vp.playCurrentChunkFor(player);
+      } catch (e) { /* 抜けた */ }
     }
   }
 
@@ -4085,8 +4249,8 @@ class BlockScreenRenderer {
    * 同じ動画を流しているほかのスクリーンの音も消えていた (#201)。ほかのスクリーンが同じ音をその人に鳴らしていれば止めない。
    */
   stopAudio(trackId) {
-    const listeners = this.audioTrack === trackId ? this.audioListeners : new Set();
-    this.audioListeners = new Set();
+    const listeners = this.audioTrack === trackId ? this.audioListeners : new Map();
+    this.audioListeners = new Map();
     this.audioTrack = null;
     if (listeners.size === 0) return;
     for (const player of world.getAllPlayers()) {
@@ -4096,17 +4260,18 @@ class BlockScreenRenderer {
       } catch (e) {
         continue;
       }
-      if (!listeners.has(id) || this.sharedWithAnotherScreen(id, trackId)) continue;
+      const soundId = listeners.get(id);
+      if (!soundId || this.sharedWithAnotherScreen(id, soundId)) continue;
       try {
-        player.runCommand(`stopsound @s ${trackId}`);
+        player.runCommand(`stopsound @s ${soundId}`);
       } catch (e) { /* 抜けた・鳴っていない */ }
     }
   }
 
   /** ほかのスクリーンが、同じ音 (同じ動画の同じチャンク) をこの人に鳴らしているか。 */
-  sharedWithAnotherScreen(playerId, trackId) {
+  sharedWithAnotherScreen(playerId, soundId) {
     for (const renderer of screenManager.renderers.values()) {
-      if (renderer === this || renderer.audioTrack !== trackId || !renderer.audioListeners.has(playerId)) continue;
+      if (renderer === this || renderer.audioListeners.get(playerId) !== soundId) continue;
       if (renderer.vp?.running) return true;
     }
     return false;
@@ -4314,13 +4479,9 @@ class BlockScreenRenderer {
     if (!vp) return;
     const frame = Math.min(secondsToFrame(vp.videoData, seconds), Math.max(0, vp.frameCount - 1));
     if (resume) {
-      // 再生中: そのフレームから描き続ける (直近のキーフレームから復元して、盤面との差で置く)
-      vp.stopPlayback();
-      vp.frameIterator = null;
-      vp.currentFrame = frame;
-      vp.forceRedraw = true;
+      // 再生中: そのフレームから描き続ける
       this.addTicking(vp);
-      vp.resume();
+      vp.playFrom(frame);
     } else {
       // 一時停止中: そのコマを描き終わるまで読み込んでおく
       this.keepLoadedWhileDrawing(vp.dimension, this.session.box);
@@ -4368,8 +4529,22 @@ class BlockScreenRenderer {
     return this.isDrawing() || this.releaseTickingWhenIdle;
   }
 
+  /** 今の画面の平均の色と明るさ { r, g, b, light }。まだ描いていなければ null。 */
+  screenColor() {
+    const vp = this.vp;
+    if (!vp?.board || !vp.videoData) return null;
+    const palette = vp.videoData.adaptive_palette ? vp.videoData.level_blocks[vp.boardGopId] : vp.videoData.level_blocks;
+    if (!palette) return null;
+    if (this.levelColors?.palette !== palette) {
+      this.levelColors = { palette, colors: palette.map((spec) => BLOCK_COLORS[spec.block] ?? null) };
+    }
+    const { colors } = this.levelColors;
+    return averageColor(vp.board, (level) => colors[level]);
+  }
+
   tick(budget) {
     this.vp?.tick(budget);
+    if (system.currentTick % TICKS_PER_SECOND === 0) this.playToNewListeners();
     if (!this.releaseTickingWhenIdle) return;
     if (this.isDrawing()) {
       this.idleSince = null;
@@ -4427,14 +4602,16 @@ function checkScreenMount(session) {
   return block.typeId === wanted ? "ok" : "missing";
 }
 
-const screenManager = new ScreenManager({
-  storage: {
-    read: (key) => {
-      const value = world.getDynamicProperty(key);
-      return typeof value === "string" ? value : undefined;
-    },
-    write: (key, value) => world.setDynamicProperty(key, value),
+const screenStorage = {
+  read: (key) => {
+    const value = world.getDynamicProperty(key);
+    return typeof value === "string" ? value : undefined;
   },
+  write: (key, value) => world.setDynamicProperty(key, value),
+};
+
+const screenManager = new ScreenManager({
+  storage: screenStorage,
   createRenderer: (session) => new BlockScreenRenderer(session),
   checkMount: checkScreenMount,
   scheduler,
@@ -4444,6 +4621,26 @@ const screenManager = new ScreenManager({
   onDropped: (dimensionId, boxes) => addScreenOrphans(dimensionId, boxes),
   // プレイリストの次の動画も、選んだときと同じ決め方の大きさで用意する
   scaleFor: (session, mediaId) => scaleForMedia(session, mediaId),
+});
+
+// ---- 演出と連動 (レッドストーン・光・粒・時刻の出来事・ほかのアドオンへの知らせ。screen_links.js) ----
+const screenLinks = new ScreenLinks({
+  namespace: EVENT_NAMESPACE,
+  manager: screenManager,
+  dimensionOf: (id) => world.getDimension(id),
+  currentTick: () => system.currentTick,
+  colorOf: (session) => screenManager.renderers.get(session.screenId)?.screenColor() ?? null,
+  profileOf: (session) => screenManager.renderers.get(session.screenId)?.vp?.tuning() ?? profileFor(currentQuality(), null),
+  later: (callback, ticks) => system.runTimeout(callback, ticks),
+  send: (id, message) => system.sendScriptEvent(id, message),
+  runCommand: (session, command) => runForScreen(session, command, "cue"),
+  colorVariables({ red, green, blue }) {
+    const variables = new MolangVariableMap();
+    variables.setColorRGB("variable.color", { red, green, blue });
+    return variables;
+  },
+  storage: screenStorage,
+  onError: (key, e) => warnOnce(`links:${key}`, `Screen ${key} failed: ${e}`),
 });
 
 // ---- 地図に知らせる: スコアボード (状態と終わった回数) と、終わったときのコマンド (onEnd) ----
@@ -4457,8 +4654,8 @@ const SCREEN_STATE_SCORES = { idle: 0, playing: 1, paused: 2, stopped: 3 };
 // 書いた状態の値 (同じ値を何度も書かない。保存のたびに知らせが来るため)
 const writtenScreenScores = new Map();
 const writtenItemScores = new Map();
-// 終わったときのコマンドの失敗を、持ち主にもう知らせたスクリーン (登録し直すと、また知らせる)
-const onEndFailuresTold = new Set();
+// コマンドの失敗を、持ち主にもう知らせたスクリーン (登録し直すと、また知らせる)。onend は終わったとき、cue は時刻の出来事
+const commandFailuresTold = { onend: new Set(), cue: new Set() };
 
 function screenParticipant(screenId) {
   return `screen${screenNumber(screenId)}`;
@@ -4480,30 +4677,32 @@ function writeScores(work) {
 }
 
 /**
- * 終わったときのコマンドを、そのスクリーンの位置から実行する (~ や @p がスクリーンの所を指す)。先頭の / は外す。
- * 失敗はログに出し、持ち主に 1 回だけ知らせる。
+ * 登録したコマンド (kind は "onend" か "cue") を、そのスクリーンの位置から実行する (~ や @p がスクリーンの所を指す)。先頭の / は
+ * 外す。失敗はログに出し、持ち主に 1 回だけ知らせる。
  */
-function runOnEnd(session, command) {
+function runForScreen(session, command, kind) {
   const n = screenNumber(session.screenId);
   const p = session.position;
   try {
     world.getDimension(session.dimensionId).runCommand(`execute positioned ${p.x} ${p.y} ${p.z} run ${command.replace(/^\/+/, "")}`);
   } catch (e) {
     const reason = String(e?.message ?? e).slice(0, 120);
-    console.warn(`[${EVENT_NAMESPACE}] the on-end command of screen ${n} failed (${command}): ${reason}`);
-    if (onEndFailuresTold.has(session.screenId)) return;
-    onEndFailuresTold.add(session.screenId);
+    console.warn(`[${EVENT_NAMESPACE}] the ${kind} command of screen ${n} failed (${command}): ${reason}`);
+    const told = commandFailuresTold[kind];
+    if (told.has(session.screenId)) return;
+    told.add(session.screenId);
     const owner = session.ownerId ? world.getAllPlayers().find((p) => p.id === session.ownerId) : null;
-    if (owner) notifyPlayer(owner, "screen.onend_failed", n, reason);
+    if (owner) notifyPlayer(owner, `screen.${kind}_failed`, n, reason);
   }
 }
 
 screenManager.onChange = (event) => {
+  screenLinks.onChange(event);
   if (event.type === "removed") {
     const name = screenParticipant(event.screenId);
     writtenScreenScores.delete(name);
     writtenItemScores.delete(name);
-    onEndFailuresTold.delete(event.screenId);
+    for (const told of Object.values(commandFailuresTold)) told.delete(event.screenId);
     writeScores(() => {
       for (const id of [SCREEN_STATE_OBJECTIVE, SCREEN_ENDS_OBJECTIVE, SCREEN_ITEM_OBJECTIVE]) {
         world.scoreboard.getObjective(id)?.removeParticipant(name);
@@ -4545,7 +4744,7 @@ screenManager.onChange = (event) => {
     });
     // 次の tick で (コマンドがこのスクリーンをまた操作しても、入れ子にならない)
     const command = session.onEnd;
-    if (command) system.run(() => runOnEnd(session, command));
+    if (command) system.run(() => runForScreen(session, command, "onend"));
   }
 };
 
@@ -4636,6 +4835,10 @@ const screenUi = {
       playlistIndex: session.playlistIndex,
       mountType: session.mountType,
       projection: session.projection ? { ...session.projection.hit } : null,
+      redstone: session.redstone,
+      ambient: session.ambient,
+      particles: session.particles,
+      spatial: session.spatial,
     };
   },
   media() {
@@ -4701,6 +4904,11 @@ const screenUi = {
         return withListPlaying(screenManager.stepPlaylist(screenId, 1), n);
       case "prev":
         return withListPlaying(screenManager.stepPlaylist(screenId, -1), n);
+      case "effect": {
+        const [name, value] = args;
+        const shown = typeof value === "boolean" ? tr(value ? "screen.loop_on" : "screen.loop_off") : tr(`screen.${name}.${value}`);
+        return withNotice(screenManager.setEffect(screenId, name, value), "screen.effect_set", n, tr(`screen.effects.${name}`), shown);
+      }
       case "remove":
         return screenManager.remove(screenId).then((result) => (result.ok
           ? { ...result, notice: result.pending ? "screen.removed_pending" : "screen.removed", noticeArgs: [n] } : result));
@@ -4887,8 +5095,33 @@ function screenCommandOn(ui, screenId, action, value) {
       if (!value) return null;
       const clear = value.toLowerCase() === "clear";
       const result = screenManager.setOnEnd(screenId, clear ? null : value);
-      if (result.ok) onEndFailuresTold.delete(screenId);
+      if (result.ok) commandFailuresTold.onend.delete(screenId);
       return result.ok ? { ...result, notice: clear ? "screen.onend_cleared" : "screen.onend_set", noticeArgs: [n] } : result;
+    }
+    case "cue": {
+      const cue = parseCue(value);
+      if (!cue) return screenFail("invalid_cue");
+      const result = screenManager.addCue(screenId, cue.at, cue.command);
+      if (result.ok) commandFailuresTold.cue.delete(screenId);
+      return withNotice(result, "screen.cue_added", n, cue.at, cue.command);
+    }
+    case "cues": {
+      if (session.cues.length === 0) return { ok: true, notice: "screen.cue_empty", noticeArgs: [n] };
+      const text = session.cues.map(([at, command], i) => `${i + 1}. ${at} ${command}`).join(", ");
+      if (!ui.player) console.log(`[${EVENT_NAMESPACE}] screen ${n} cues: ${text}`);
+      return { ok: true, notice: "screen.cue_list", noticeArgs: [n, text] };
+    }
+    case "cuedel":
+      return /^\d+$/.test(value) ? withNotice(screenManager.removeCue(screenId, Number(value) - 1), "screen.cue_removed", n) : null;
+    case "cueclear":
+      return withNotice(screenManager.removeCue(screenId, "all"), "screen.cue_cleared", n);
+    case "redstone":
+    case "particles":
+      return value ? ui.act(screenId, "effect", action, value.toLowerCase()) : null;
+    case "ambient":
+    case "spatial": {
+      const word = value.toLowerCase();
+      return ["on", "off"].includes(word) ? ui.act(screenId, "effect", action, word === "on") : null;
     }
     case "info": {
       const title = session.mediaId ? VIDEO_LIST.find((v) => v.id === session.mediaId)?.title ?? session.mediaId : "-";
@@ -4963,21 +5196,168 @@ function runScreenCommand(message, player, sourceBlock) {
   }
 }
 
+// ---- 会場 (stage_builder.js): スクリーンのまわりに映画館かライブの舞台を建て、動画を再生して、客席へ移す ----
+// /<接頭辞>:stage cinema|live [動画の ID] と、ワールドのファイル (mcworld.py。videos.js の WORLD_STAGE) に最初に入ったとき。
+// 建てる範囲が空気だけのときに限る (建物も地形も変えない)。建てたブロックは覚えない (片付けは自分でする)
+const WORLD_STAGE_KEY = `${EVENT_NAMESPACE}:world_stage`;
+const STAGE_TICKING_NAME = "bvp_stage";
+let stageBuilding = false;
+
+/** /<接頭辞>:stage の本体。 */
+function runStageCommand(message, player) {
+  const [kind, mediaId] = String(message ?? "").trim().split(/\s+/);
+  if (!STAGE_KINDS.includes(kind)) {
+    notifyPlayer(player, "stage.usage", EVENT_PREFIX);
+    return;
+  }
+  if (mediaId && !isListedVideo(mediaId)) {
+    notifyPlayer(player, "video_not_found", mediaId, EVENT_PREFIX);
+    return;
+  }
+  const at = player.location;
+  const feet = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+  buildStage(kind, player, { mediaId, feet, facing: facingOf(player) });
+}
+
+/** ワールドのファイルに入れたアドオンなら、最初の 1 回だけ会場を建てる。 */
+function buildWorldStage(player) {
+  const kind = VIDEO_MODULE.WORLD_STAGE;
+  if (!STAGE_KINDS.includes(kind) || world.getDynamicProperty(WORLD_STAGE_KEY)) return;
+  const at = player.location;
+  const feet = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+  try {
+    // 入った直後はまだ落ちている途中のことがあるので、地面の高さから決める
+    feet.y = player.dimension.getTopmostBlock(feet).location.y + 1;
+  } catch (e) { /* 読み込まれていなければ、立っている高さから */ }
+  buildStage(kind, player, {
+    feet, facing: 0,
+    built(viewer) {
+      world.setDynamicProperty(WORLD_STAGE_KEY, true);
+      world.setDefaultSpawnLocation(viewer);
+    },
+  });
+}
+
+/** 会場を建てる。建てられなければ理由を player に知らせ、何も置かない。 */
+function buildStage(kind, player, { mediaId, feet, facing, built = null }) {
+  if (stageBuilding) {
+    notifyPlayer(player, "stage.busy");
+    return;
+  }
+  const video = LISTED_VIDEOS.find((v) => (mediaId ? v.id === mediaId : !isAnamorphic(VIDEOS[v.id])));
+  if (!video) {
+    notifyPlayer(player, "no_videos");
+    return;
+  }
+  const videoData = VIDEOS[video.id];
+  const dimension = player.dimension;
+  const position = stagePosition(kind, videoData.width, feet, facing);
+  const layout = blockLayoutFor({ facing, position }, videoData, 1);
+  if (layout.error) {
+    screenUi.tell(player, screenFail(layout.error, layout.detail));
+    return;
+  }
+  const plan = stagePlan(kind, { facing, position, box: layout.box });
+  const { bounds } = plan;
+  const range = dimension.heightRange;
+  if (range && (bounds.y1 >= range.max || bounds.y0 < range.min)) {
+    notifyPlayer(player, "stage.too_tall", bounds.y1 - bounds.y0 + 1);
+    return;
+  }
+  if (screenManager.findOverlap(dimension.id, bounds)
+    || commandScreenBoxes().some(({ dimensionId, box }) => dimensionId === dimension.id && boxesIntersect(box, bounds))) {
+    notifyPlayer(player, "stage.overlaps");
+    return;
+  }
+  stageBuilding = true;
+  notifyPlayer(player, "stage.building");
+  addTickingAreas(dimension, bounds, bounds.y0, bounds.y1, STAGE_TICKING_NAME);
+  system.runJob((function* () {
+    let finished = false;
+    try {
+      const until = system.currentTick + SCREEN_LOAD_WAIT_TICKS;
+      while (!boxIsLoaded(dimension, bounds) && system.currentTick < until) yield;
+      const problem = yield* scanScreenArea(dimension, bounds, []);
+      if (problem) {
+        notifyPlayer(player, `stage.${problem.reason}`, ...problem.detail);
+        return;
+      }
+      // 置き始める前に全部調べる (このゲームに無いブロックがあっても、途中までの会場を残さない)
+      const permutations = plan.parts.map((part) => BlockPermutation.resolve(part.block, part.states));
+      for (const [i, part] of plan.parts.entries()) {
+        const permutation = permutations[i];
+        for (const piece of splitBox(part)) {
+          dimension.fillBlocks(new BlockVolume({ x: piece.x0, y: piece.y0, z: piece.z0 }, { x: piece.x1, y: piece.y1, z: piece.z1 }), permutation);
+          yield;
+        }
+      }
+      const block = BlockPermutation.resolve(SCREEN_BLOCK_ID, { "minecraft:cardinal_direction": FACING_NAMES[facing] });
+      dimension.setBlockPermutation(position, block);
+      finished = true;
+    } catch (e) {
+      console.warn(`[${EVENT_NAMESPACE}] the venue was not finished: ${e}`);
+      notifyPlayer(player, "stage.failed", String(e));
+    } finally {
+      stageBuilding = false;
+      if (finished) system.run(() => openStage({ player, plan, dimension, position, facing, mediaId: video.id, built }));
+      else removeTickingAreasNamed(`${STAGE_TICKING_NAME}_`);
+    }
+  })());
+}
+
+/** 建て終わった会場のスクリーンに動画を選んで再生し、見る人を客席へ移す。 */
+async function openStage({ player, plan, dimension, position, facing, mediaId, built }) {
+  try {
+    const created = screenManager.create({ dimensionId: dimension.id, position, facing, mountType: MOUNT_TYPES.BLOCK });
+    if (!created.ok) {
+      screenUi.tell(player, created);
+      return;
+    }
+    const { screenId } = created.session;
+    screenManager.setOwner(screenId, player.id, player.name);
+    screenManager.setEffect(screenId, "ambient", true);
+    const ready = await screenManager.setMedia(screenId, mediaId, { scale: 1 });
+    const { x, y, z } = plan.viewer;
+    built?.({ x, y, z });
+    player.teleport({ x: x + 0.5, y, z: z + 0.5 }, { dimension, facingLocation: plan.lookAt });
+    const played = ready.ok ? screenManager.play(screenId) : ready;
+    if (played.ok) notifyPlayer(player, "stage.done", screenNumber(screenId));
+    else screenUi.tell(player, played);
+  } catch (e) {
+    console.warn(`[${EVENT_NAMESPACE}] the venue could not be opened: ${e}`);
+  } finally {
+    removeTickingAreasNamed(`${STAGE_TICKING_NAME}_`);
+  }
+}
+
 screenHooks = {
   runCommand: runScreenCommand,
+  stage: runStageCommand,
   tickSources: () => screenManager.tickSources(),
+  everyTick: () => screenLinks.tick(),
+  sync() {
+    const measured = [];
+    for (const [screenId, renderer] of screenManager.renderers) {
+      if (!renderer.isRunning()) continue;
+      measured.push({ stats: renderer.vp.playStatsSummary(), resyncs: renderer.vp.clock.resyncs });
+      screenManager.seek(screenId, chunkStart(renderer.position()));
+    }
+    return measured;
+  },
   overlapsScreen(dimensionId, box) {
     const session = screenManager.findOverlap(dimensionId, box);
     return session ? screenNumber(session.screenId) : null;
   },
   onPlayerSpawn(player) {
     for (const renderer of screenManager.renderers.values()) renderer.vp?.playCurrentChunkFor(player);
+    buildWorldStage(player);
   },
 };
 
 world.afterEvents.worldLoad?.subscribe(() => {
   screenManager.restore();
   screenManager.validateMounts();
+  screenLinks.worldLoaded();
   retryScreenOrphans();
 });
 
@@ -5022,6 +5402,12 @@ system.beforeEvents.startup.subscribe((event) => {
         const dimensionId = e.dimension.id;
         const location = { ...e.block.location };
         system.run(() => onScreenBroken(dimensionId, location));
+      },
+      onRedstoneUpdate(e) {
+        const dimensionId = e.dimension.id;
+        const location = { ...e.block.location };
+        const { powerLevel, previousPowerLevel } = e;
+        system.run(() => screenLinks.powered(dimensionId, location, powerLevel, previousPowerLevel));
       },
     });
   } catch (e) {

@@ -202,8 +202,17 @@ def _decode_gap(dec, models):
     return ((2 | (slot & 1)) << extra_bits) | rest
 
 
+# ブラウザ版だけが入れる、同じ規則の速い符号化 (web/range_coder.js)。(バイト列, frames) を受け取り、入れ物のバイト列か、
+# 想定外の形なら None を返す。None のときは下の Python 版が処理する (同じ例外を出す)
+fast_pack = None
+
+
 def pack_gop_range(gop_bytes, frames):
     """v5 の GOP のバイト列を入れ物 (種類 2) にする。想定外の形のフレームは ValueError / IndexError。"""
+    if fast_pack is not None:
+        packed = fast_pack(gop_bytes, frames)
+        if packed is not None:
+            return packed
     enc = _Encoder()
     models = _Models()
     out = bytearray([MODE_RANGE])

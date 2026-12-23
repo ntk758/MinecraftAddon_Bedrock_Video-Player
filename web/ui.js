@@ -204,7 +204,8 @@ const UI = (() => {
   // ---- ファイルのカード (app.js の renderList が呼ぶ)
   const seen = new WeakSet();
   const thumbUrls = new WeakMap();
-  function fileCard(v, idInput, onRemove) {
+  const cards = new WeakMap(); // 一覧の項目 → いま出ているカード (編集の印と「編集」ボタン)
+  function fileCard(v, idInput, onRemove, onEdit) {
     const li = document.createElement("li");
     li.className = "file-card";
     if (!seen.has(v)) {
@@ -257,12 +258,11 @@ const UI = (() => {
     // 「動画は音声だけ入れる」がオンなら、映像は入らないことを動画のカードにも出す
     if (!v.audio && !v.vox && !v.image && $("audioOnly")?.checked) meta.append(pill(t("web.audio_only_item")));
     if (v.file && Number.isFinite(v.file.size)) meta.append(span(formatBytes(v.file.size)));
-    // 字幕を付けた動画 (同じ名前の .srt・.vtt を一緒に選んだとき)
-    if (v.subtitle) {
-      const badge = pill(t("web.subtitle_badge"));
-      badge.title = v.subtitle.name;
-      meta.append(badge);
-    }
+    // 編集 (web/timeline.js) で切り出した所と、字幕を付けた動画 (同じ名前の .srt・.vtt を一緒に選んだか、編集で足したとき)
+    const range = pill("");
+    const subtitle = pill(t("web.subtitle_badge"));
+    if (v.subtitle) subtitle.title = v.subtitle.name;
+    meta.append(range, subtitle);
     const idBox = document.createElement("label");
     idBox.className = "file-id";
     idBox.append("ID", idInput);
@@ -280,9 +280,39 @@ const UI = (() => {
       li.classList.add("is-leaving");
       li.addEventListener("animationend", () => onRemove(), { once: true });
     });
-    li.append(thumb, main, remove);
+    const actions = document.createElement("div");
+    actions.className = "file-actions";
+    let edit = null;
+    if (onEdit) {
+      edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "button button-ghost file-edit";
+      edit.setAttribute("aria-controls", "clipEditor");
+      edit.setAttribute("aria-label", `${t("web.clip_edit")}: ${v.title}`);
+      edit.append(icon("sliders-horizontal"), span(t("web.clip_edit")));
+      edit.addEventListener("click", onEdit);
+      actions.append(edit);
+    }
+    actions.append(remove);
+    li.append(thumb, main, actions);
+    cards.set(v, { range, subtitle, edit });
+    showEdits(v);
     return li;
   }
+
+  /** カードの印を、編集した内容に合わせる (一覧は作り直さない)。 */
+  function showEdits(v) {
+    const card = cards.get(v);
+    if (!card) return;
+    const { start, length } = ClipEdit.range(v);
+    card.range.hidden = !ClipEdit.isTrimmed(v);
+    if (!card.range.hidden) card.range.textContent = `${ClipEdit.timeLabel(start)}–${ClipEdit.timeLabel(start + length)}`;
+    card.subtitle.hidden = !ClipEdit.subtitleJob(v, { start, length });
+    card.edit?.setAttribute("aria-expanded", String(Timeline.isOpen(v)));
+  }
+
+  /** 編集を閉じた後に、開いたボタンへ戻る。 */
+  function focusEdit(v) { cards.get(v)?.edit?.focus(); }
 
   // ---- 切り替えの帯: 選んだボタンの下地をばねで動かす
   function placeIndicator(group) {
@@ -321,6 +351,29 @@ const UI = (() => {
       next.focus();
       choose(next);
     });
+  }
+
+  /** HTML に並べた切り替えの帯。choose(値) は選んだときだけ呼ぶ。set(値) で選ばれている所を合わせる ("" なら無し)。 */
+  function segmented(group, choose) {
+    const buttons = Array.from(group.querySelectorAll("button"));
+    let value = "";
+    const place = () => placeIndicator(group);
+    const set = (wanted) => {
+      value = wanted;
+      const known = buttons.some((b) => b.dataset.value === wanted);
+      buttons.forEach((b, i) => {
+        const on = b.dataset.value === wanted;
+        b.setAttribute("aria-checked", String(on));
+        b.tabIndex = on || (!known && i === 0) ? 0 : -1;
+      });
+      place();
+    };
+    const pick = (button) => { if (button.dataset.value !== value) choose(button.dataset.value); };
+    group.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b); });
+    radioKeys(group, pick);
+    refreshers.push(place);
+    set("");
+    return { set };
   }
 
   /** 画質プリセット: <select id="preset"> の選択肢からボタンを作る (選ぶと select を変えて change を起こす)。 */
@@ -426,7 +479,7 @@ const UI = (() => {
       const blocks = ListRules.blocksPerSecond({ width: Number(w), height: Number(h), fps: Number(fps), mode: $("mode").value }) ?? 0;
       $("loadHint").dataset.level = blocks > 160000 ? "heavy" : blocks > 60000 ? "medium" : "light";
       // 画像モードの設定は、画像モードを選んだときだけはっきり見せる (選べるのは同じ)
-      for (const el of document.querySelectorAll('[data-depends="imageMode"]')) el.classList.toggle("is-off", !$("imageMode").checked);
+      for (const el of document.querySelectorAll("[data-depends]")) el.classList.toggle("is-off", !$(el.dataset.depends).checked);
     };
     document.addEventListener("input", schedule, true);
     document.addEventListener("change", schedule, true);
@@ -590,7 +643,7 @@ const UI = (() => {
     el.textContent = String(text).trim();
   }
 
-  function buildDone({ name, size, imageName, imageSize }) {
+  function buildDone({ name, size, imageName, imageSize, worldName, worldSize }) {
     const card = $("buildCard");
     setStage("done");
     card.dataset.state = "done";
@@ -605,6 +658,11 @@ const UI = (() => {
     if (imageName) {
       $("imageDownloadName").textContent = imageName;
       $("imageDownloadSize").textContent = formatBytes(imageSize);
+    }
+    $("worldResult").hidden = !worldName;
+    if (worldName) {
+      $("worldDownloadName").textContent = worldName;
+      $("worldDownloadSize").textContent = formatBytes(worldSize);
     }
     toast(t("web.build_done_title"));
     // 成功の印 (ボタンのチェック) は少しだけ見せて、またすぐ作り直せる見た目に戻す
@@ -634,7 +692,7 @@ const UI = (() => {
   }
 
   function setupDownloads() {
-    for (const id of ["download", "imageDownload"]) {
+    for (const id of ["download", "imageDownload", "worldDownload"]) {
       const link = $(id);
       link.addEventListener("click", () => {
         if (hasMotion()) { animate(link.querySelector("svg"), { y: [0, 5, 0] }, { duration: 0.45, ease: "easeOut" }); return; }
@@ -920,5 +978,5 @@ const UI = (() => {
   }
 
   return { icon, renderIcons, fileCard, toast, engine, buildStart, handedOver, workerLog, activity, buildDone, buildFailed, clearBuild, refresh: schedule,
-           formatBytes, formatTime, splitLabel };
+           formatBytes, formatTime, splitLabel, segmented, showEdits, focusEdit };
 })();

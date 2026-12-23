@@ -1,5 +1,7 @@
 """convert_image_mode.py (画像モードのアドオンを作る CLI) のテスト。ffmpeg の合成動画で作る。"""
+import io
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -9,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -147,6 +150,33 @@ def test_all_files_present(video, tmp_path):
     from PIL import Image
     assert Image.open(sheet).size == (info["sheet_width"], info["sheet_height"])
     assert Image.open(archive.open("RP/pack_icon.png")).size == (256, 256)
+
+
+def test_the_ambient_track_has_a_colour_every_half_second():
+    """スクリーンのまわりの光 (screen_effects.js の colorFromHex) が読む色の列。"""
+    from image_mode.ambient import AMBIENT_SECONDS, AmbientTrack
+
+    red = np.zeros((4, 8, 3), np.uint8)
+    red[:, :4] = (255, 0, 0)  # 半分が赤、半分が黒。色は鮮やかな所から、明るさは全体から
+    white = np.full((4, 8, 3), 255, np.uint8)
+    track = AmbientTrack(fps=7.5)
+    frames = [red] * 4 + [white] * 6  # 1.33 秒 = 0・0.5・1.0 秒の 3 つ
+    assert [id(f) for f in track(iter(frames))] == [id(f) for f in frames]
+    assert len(track.text) == 7 * 3
+    color, light = track.text[:6], int(track.text[6], 16)
+    assert int(color[:2], 16) > 230 and color[2:] == "0000" and 0 < light < 15
+    assert track.text[7:] == "fffffff" * 2
+    # ゲーム内のスクリプトと同じ間隔・同じ計算
+    script = (Path(convert_image_mode.APP_DIR) / "screen_effects.js").read_text(encoding="utf-8")
+    assert f"AMBIENT_SECONDS = {AMBIENT_SECONDS};" in script
+
+
+def test_the_ambient_track_is_in_the_video_list(video, tmp_path):
+    code, output = run(tmp_path, "--fps", 10, "--width", 64, "--height", 36, inputs=[video])
+    assert code == 0
+    [info] = videos_of(load(output)[0])
+    assert re.fullmatch(r"(?:[0-9a-f]{7})+", info["ambient"])
+    assert len(info["ambient"]) // 7 == math.ceil(info["frame_count"] / info["fps"] / 0.5)
 
 
 def test_entity_properties_match_frame_count(video, tmp_path):
@@ -419,3 +449,26 @@ def test_the_command_line_works_when_the_console_cannot_show_japanese(video, tmp
                              "--width", "64", "--height", "36", "--fps", "10"], capture_output=True, env=env, timeout=120)
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
     assert (tmp_path / "x.mcaddon").is_file()
+
+
+def test_both_sizes_go_into_subpacks_without_ffmpeg():
+    """ブラウザ版の「両方のシートを入れる」。コマは大きい方だけを取り、小さい方は縮めて作る。"""
+    rng = np.random.default_rng(1)
+    picture = [rng.integers(0, 255, (36, 64, 3), np.uint8) for _ in range(5)]
+
+    def sources(width, height):
+        frames = [np.asarray(Image.fromarray(f).resize((width, height), Image.Resampling.BOX)) for f in picture]
+        return [{"id": "clip", "title": "Clip", "fps": 10, "frames": frames, "audio": lambda _s: [(0, "ogg", b"OggS")]}]
+
+    options = {"methods": ["a"], "namespace": "demo_img", "pack_name": "Demo", "log": lambda _t: None}
+    files, report = convert_image_mode.build_tiered_files(sources, [(2, 32, 18), (5, 64, 36)], **options)
+    manifest = json.loads(files["RP/manifest.json"])
+    assert [(p["folder_name"], p["memory_tier"]) for p in manifest["subpacks"]] == [("tier2", 0), ("tier5", 32)]
+    sheet = "textures/bvp_image/clip/sheet_0.png"
+    sizes = {t: Image.open(io.BytesIO(files[f"RP/subpacks/{t}/{sheet}"])).size for t in ("tier2", "tier5")}
+    assert sizes["tier5"][0] > sizes["tier2"][0] and f"RP/{sheet}" not in files
+    assert [n for n in files if n.endswith(".ogg")] == ["RP/sounds/bvp_image/clip/chunk_0.ogg"]
+    assert [s["tier"] for s in report["subpacks"]] == [2, 5]
+    # 1 つの大きさだけなら、ふつうのアドオンと同じ (サブパック無し)
+    single, _ = convert_image_mode.build_tiered_files(sources, [(2, 64, 36)], **options)
+    assert "subpacks" not in json.loads(single["RP/manifest.json"]) and f"RP/{sheet}" in single

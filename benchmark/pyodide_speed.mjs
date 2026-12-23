@@ -5,9 +5,13 @@
 //   python scripts/build_web.py --out web_dist
 //   ffmpeg -i clip.mp4 -vf "fps=10,scale=128:72" frames/f%04d.ppm
 //   npm install --no-save pyodide@0.26.4
-//   node benchmark/pyodide_speed.mjs web_dist frames [--mode screen] [--dither blue_noise] [--profile]
+//   node benchmark/pyodide_speed.mjs web_dist frames [--mode screen] [--dither blue_noise] [--flat-areas smooth] [--profile]
+//
+// 出力の SHA-256 も出すので、速くする前と後で結果が 1 バイトも変わらないことを一緒に確かめられる。
 import { loadPyodide } from "pyodide";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import vm from "node:vm";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 const [site, framesDir, ...rest] = process.argv.slice(2);
@@ -17,6 +21,8 @@ const option = (name, fallback) => {
 };
 const mode = option("--mode", "screen");
 const dither = option("--dither", "blue_noise");
+// ブラウザ版は、平らな面のムラを減らす設定が入っているとき smooth を渡す (web/worker.js の FLAT_AREAS_CHOICE)
+const flatAreas = option("--flat-areas", "smooth");
 const profile = rest.includes("--profile");
 
 let t0 = performance.now();
@@ -31,6 +37,12 @@ import sys
 sys.path.insert(0, "/app")
 import convert, pack_builder  # noqa: F401
 `);
+// web/worker.js と同じつなぎ (古いサイトには無いので、あるときだけ)
+if (existsSync(join(site, "range_coder.js"))) {
+  const RangeCoder = vm.runInThisContext(readFileSync(join(site, "range_coder.js"), "utf8") + "\nRangeCoder;");
+  pyodide.globals.set("js_pack_range", RangeCoder.pack);
+  pyodide.runPython("from pyodide.ffi import to_js\nfrom mvcodec import web_speed\nweb_speed.install(js_pack_range, to_js)");
+}
 const setup = (performance.now() - t0) / 1000;
 
 const names = readdirSync(framesDir).filter((n) => n.endsWith(".ppm")).sort();
@@ -41,7 +53,7 @@ const [width, height] = [Number(first[1]), Number(first[2])];
 
 const args = ["--frames-dir", "/work/frames", "--output", "/work/out.js", "--width", String(width), "--height",
               String(height), "--fps", "10", "--palette", "auto", "--dither-method", dither, "--device", "cpu",
-              "--threads", "1", "--mode", mode, "--depth", "16"];
+              "--threads", "1", "--mode", mode, "--depth", "16", "--flat-areas", flatAreas];
 pyodide.globals.set("ARGS", pyodide.toPy(args));
 t0 = performance.now();
 const report = pyodide.runPython(`
@@ -62,6 +74,8 @@ assert code == 0
 text
 `);
 const seconds = (performance.now() - t0) / 1000;
+const sha256 = createHash("sha256").update(pyodide.FS.readFile("/work/out.js")).digest("hex").slice(0, 16);
 console.log(JSON.stringify({ setup_s: +setup.toFixed(1), frames: names.length, width, height, mode, dither,
-                             convert_s: +seconds.toFixed(2), ms_per_frame: +(1000 * seconds / names.length).toFixed(1) }));
+                             convert_s: +seconds.toFixed(2), ms_per_frame: +(1000 * seconds / names.length).toFixed(1),
+                             flat_areas: flatAreas, sha256 }));
 if (profile) console.log(report);

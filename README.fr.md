@@ -72,6 +72,7 @@ Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif 
 **B. Convertir votre propre vidéo dans le navigateur (sans installation, bêta)**
 - Ouvrez le [convertisseur web](https://ntk758.github.io/MinecraftAddon_Bedrock_Video-Player/), choisissez des vidéos et cliquez sur *Créer le .mcaddon*. Il fonctionne sous Windows, Mac, Linux, sur Chromebook et sur téléphone, et vos vidéos ne quittent jamais le navigateur.
 - Les images (pixel art en blocs fixe), les clips de la caméra, les animations MagicaVoxel (`.vox`) et les modèles MMD avec une danse (`.pmx` + `.vmd`) fonctionnent aussi. Après la création, vous pouvez prévisualiser le rendu dans Minecraft à côté de l'original.
+- *Modifier* permet, avant la création, de couper une vidéo sur une frise, de choisir la forme de l'écran et d'écrire des sous-titres.
 - Il convertit uniquement sur le CPU, donc l'application Windows est plus rapide pour les longues vidéos. La page existe en 10 langues et ne compte que les ouvertures de page et les add-ons terminés (GoatCounter, sans cookies, sans noms de fichiers ni vidéos ; vous pouvez le désactiver sur la page).
 
 **C. Convertir sous Windows (plus rapide, plus d'options)**
@@ -140,6 +141,8 @@ Le son est lu par morceaux de 4 secondes, donc après la réouverture d'un monde
 - 🕺 **Danses MMD** en figurine en blocs, en figurine en vitrine ou en vidéo rendue.
 - 🖼 **Mode image** : une vidéo fluide en textures jusqu'à 30 fps.
 - 📺 **Bloc Écran vidéo** : placez jusqu'à 16 écrans, chacun avec sa propre vidéo, contrôlés depuis l'écran ou par commandes.
+- 🎚 **Redstone et effets** : un Écran vidéo peut jouer tant qu'il reçoit un signal de redstone, éclairer la pièce aux couleurs de l'image, émettre des particules et lancer des commandes à des moments précis de la vidéo.
+- 🎬 **Cinéma et scène de concert** : construisez une salle autour d'un écran avec une seule commande, ou créez un fichier de monde (`.mcworld`) qui en contient déjà une.
 - 🧭 **Télécommande** : lecture, pause, arrêt, déplacement dans la vidéo, volume, vidéo suivante et précédente, liste des vidéos.
 - 🔓 **Ni triche ni options expérimentales** : seule l'API Script stable est utilisée.
 - 🌐 **10 langues** dans l'add-on, l'application Windows et le convertisseur web.
@@ -166,6 +169,9 @@ Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous).
 | `/badapple:film [speed] [seconds]` | Filme l'écran avec des mouvements de caméra prédéfinis ; relancez pour arrêter |
 | `/badapple:subtitles [on\|off]` | Affiche ou masque les sous-titres pour vous (tout le monde peut utiliser celle-ci) |
 | `/badapple:myvolume [0-100]` | Règle le volume de la vidéo pour vous seul, de 0 à 100 ; sans valeur, affiche le réglage actuel (tout le monde peut utiliser celle-ci) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | Adapte la lecture aux appareils proches : `auto` (par défaut) redessine l'image moins souvent si un téléphone ou une console avec peu de mémoire est à proximité, `off` jamais |
+| `/badapple:stage cinema\|live [ID de vidéo]` | Construit devant vous un cinéma ou une scène de concert, avec un écran qui joue la vidéo. Il faut un terrain plat et dégagé |
+| `/badapple:sync` | Recale le son et l'image pour tout le monde, et affiche les TPS du serveur et le retard qu'avait l'image |
 | `/badapple:screen`, `/badapple:screennear`, `/badapple:screenall`, `/badapple:screenset` | Contrôlent les blocs Écran vidéo par numéro, le plus proche ou tous, aussi depuis des blocs de commande ([commandes des écrans](docs/SCREEN_COMMANDS.md), en japonais) |
 
 **Mode image** (`/badapple_img:`)

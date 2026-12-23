@@ -20,6 +20,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import conversion_profiles
+import mcworld
 from gui_i18n import (
     LOCALES, Translator, available_languages, fit_comboboxes, initial_language, load_settings, save_settings,
 )
@@ -494,6 +495,9 @@ IMAGE_JPEG_QUALITY = 92
 IMAGE_LIGHTINGS = ("bright", "world")
 DEFAULT_IMAGE_LIGHTING = "bright"
 DEFAULT_IMAGE_TIER = "2"
+# アドオン入りのワールド (mcworld.py) も作るか。off = 作らない、ほかは最初に入ったときに建てる会場 (none = 会場なし)
+WORLD_CHOICES = ("off", *mcworld.STAGES)
+DEFAULT_WORLD = "off"
 IMAGE_MODE_FPS = 30
 # 画像モードの 1 コマの横の画素数 (convert_image_mode.py の既定と同じ)。縦は画面の縦横比から
 IMAGE_MODE_WIDTH = 512
@@ -842,6 +846,8 @@ class PackBuilderApp(tk.Tk):
         # 画像モードの明るさ・シートに多く詰める (--snap)・PNG の最適化 (convert_image_mode.py)
         self.image_lighting_key = DEFAULT_IMAGE_LIGHTING
         self.image_lighting_var = tk.StringVar()
+        self.world_key = DEFAULT_WORLD
+        self.world_var = tk.StringVar()
         self.image_snap_var = tk.BooleanVar(value=True)
         self.image_png_optimize_var = tk.BooleanVar(value=False)
         # 同じ絵のコマをまとめて長く入れる (--dedup near、P1-4)・シートを JPEG にする (P2-4)。どちらも既定は切る
@@ -893,6 +899,8 @@ class PackBuilderApp(tk.Tk):
         self.image_tier_key = tiers.get(self.image_tier_var.get(), self.image_tier_key)
         lightings = option_labels(self.tr, "image.lighting", IMAGE_LIGHTINGS)
         self.image_lighting_key = lightings.get(self.image_lighting_var.get(), self.image_lighting_key)
+        worlds = option_labels(self.tr, "world", WORLD_CHOICES)
+        self.world_key = worlds.get(self.world_var.get(), self.world_key)
 
     def _selected_values(self) -> tuple[str, str, str, str]:
         """現在の言語の表示名から (パレット, ディザ, デバイス, 表示モード) の値を得る。"""
@@ -930,6 +938,7 @@ class PackBuilderApp(tk.Tk):
         self.image_priority_var.set(self.tr(f"image.priority.{self.image_priority_key}"))
         self.image_tier_var.set(self.tr(f"image.tier.{self.image_tier_key}"))
         self.image_lighting_var.set(self.tr(f"image.lighting.{self.image_lighting_key}"))
+        self.world_var.set(self.tr(f"world.{self.world_key}"))
         self.language_var.set(dict(available_languages())[self.tr.language])
 
     def change_language(self, language: str) -> None:
@@ -1203,6 +1212,14 @@ class PackBuilderApp(tk.Tk):
                 row=row, column=0, columnspan=2, pady=(4, 0), sticky="w")
             ttk.Label(image_options, text=tr(f"{key}_hint"), foreground="gray", wraplength=360).grid(
                 row=row, column=2, columnspan=2, padx=(12, 0), pady=(4, 0), sticky="w")
+        # アドオン入りのワールドのファイル (.mcworld) も作るか
+        world_options = ttk.Frame(settings)
+        world_options.grid(row=12, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
+        ttk.Label(world_options, text=tr("world.label")).grid(row=0, column=0, padx=(0, 6))
+        world_box = ttk.Combobox(world_options, textvariable=self.world_var, state="readonly", width=34,
+                                 values=tuple(tr(f"world.{key}") for key in WORLD_CHOICES))
+        world_box.grid(row=0, column=1)
+        world_box.bind("<<ComboboxSelected>>", lambda _event: self._on_image_option_selected())
         # 再生負荷の目安 (幅・高さ・fps・表示モード・奥行きを変えるたびに更新)
         self.load_label = ttk.Label(settings, wraplength=720)
         self.load_label.grid(row=7, column=0, columnspan=8, padx=10, pady=(0, 6), sticky="w")
@@ -2157,6 +2174,7 @@ class PackBuilderApp(tk.Tk):
             # /<接頭辞>_img: のコマンド、作れずに外した動画は出さない (#221・#222)。
             # 数も並べた動画の数にする (前は一覧の行の数で、2D 版・動画に描いた MMD・一覧に出さない背景の映像とずれていた)
             guide_namespace = namespace if block_needed else f"{namespace}{IMAGE_NAMESPACE_SUFFIX}"
+            self._build_world(output, pack_name)
             shown_ids = [e["id"] for e in video_index_entries if not e.get("hidden")]
             self.building_guide = {"namespace": guide_namespace, "ids": shown_ids}
             text = self.tr("build.success", output=output, videos=", ".join(shown_ids), count=len(shown_ids),
@@ -2207,6 +2225,18 @@ class PackBuilderApp(tk.Tk):
             raise BuildCancelled() from None
         stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
         return clip
+
+    def _build_world(self, output: Path, pack_name: str) -> None:
+        """選んでいれば、できたアドオンの隣にワールドのファイル (.mcworld) を作る。失敗してもアドオンはそのまま。"""
+        choice = getattr(self, "world_key", DEFAULT_WORLD)
+        if choice == DEFAULT_WORLD:
+            return
+        try:
+            world = mcworld.write_world(output, name=pack_name, stage=choice)
+        except Exception as failure:  # noqa: BLE001
+            self.messages.put(self.tr("build.world_failed", error=str(failure)))
+            return
+        self.messages.put(self.tr("build.world_done", output=world))
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
         """画像モードのアドオンをブロックモードのファイルに入れ、別のファイルは消す。失敗しても別ファイルのまま残す。"""

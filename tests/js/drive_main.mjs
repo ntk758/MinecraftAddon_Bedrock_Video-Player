@@ -36,6 +36,9 @@
 //   {"worldLoad": true}                               worldLoad を送る
 //   {"dp": "名前"} / {"intervals": "名前"}             動的プロパティ / 動いているタイマーの数を記録する
 //   {"setDp": {"鍵": "値"}}                           ワールドの動的プロパティを書く (壊れた保存の確かめ)
+//   {"power": {"x": 0, "y": 64, "z": 90}, "level": 15, "previous": 0}  レッドストーンの信号が変わる
+//   {"clock": 100}                                    これからの 1 tick を 100 ミリ秒にする (Date.now を進める。null で本物に戻す)
+//   {"memoryTier": 1, "by": 2}                        端末の段階 (clientSystemInfo.memoryTier) を決める
 import {
   board, commands, customCommands, customEnums, fireScriptEvent, forgetTicking, forms, getAnchor, messages, options, player,
   runCustomCommand, sounds, spawnPlayer, stats, tick as mockTick, uiResponses, useItem,
@@ -46,6 +49,7 @@ import {
 
 import { actionBars, dimension, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
 import { soundVolumes } from "@minecraft/server";
+import { defaultSpawn, powerBlock, scriptEvents, soundPlaces, teleports, world as mockWorld } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
 // console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
@@ -55,8 +59,14 @@ console.warn = (...args) => warnings.push(args.map(String).join(" "));
 const logs = [];
 console.log = (...args) => logs.push(args.map(String).join(" "));
 let ticks = 0;
+// {"clock": n} の間の時刻。tick の中では進まない (時間の予算で途中から次の tick に回ることが無く、結果がいつも同じになる)
+const realNow = Date.now;
+let fakeNow = null;
+let msPerTick = 0;
+Date.now = () => fakeNow ?? realNow();
 function tick() {
   ticks++;
+  if (fakeNow !== null) fakeNow += msPerTick;
   mockTick();
 }
 await import("./main.js");
@@ -143,6 +153,14 @@ for (const step of steps) {
     } else if (step.explode) {
       explodeBlock(step.explode);
       await run(1);
+    } else if (step.power) {
+      powerBlock(step.power, step.level, step.previous ?? 0);
+      await run(1);
+    } else if ("clock" in step) {
+      fakeNow = step.clock === null ? null : fakeNow ?? realNow();
+      msPerTick = step.clock ?? 0;
+    } else if ("memoryTier" in step) {
+      (step.by === 2 ? secondPlayer : player).clientSystemInfo = { memoryTier: step.memoryTier };
     } else if (step.setBlock) setBlockSilently(step.setBlock, step.setBlock.id);
     else if (step.restart) {
       restartScripts();
@@ -176,6 +194,7 @@ for (const step of steps) {
     else if ("unloadedZ" in step) options.unloadedZ = step.unloadedZ ?? undefined;
     else if ("tickingOnly" in step) options.tickingOnly = step.tickingOnly;
     else if ("inventoryFull" in step) options.inventoryFull = step.inventoryFull;
+    else if ("unknownBlocks" in step) options.unknownBlocks = step.unknownBlocks;
     else if ("failCommands" in step) options.failCommands = step.failCommands;
     else if ("firstPlayerGone" in step) options.firstPlayerGone = step.firstPlayerGone;
     // 1 人目が別のディメンションへ行った (id だけ変える)
@@ -195,7 +214,10 @@ for (const step of steps) {
 const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map(Number), id]);
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
-  dps, intervalCounts, tickMarks, warnings, logs, soundVolumes,
+  dps, intervalCounts, tickMarks, warnings, logs, soundVolumes, soundPlaces,
+  scriptEvents, particleLog: particles,
+  teleports, defaultSpawn: defaultSpawn.location,
+  tickingAreas: (mockWorld.tickingAreaManager?.getAllTickingAreas() ?? []).map((area) => area.identifier),
   scoreWrites,
   actionBars,
   scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),

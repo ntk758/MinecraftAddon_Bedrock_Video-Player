@@ -168,7 +168,11 @@ def test_the_legacy_target_has_no_screen_block():
 def test_screen_system_does_not_import_minecraft():
     """screen_system.js は Minecraft の API に頼らない (Node の単体テストと、旧版の出力のため)。"""
     text = (ROOT / "screen_system.js").read_text(encoding="utf-8")
-    assert not re.search(r"^\s*import\b", text, re.M) and "@minecraft" not in text
+    assert "@minecraft" not in text
+    imported = re.findall(r'^import .* from "([^"]+)";', text, re.M)
+    assert len(imported) == len(re.findall(r"^\s*import\b", text, re.M))
+    # 同じ約束のモジュール (tests/test_screen_modules.py が確かめる) だけを読む
+    assert set(imported) == {"./screen_effects.js", "./screen_events.js"}
 
 
 def test_every_screen_text_key_exists():

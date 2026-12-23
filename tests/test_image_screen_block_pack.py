@@ -17,7 +17,9 @@ from test_image_mode_convert import make_video  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg が必要")
 SCRIPTS = {"image_clock.js": ROOT / "image_mode" / "image_clock.js", "image_screens.js": ROOT / "image_mode" / "image_screens.js",
-           "screen_system.js": ROOT / "screen_system.js", "screen_ui.js": ROOT / "screen_ui.js"}
+           "screen_system.js": ROOT / "screen_system.js", "screen_ui.js": ROOT / "screen_ui.js",
+           "playback_tuning.js": ROOT / "playback_tuning.js", "screen_events.js": ROOT / "screen_events.js",
+           "screen_effects.js": ROOT / "screen_effects.js", "screen_links.js": ROOT / "screen_links.js"}
 
 
 @pytest.fixture(scope="module")
@@ -66,9 +68,17 @@ def test_the_lang_has_the_block_name_and_the_screen_texts(addon):
 
 def test_refreshing_an_old_pack_adds_the_screen_block(addon):
     old = {name: addon.read(name) for name in addon.namelist()
-           if not name.startswith(("BP/blocks/", "BP/recipes/", "RP/textures/blocks/", "RP/textures/terrain"))
+           if not name.startswith(("BP/blocks/", "BP/recipes/", "RP/textures/blocks/", "RP/textures/terrain",
+                                   "RP/textures/particle/", "RP/particles/"))
            and Path(name).name not in SCRIPTS}
+    sounds = json.loads(old["RP/sounds/sound_definitions.json"])
+    before = {key: value for key, value in sounds["sound_definitions"].items() if not key.endswith(".pos")}
+    old["RP/sounds/sound_definitions.json"] = json.dumps({**sounds, "sound_definitions": before}).encode("utf-8")
     new = convert_image_mode.refresh_image_files(old)
+    # 演出の粒と、位置のある音 (前からの音はそのまま)
+    assert {n for n in addon.namelist() if n.startswith("RP/particles/")} <= set(new)
+    after = json.loads(new["RP/sounds/sound_definitions.json"])["sound_definitions"]
+    assert set(after) == set(before) | {f"{key}.pos" for key in before} and all(after[key] == before[key] for key in before)
     for name in SCRIPTS:
         assert f"BP/scripts/{name}" in new
     assert "BP/blocks/video_screen.json" in new and "RP/textures/terrain_texture.json" in new

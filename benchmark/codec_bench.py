@@ -25,6 +25,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from pack_builder import ADDON_SCRIPTS  # noqa: E402
+
 FPS = 10
 
 
@@ -187,8 +191,8 @@ def play(tree, js_path, work, *node_args):
     work.mkdir(parents=True)
     shutil.copy(tree / "main.js", work / "main.js")
     shutil.copy(tree / "codec.js", work / "codec.js")
-    # main.js が import するスクリーンシステムと撮影用のカメラのスクリプト (古い版には無い)
-    for name in ("screen_system.js", "screen_ui.js", "film_shots.js"):
+    # main.js が import するスクリーンシステムと撮影用のカメラなどのスクリプト (古い版には無い)
+    for name in ADDON_SCRIPTS[2:]:
         if (tree / name).is_file():
             shutil.copy(tree / name, work / name)
     shutil.copy(js_path, work / "frames_demo.js")

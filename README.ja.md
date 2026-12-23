@@ -118,6 +118,8 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
   It converts on the CPU only, so the Windows app is faster for long videos. Audio is OGG, the same as the Windows app.
 - MagicaVoxel の立体アニメ (`.vox`) もそのまま追加できます (大きさとコマ数は `.vox` のまま、サムネイルは立体を斜め上から見た絵)。
   MagicaVoxel animations (`.vox`) can be added as well (size and frames are kept; the thumbnail is an isometric view).
+- 動画の「編集」で、作る前に、帯の上での切り出し・画面の形・字幕の書き込みができます。
+  *Edit* on a video lets you trim it, choose the shape of the screen and write subtitles before you build.
 - **作り終えると、ゲームの中での見え方をその場でプレビュー** できます (元の動画と並べて、音とシークに合わせて動く)。画像 (PNG・JPEG) は止まったブロックアート、カメラで撮った動画、MMD のモデルと踊り (.pmx + .vmd) も変換できます。
   After building, **preview how it looks in Minecraft** next to the original. Pictures (still block art), camera clips and MMD models with a dance also work.
 - 画面は 10 言語で表示します (ブラウザの言語で自動、右上で切り替え)。使う人の数を知るため、ページを開いた回数とアドオンを作った回数だけを GoatCounter で数えます (Cookie なし、ファイル名や動画は送らない、ページのチェックで止められます)。
@@ -213,6 +215,9 @@ Minecraft Bedrock Edition（統合版）で、MP4 などの動画ファイルを
 - 🎞 **立体版と平面版をセットで**: 立体のモードで「通常の平面の動画もセットで入れる」にチェックすると、同じ動画の平面版 (`<動画ID>_flat`) も一緒に入れる。音声は共通で 1 回だけ入れるので、アドオンはほとんど大きくならない
 - 🪄 **視点に合わせただまし絵**: 立体をブロックで置かず、見ている人の目の位置から見たとおりに床と壁に描く。歩き回ると描き直すので、どこから見ても人物が立って見える (正しく見えるのは 1 人。[詳しく](#7-3d-ホログラム再生))
 - 🧱 **まとめ置き描画**: 同じ色の変化を箱 (`fillBlocks`) や色ごとの座標リストにまとめて置き、API 呼び出しを 1 フレーム数百〜千回 → **数回〜数百回** に。キーフレームでも変わったブロックだけを置き直す。実機で置き方の速さを計る `bench` と、再生の実効 fps・遅れたフレーム・映像の遅れを表示する `stats` コマンド付き ([性能](docs/PERFORMANCE.md))
+- 🎚 **レッドストーンと演出**: ビデオスクリーンを、信号がある間だけ再生・画面の色に合わせて部屋を照らす・粒を出す・動画の決まった時刻にコマンドを実行する、の設定で地図の仕掛けにできる ([スクリーンのコマンド](docs/SCREEN_COMMANDS.md))
+- 🎬 **映画館とライブ会場**: 画面のまわりに会場をコマンド 1 つで建てる。会場入りのワールドのファイル (`.mcworld`) も作れる ([ワールドの出力](docs/WORLD_EXPORT.md))
+- 🧩 **ほかのアドオンから使う**: 自分のパックのスクリプトから動画を動かす部品 ([`packages/minecraft-video-engine`](packages/minecraft-video-engine/README.md))
 - 🎯 **かんたん設定**: 動画の縦横比に合わせた幅・高さをボタン 1 つで設定 (黒帯なし)、作る前に再生負荷の目安を表示、設定の誤りは項目ごとに説明
 - ⚡ **GPU 変換対応**: NVIDIA (CUDA)・AMD (ROCm / DirectML)・Intel (DirectML)。GPU が無くても CPU で変換可能
 - 🌐 **10 言語対応**: 日本語・English・简体中文・繁體中文・한국어・Español・Português (Brasil)・Français・Deutsch・Русский。GUI は画面右上で切り替え、ゲーム内のメッセージとリモコン画面は各プレイヤーの Minecraft の言語設定で表示
@@ -352,7 +357,10 @@ python video_player_gui.py
 | `/badapple:film [速さ] [秒]` | 打った人の視点で、画面を決まったカメラワーク (正面 → 回り込み → 寄り → 引き) で撮る。もう一度打つと止まる |
 | `/badapple:subtitles [on\|off]` | 自分の画面に字幕を出す・出さない (何も付けなければ切り替え)。字幕の付け方は [字幕](docs/SUBTITLES.md) |
 | `/badapple:myvolume [0-100]` | 自分に聞こえる動画の音量 (0〜100)。何も付けなければ今の値を出す (だれでも使える) |
-| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
+| `/badapple:quality auto\|low\|medium\|high\|off` | 近くの端末に合わせて再生の重さを変える。`auto` (既定) は、メモリの少ないスマートフォンやゲーム機が画面の 64 ブロック以内にいるときだけ、絵の描き直しを 1 秒に 5〜10 回までにする (音と時計はそのまま)。`off` は変えない |
+| `/badapple:stage cinema\|live [動画ID]` | 目の前に映画館かライブ会場を建てて、その画面で動画を再生する。平らで空いた所が要る ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| `/badapple:sync` | 全員の音と映像をそろえ直し、サーバーの TPS と映像の遅れを出す。今の 10 秒の区切りの頭から鳴らし直すので、最大 10 秒戻る |
+| `/badapple:screen <番号> <操作> [数]`・`screennear <操作> [数]`・`screenall <操作> [数]`・`screenset <番号> <操作> <値>` | スクリーンブロックをコマンドで操作する (コマンドブロックからも)。数を渡す操作 (`play`・`pause`・`stop`・`seek 秒`・`volume 0-100`・`loop`・`info`・`next`・`prev`・`list`・`listplay [番号]`・`listremove 番号`・`listclear`・`cues`・`cuedel 番号`・`cueclear`) と、文字を渡す操作 (`screenset` の `select 動画ID`・`listadd 動画ID`・`onend "コマンド"`・`onend clear`・`loop on\|off`・`cue "秒 コマンド"`・`redstone`・`ambient`・`particles`・`spatial`) でコマンドが分かれます。地図の仕掛けの作り方は [スクリーンのコマンド](docs/SCREEN_COMMANDS.md) |
 
 **描画方式**: `rect` は同じ色の変化を箱にまとめて `fillBlocks` で置き、`list` は色ごとの座標リストを `fillBlocks(ListBlockVolume)` で置き、`block` は 1 個ずつ置きます。既定の **`auto`** は、フレームごとに 3 つの方式の時間を見積もって一番速いものを選びます (細かい模様では座標リスト、大きな面や立体では箱になりやすい)。見積もりには「1 回の呼び出しの費用」と「1 ブロックの費用」を使い、初期値は Windows 版の実測値です。お使いの端末で `/badapple:bench` を一度実行すると、その端末で測った値に置き換わります (ワールドに保存)。描画方式を固定したいときは `render rect` などで選べます。
 
@@ -458,6 +466,11 @@ python build_standalone.py
 │   └── decode.py              #   Python reference decoder (benchmark / tests)
 ├── main.js                    # In-game player (Bedrock Script API)
 ├── codec.js                   # Minecraft-independent decoder shared by main.js and Node tests
+├── screen_system.js / screen_ui.js   # Video Screen blocks: state, schedule, menus (block mode and image mode)
+├── playback_tuning.js / screen_events.js / screen_effects.js / screen_links.js   # Device tuning, redstone and cues, light and particles
+├── stage_builder.js           # Plans of the cinema and the live stage
+├── mcworld.py                 # .mcworld writer (level.dat, pack lists)
+├── packages/minecraft-video-engine/  # Library for other add-ons (copied from the modules above by scripts/build_sdk.py)
 ├── manifest.json              # Behavior Pack manifest template
 ├── pack_metadata.py           # Version and release notes
 ├── build_standalone.py        # PyInstaller build for the standalone EXE
@@ -655,8 +668,8 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 
 | 段階 | 機能 | 今の状態 | 中身 |
 |---|---|---|---|
-| **A. すぐ遊べる** | 劇場キット | 新規 | 暗い部屋・スクリーン・座席の `.mcstructure` を同梱し、読み込むだけで上映会場ができる |
-| | 端末ごとの推奨 | 一部 (プリセットはある) | `stats` の結果から「この端末なら幅・fps はここまで」と勧める。画像モードは TODO の P2-3 (Tier 別のサブパック) とまとめる |
+| **A. すぐ遊べる** | 劇場キット | 実装済み (PC の実機で確認) | `/badapple:stage cinema\|live` で会場を建てる。会場入りの `.mcworld` も作れる ([ワールドの出力](docs/WORLD_EXPORT.md)) |
+| | 端末ごとの調整 | 実装済み (スマホ・ゲーム機は未確認) | `/badapple:quality` (近くの端末のメモリの段階で描き直しの回数を決める) と、軽いプリセット「スマホ・Switch」、画像モードの「両方の大きさ」 |
 | | 遠いスクリーンを止める | 新規 | 近くに誰もいないスクリーンは描画を止め、戻ったら今の位置から描き直す |
 | **B. 作る人向け** | スクリーンをコマンドで操作 | 実装済み (スクリーンブロック) | `/<接頭辞>:screen <番号> play\|pause\|stop\|seek …`・`screenset`・`screennear`・`screenall` を足し、コマンドブロックとレッドストーンから動かせるようにする (マップ作り向け) |
 | | プレイリスト | 実装済み (スクリーンブロック) | スクリーンごとに動画の並び・続けて再生・全体のループ。操作画面の「プレイリスト」と `/badapple:screen <番号> list` |

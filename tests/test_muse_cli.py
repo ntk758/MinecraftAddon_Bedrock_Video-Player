@@ -388,6 +388,9 @@ def _headless(cancel=False):
         def _write_previews(self, *args):
             return gui.PackBuilderApp._write_previews(self, *args)
 
+        def _build_world(self, *args):
+            return gui.PackBuilderApp._build_world(self, *args)
+
     return Headless()
 
 

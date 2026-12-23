@@ -33,7 +33,7 @@
     let frames = 0;
     for (const v of items) {
       if (v.vox || v.image || !Number.isFinite(v.duration)) continue;
-      const seconds = Math.min(v.duration, limit);
+      const seconds = v.edit ? ClipEdit.range(v, limit).length : Math.min(v.duration, limit); // 切り出した動画 (web/clip_edit.js)
       frames += isAudioOnlyItem(v, s) ? stillFrameCount(seconds) : seconds * s.fps;
     }
     return frames;
