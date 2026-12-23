@@ -1286,9 +1286,10 @@ def voxel_colours(model, materials, vertices, origin, scale, size):
 
 
 def mmd_to_vox(pmx_path, vmd_path, output, height=56, fps=10, duration=None, max_side=128, progress=None,
-               in_place=True):
+               in_place=True, voxel_progress=None):
     """PMX と VMD から .vox の立体アニメを作る。height は人物の高さ (ブロック)。戻り値は (フレームの数, 大きさ (x, y, z))。
 
+    progress は姿勢の計算、voxel_progress は立体にする計算の (済んだコマ, 全体) を、コマごとに呼ぶ。
     in_place は、その場で踊らせる (「センター」の前後左右の移動を打ち消す。上下 (跳ぶ・しゃがむ) は残す)。
     踊りの多くはステージを歩き回るので、そのままだと立体の範囲が広がり、だまし絵の舞台が大きく重くなる
     (実在のモデルと踊りで、範囲が幅 72 × 奥行き 56 から 38 × 39 になった)。"""
@@ -1329,7 +1330,11 @@ def mmd_to_vox(pmx_path, vmd_path, output, height=56, fps=10, duration=None, max
     size = (int(min(max_side, math.ceil(extent[0]) + 1)), int(min(max_side, math.ceil(extent[2]) + 1)),
             int(min(256, math.ceil(extent[1]) + 1)))
 
-    voxel_frames = [voxel_colours(model, materials, v, origin, scale, size) for v in posed]
+    voxel_frames = []
+    for v in posed:
+        voxel_frames.append(voxel_colours(model, materials, v, origin, scale, size))
+        if voxel_progress:
+            voxel_progress(len(voxel_frames), frames)
     colours = np.array([c for frame in voxel_frames for c in frame.values()] or [[255, 255, 255]], np.float64)
     palette = _palette(colours)
     models = []

@@ -864,6 +864,62 @@ def level_block_specs(palette):
 PROGRESS_HOOK = None
 
 
+# 段階ごとの進み具合を知らせる関数 (段階, 済んだ数, 全体 (分からなければ None))。段階は "analyze" (場面の解析と自動パレット) と
+# "convert" (減色と符号化)。ブラウザ版 (web/worker.js) が設定する。Windows 版の画面は、環境変数 STAGE_ENV を "1" にして
+# 起動し、STAGE_LINE_PREFIX で始まる機械用の行 (JSON) を読む。どちらも無ければ何も出さない (単体で使うときの出力は同じ)
+STAGE_HOOK = None
+STAGE_ENV = "BVP_STAGE_PROGRESS"
+STAGE_LINE_PREFIX = "@bvp-progress "
+# 知らせる間隔 (秒)
+STAGE_INTERVAL = 1.0
+
+
+class StageNotes:
+    """1 つの段階の済んだ数を、STAGE_INTERVAL ごとに知らせる (最初と、last=True のときはいつも)。"""
+
+    def __init__(self, stage, total=None, **extra):
+        self.stage, self.total = stage, total
+        self.lines = os.environ.get(STAGE_ENV) == "1"
+        self.next = 0.0
+        self(0, last=True, **extra)
+
+    def __call__(self, done, last=False, total=None, **extra):
+        if STAGE_HOOK is None and not self.lines:
+            return
+        now = time.perf_counter()
+        if not last and now < self.next:
+            return
+        self.next = now + STAGE_INTERVAL
+        total = self.total if total is None else total
+        if STAGE_HOOK is not None:
+            STAGE_HOOK(self.stage, done, total)
+        if self.lines:
+            print(STAGE_LINE_PREFIX + json.dumps({"stage": self.stage, "done": done, "total": total, **extra}), flush=True)
+
+
+def analyze_with_notes(frames, palette_builder, weight_masks, palette_weight, notes):
+    """analyze_gops を、読んだコマの数を notes に知らせながら呼ぶ。自動パレットは場面 (GOP) が終わるたびにまとめて時間が
+    かかるので、読んだ数ではなく、パレットまで済んだ所を数える。"""
+    read = 0
+
+    def counted():
+        nonlocal read
+        for frame in frames:
+            read += 1
+            if palette_builder is None:
+                notes(read - 1)
+            yield frame
+
+    def build(samples, first_frame):
+        palette = palette_builder(samples, first_frame)
+        notes(max(0, read - 1))
+        return palette
+
+    result = analyze_gops(counted(), build if palette_builder is not None else None, weight_masks, palette_weight)
+    notes(read, last=True, total=read)
+    return result
+
+
 class Progress:
     """変換の進み具合を、数秒ごとに 1 行ずつログへ出す (長い動画や立体は数十分かかることがあるため)。
     PROGRESS_HOOK があれば、ログと同じ間隔で (済んだ数, 全体) を渡して呼ぶ。"""
@@ -873,8 +929,10 @@ class Progress:
         self.interval = interval
         self.start = time.perf_counter()
         self.last = self.start
+        self.notes = StageNotes("convert", self.total)
 
     def update(self, done):
+        self.notes(done, last=done >= self.total)
         now = time.perf_counter()
         if done < self.total and now - self.last < self.interval:
             return
@@ -1074,12 +1132,14 @@ def main(argv=None):
                                                  palette_flat_areas, args.palette_priority)
                        if is_adaptive_palette else None)
     print(_tr("convert.analyzing"))
+    notes = StageNotes("analyze", device="cpu" if gpu is None else "gpu")
     weight_masks = None
     if args.palette_weight_mask and is_adaptive_palette:
         # 人物の範囲などのマスクの動画 (白い所を大事な所とみなす)。色の映像と同じ大きさ・切り取り方で読む
         weight_masks = ffmpeg_frame_generator(args.palette_weight_mask, width, height, args.fps, args.duration,
                                               args.ffmpeg, args.fit)
-    gop_boundaries, adaptive_palettes = analyze_gops(frame_source(), palette_builder, weight_masks, args.palette_weight)
+    gop_boundaries, adaptive_palettes = analyze_with_notes(frame_source(), palette_builder, weight_masks,
+                                                           args.palette_weight, notes)
     total_frames = gop_boundaries[-1]
     if total_frames == 0:
         print(_tr("convert.no_frames"), file=sys.stderr)

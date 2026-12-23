@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
@@ -394,11 +395,12 @@ def encode(frames_dir: Path, fps: float, output: Path, job: VideoJob, seconds: f
     return info
 
 
-def render_video(job: VideoJob, log=print, cancel=None) -> dict:
+def render_video(job: VideoJob, log=print, cancel=None, progress=None) -> dict:
     """VideoJob どおりに MP4 を作り、計測と確かめの結果 (dict) を返す。
 
     job.start があれば、曲と踊りのその秒から job.seconds (無ければ終わりまで) だけを描く。cancel (引数なしで真偽を返す関数) が
-    真になったら RenderCancelled を投げる。描けたコマは作業フォルダーに残すので、同じ設定でもう一度呼ぶと続きから描く。
+    真になったら RenderCancelled を投げる。progress は、踊りの姿勢を計算している間は ("pose", 済んだコマ, 全部のコマ)、描いている間は
+    ("frames", 描いたコマ, 描くコマ) で呼ぶ。描けたコマは作業フォルダーに残すので、同じ設定でもう一度呼ぶと続きから描く。
     """
     def check_cancel():
         if cancel is not None and cancel():
@@ -564,7 +566,8 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
                                     log=log, face_vmds=job.face_motions, expressions=job.expressions,
                                     physics=None if job.physics == "off" else job.physics,
                                     camera_vmd=job.camera_motion, batched=job.pose == "batched",
-                                    on_frame=on_frame if overlap else None)
+                                    on_frame=on_frame if overlap else None,
+                                    progress=None if progress is None else functools.partial(progress, "pose"))
         timings["pose_s"] = round(time.perf_counter() - start - callback_s, 2)
         if seconds is None:
             seconds = (len(dance.frames) - 1) / fps - job.start
@@ -605,6 +608,8 @@ def render_video(job: VideoJob, log=print, cancel=None) -> dict:
                 frame_times.append(took)
                 peaks.append(peak)
                 done += 1
+                if progress is not None:
+                    progress("frames", done, len(todo))
                 if done % step == 0 or done == len(todo):
                     log(f"  {done}/{len(todo)} 枚")
                 if done < len(todo):

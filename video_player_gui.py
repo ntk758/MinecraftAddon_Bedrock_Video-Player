@@ -14,12 +14,15 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import build_progress
 import conversion_profiles
+import gui_progress
 from gui_i18n import (
     LOCALES, Translator, available_languages, fit_comboboxes, initial_language, load_settings, save_settings,
 )
@@ -799,6 +802,10 @@ class PackBuilderApp(tk.Tk):
         self.active_processes: set = set()
         self.process_lock = threading.Lock()
         self.closed_while_building = False
+        # 作っている間の進み具合 (build_progress.py)。計算と表示はメインスレッドだけで、作るスレッドは progress_notes で知らせる
+        self.build_number = 0
+        self.build_progress: build_progress.BuildProgress | None = None
+        self.progress_notes: gui_progress.Reporter | None = None
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self.output_var = tk.StringVar(value=str(default_output_path()))
@@ -1238,8 +1245,16 @@ class PackBuilderApp(tk.Tk):
         ]
         for column, button in enumerate(self.after_buttons, start=2):
             button.grid(row=0, column=column, padx=3)
-        self.progress = ttk.Progressbar(self, mode="indeterminate")
-        self.progress.grid(row=8, column=0, sticky="ew", padx=10, pady=4)
+        # 進み具合: 段階の文・％と残り時間・バー (残り時間を計算できるまでは、動くだけのバー)
+        progress_box = ttk.Frame(self)
+        progress_box.grid(row=8, column=0, sticky="ew", padx=10, pady=4)
+        progress_box.columnconfigure(0, weight=1)
+        self.progress_stage = ttk.Label(progress_box)
+        self.progress_stage.grid(row=0, column=0, sticky="w")
+        self.progress_status = ttk.Label(progress_box)
+        self.progress_status.grid(row=0, column=1, sticky="e")
+        self.progress = ttk.Progressbar(progress_box, mode="indeterminate", maximum=100)
+        self.progress.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         ttk.Label(self, text=tr("log.label")).grid(row=9, column=0, sticky="w", padx=10, pady=(4, 0))
         self.log = tk.Text(self, height=12, state="disabled", wrap="word")
@@ -1674,7 +1689,8 @@ class PackBuilderApp(tk.Tk):
         self.build_button.configure(state="disabled")
         self.cancel_button.configure(state="normal")
         self.language_box.configure(state="disabled")
-        self.progress.start(12)
+        self._guard_progress(self._start_progress, video_entries, width, height, fps, duration, palette, dither_method,
+                             device, mode, depth)
         threading.Thread(
             target=self._build_pack,
             args=(video_entries, output, pack_name, namespace, width, height, fps, duration, palette, dither_method,
@@ -1683,6 +1699,183 @@ class PackBuilderApp(tk.Tk):
                   self.image_mode_var.get()),
             daemon=True,
         ).start()
+
+    # --- 進み具合 (計算は build_progress.py、段階の一覧と文は gui_progress.py) ---
+    def _progress_jobs(self, entries: list[dict], width: int, height: int, duration: float | None, mode: str,
+                       depth: int) -> list[dict]:
+        """作る動画の一覧を、gui_progress.plan の jobs にする (_build_pack と同じ分かれ方。長さはまだ入れない)。"""
+        anamorphic, background = self.anamorphic_var.get(), self.stage_background_var.get().strip()
+        jobs = []
+        for entry in entries:
+            suffix = Path(entry["file_path"]).suffix.lower()
+            kind = ("mmd" if suffix == PMX_SUFFIX else "vox" if suffix == VOX_SUFFIX
+                    else "still" if suffix in IMAGE_SUFFIXES else "video")
+            job = {"id": entry["video_id"], "kind": kind, "path": entry["file_path"], "motion": entry.get("motion"),
+                   "seconds": None, "block": makes_block_video(entry), "width": width, "height": height,
+                   "mode": "vox" if kind in ("mmd", "vox") else mode, "depth": depth, "anamorphic": anamorphic}
+            if kind in ("mmd", "vox"):
+                if kind == "mmd":
+                    figure = min(height, mmd_height_limit(anamorphic, self.mmd_extreme_var.get()))
+                    # 人物の立体の大きさは踊りを計算するまで分からないので、高さから見込む (幅と奥行きは高さの約 0.7 倍)
+                    job.update(size=f"h{figure}", cells=round(figure ** 3 * 0.5))
+                    show = normalize_show(entry.get("glass"))
+                    job["song"] = show.get("audio") if entry.get("glass") else None
+                    used = "gpu" if show.get("gpu_fast") else "cpu"
+                    job["pose"] = f"{show.get('physics', 'standard')}:{used}"
+                    if entry.get("glass") and show["rendered"]:
+                        from mvcodec.mmd_video import RENDER_PRESETS
+                        preset = show.get("render_preset", "standard")
+                        *size, fps = RENDER_PRESETS[preset]
+                        frames = max(1, round(float(show.get("clip_seconds", 15.0)) * fps))
+                        # 姿勢は、見せ場の前も踊りの初めから計算する
+                        job.update(clip_frames=frames, clip=preset, clip_size=tuple(size), clip_device=used,
+                                   clip_poses=round(float(show.get("clip_start", 0.0)) * fps) + frames + 1)
+                    if entry.get("glass") and show["figure"]:
+                        job["figure"] = str(show.get("detail"))
+            else:
+                if anamorphic and mode != "screen":
+                    job["width"], job["height"] = stage_figure_size(width, height)
+                job["person"] = PERSON_MODES.get(mode) or ("photo" if self.palette_ai_var.get() else None)
+                job["flat"] = self.pair_flat_var.get() and mode != "screen"
+                job["flat_size"] = (width, height)
+            if anamorphic and job["mode"] != "screen" and (background or mode in PERSON_MODES):
+                geometry = stage_geometry(job["width"], job["height"], depth)
+                job["background"] = {"path": background or entry["file_path"], "seconds": None,
+                                     "width": geometry["stageWidth"], "height": geometry["wallHeight"]}
+            jobs.append(job)
+        return jobs
+
+    def _progress_plan(self, jobs: list[dict], options: dict, duration: float | None, ffmpeg: str | None,
+                       measure: bool) -> list[dict]:
+        """段階の一覧。measure なら、ファイルの長さを調べて量も入れる (時間がかかるので、画面とは別のスレッドで呼ぶ)。"""
+        def seconds_of(path):
+            length = truncation.probe_duration(path, ffmpeg or "ffmpeg") if path else None
+            return length if length is None or duration is None else min(length, duration)
+
+        if measure:
+            jobs = [dict(job) for job in jobs]
+            for job in jobs:
+                if job["kind"] == "video":
+                    job["seconds"] = seconds_of(job["path"])
+                elif job["kind"] == "mmd":
+                    length = gui_progress.vmd_seconds(job["motion"]) if job["motion"] else None
+                    job["seconds"] = length if length is None or duration is None else min(length, duration)
+                    if job.get("figure"):
+                        # 人物は、作る長さの設定に関係なく、曲 (無ければ踊り) の終わりまで動く
+                        song = truncation.probe_duration(job["song"], ffmpeg or "ffmpeg") if job.get("song") else None
+                        job["figure_seconds"] = song or length or 0.0
+                elif job["kind"] == "vox":
+                    info = gui_progress.vox_info(job["path"])
+                    if info:
+                        job.update(frames=info[0], size="x".join(map(str, info[1])),
+                                   cells=info[1][0] * info[1][1] * info[1][2])
+                if job.get("background"):
+                    job["background"] = {**job["background"], "seconds": seconds_of(job["background"]["path"])}
+        return gui_progress.plan(jobs, {**options, "image": self._progress_image(jobs, options, duration)})
+
+    def _progress_image(self, jobs: list[dict], options: dict, duration: float | None) -> dict | None:
+        """画像モードの段階の量 (_build_image_pack と同じ大きさ・fps・予算)。普通の動画も描いた見せ場も無ければ None。"""
+        sources = [job.get("seconds") for job in jobs if job["kind"] == "video" and options["image_mode"]]
+        clips = [job for job in jobs if job.get("clip_frames")]
+        if not sources and not clips:
+            return None
+        lengths = [seconds for seconds in sources if seconds is not None]   # 読めない動画は数えない
+        width, height = image_mode_size(*options["size"])
+        fps, tier, priority = IMAGE_MODE_FPS, options["image_tier"], options["image_priority"]
+        rounds = 2 if tier == BOTH_TIERS and not any(job.get("figure") for job in jobs) else 1
+        frames = sum(job["clip_frames"] for job in clips)
+        if sources and not lengths:
+            frames = None
+        elif sources:
+            from image_mode import budget
+            plan = budget.plan(lengths, width, height, fps,
+                               "smooth" if rounds == 2 else priority, image_target_tier(tier))
+            width, height = plan["width"], plan["height"]
+            frames += sum(max(1, int(seconds * plan["fps"])) for seconds in plan["seconds"])
+        return {"width": width, "height": height, "frames": frames, "rounds": rounds, "method": options["image_method"],
+                "optimize": ":best" in options["image_method"]}
+
+    def _guard_progress(self, action, *args) -> None:
+        """進み具合の処理を呼ぶ。失敗しても作るのは止めず、進み具合だけをやめて、理由をログに出す。"""
+        try:
+            action(*args)
+        except Exception as error:  # noqa: BLE001 (表示のための計算で、作る処理や画面の更新を止めない)
+            self.build_progress = self.progress_notes = None
+            self._append_log(self.tr("progress.unavailable", error=f"{type(error).__name__}: {error}"))
+
+    def _start_progress(self, entries: list[dict], width: int, height: int, fps: int, duration: float | None, palette: str,
+                        dither: str, device: str, mode: str, depth: int) -> None:
+        """作り始めるときの進み具合の用意。長さは別のスレッドで調べ、分かったら量を入れる (作るのを待たせない)。"""
+        self.build_number += 1
+        extra = "".join(mark for on, mark in (
+            (self.flat_areas_var.get(), ":flat"), (self.palette_speed_var.get(), ":speed"),
+            (not self.perceptual_var.get(), ":raw"), (self.palette_ai_var.get(), ":ai")) if on)
+        options = {"fps": fps, "palette": palette, "dither": dither, "flat_dither": flat_pair_dither(dither), "device": device,
+                   "extra": extra, "size": (width, height), "image_mode": self.image_mode_var.get(),
+                   "image_tier": self.image_tier_key, "image_priority": self.image_priority_key,
+                   "image_method": ":".join([self.image_priority_key, "jpeg" if self.image_jpeg_var.get() else "png",
+                                             *(["best"] if self.image_png_optimize_var.get() else []),
+                                             *(["near"] if self.image_dedup_var.get() else [])])}
+        jobs = self._progress_jobs(entries, width, height, duration, mode, depth)
+        notes = gui_progress.Reporter(self.messages.put, self.build_number)
+        self.progress_notes = notes
+        self.build_progress = build_progress.BuildProgress(
+            self._progress_plan(jobs, options, duration, None, measure=False),
+            self.settings.get(gui_progress.HISTORY_SETTING), time.monotonic(), len(entries))
+        ffmpeg = get_ffmpeg_path()
+
+        def measure() -> None:
+            for stage in self._progress_plan(jobs, options, duration, ffmpeg, measure=True):
+                notes.update(stage)
+
+        threading.Thread(target=measure, daemon=True).start()
+        self.progress.configure(mode="indeterminate", value=0)
+        self.progress.start(12)
+        self._show_progress()
+
+    def _show_progress(self) -> None:
+        """今の進み具合を、メインの画面とウィザードに出す (1 秒ごと。_drain_messages と同じメインスレッド)。"""
+        if self.build_progress is None:
+            return
+        snapshot = self.build_progress.tick(time.monotonic())
+        # 失敗・中止したら、バーも空にする
+        percent = 0 if snapshot["state"] == "stopped" else snapshot["percent"]
+        if percent is not None:
+            self.progress.stop()
+            self.progress.configure(mode="determinate", value=percent)
+        stage, status = gui_progress.texts(self.tr, snapshot)
+        self.progress_stage.configure(text=stage)
+        self.progress_status.configure(text=status)
+        if self.wizard is not None:
+            self.wizard.show_progress(percent, stage, status)
+        if snapshot["state"] in ("calculating", "running"):
+            self.after(1000, self._tick_progress, self.build_number)
+
+    def _tick_progress(self, number: int) -> None:
+        if number == self.build_number and self.building:
+            self._guard_progress(self._show_progress)
+
+    def _finish_progress(self, done: bool) -> None:
+        """作り終えた (done)・失敗した・止めた。終わった段階の時間を履歴に残す。"""
+        self.progress.stop()
+        progress, self.progress_notes = self.build_progress, None
+        if progress is None:
+            return
+        now = time.monotonic()
+        if done:
+            progress.finish(now)
+        else:
+            progress.stop(now)
+        self._show_progress()
+        self.build_progress = None
+        history = build_progress.add_records(self.settings.get(gui_progress.HISTORY_SETTING), progress.records())
+        self.settings[gui_progress.HISTORY_SETTING] = history
+        save_settings(self.settings)
+
+    def _progress_event(self, event: gui_progress.ProgressEvent) -> None:
+        """作るスレッドからの知らせ。前の作成の、遅れて届いた知らせは捨てる。"""
+        if event.build == self.build_number and self.build_progress is not None:
+            getattr(self.build_progress, event.op)(*event.args)
 
     def _flat_areas_args(self) -> list[str]:
         """「平らな面のムラを減らす」を選んでいれば convert.py に足す引数 (選んでいなければ何も足さず、今までと同じ出力)。"""
@@ -1704,12 +1897,17 @@ class PackBuilderApp(tk.Tk):
             from mvcodec import bvh
             motion = str(bvh.ensure_vmd(motion, model, output.parent, log=lambda text: self.messages.put("  " + text)))
         self.messages.put(self.tr("build.mmd", height=height))
+        notes = gui_progress.reporter_of(self)
+        notes.begin("mmd")
 
         def progress(done, total):
+            notes.report("mmd", done, total)
             if done % 50 == 0 or done == total:
                 self.messages.put(self.tr("build.mmd_progress", done=done, total=total))
 
-        mmd_to_vox(model, motion, output, height=height, fps=fps, duration=duration, progress=progress)
+        mmd_to_vox(model, motion, output, height=height, fps=fps, duration=duration, progress=progress,
+                   voxel_progress=lambda done, total: notes.report("mmd_voxels", done, total))
+        notes.end("mmd_voxels")
         return output
 
     def _palette_weight_mask(self, video, video_id, mask_video, is_vox, palette, temp, width, height, fps, duration,
@@ -1746,6 +1944,8 @@ class PackBuilderApp(tk.Tk):
         from mvcodec.resources import GIB, gpu_memory, system_memory
 
         self.messages.put(self.tr("build.person_anime" if model == "anime" else "build.person"))
+        notes = gui_progress.reporter_of(self)
+        notes.begin("person_start")   # 最初の「済んだコマ」の知らせで "person" に移る
         ram, vram = system_memory(), gpu_memory()
         ladder = profile_ladder(model, ram and ram[1], vram and vram[1])
         self.messages.put(self.tr(
@@ -1771,6 +1971,7 @@ class PackBuilderApp(tk.Tk):
                 argv += ["--stats", str(log.parent)]
             code, output = self._person_process(argv)
             if code == 0:
+                notes.end("person")
                 return mask, background
             if "No module named" in output or "ImportError" in output:
                 key = "build.person_anime_missing" if model == "anime" else "build.person_missing"
@@ -1826,6 +2027,7 @@ class PackBuilderApp(tk.Tk):
                         pass
                 tail = (tail + [line])[-30:]
                 if len(words) == 2 and words[1] == "frames" and words[0].isdigit():
+                    gui_progress.reporter_of(self).report("person", int(words[0]))
                     if int(words[0]) % 50 == 0:
                         self.messages.put(self.tr("build.person_progress", count=int(words[0])))
                 elif len(words) == 3 and words[0] == "download" and words[1].isdigit() and words[2].isdigit():
@@ -1854,6 +2056,7 @@ class PackBuilderApp(tk.Tk):
         duration (長さの指定) があれば、音声もその秒数で切る (切らないと、映像が終わった後も最後のチャンクの残りが鳴り、
         使わない音声がアドオンに入る)。"""
         sounds_dir.mkdir(parents=True, exist_ok=True)
+        gui_progress.reporter_of(self).begin("audio")
         # 音声の無い動画は、切り出しを試さずに知らせる (試すと ffmpeg が失敗し、「終了コード 4294967274」と出ていた)
         if has_audio_stream(ffmpeg, video) is False:
             self.messages.put(self.tr("build.no_audio"))
@@ -1886,28 +2089,36 @@ class PackBuilderApp(tk.Tk):
         dims = frame_data_dims(figure_js)
         geom = stage_geometry(dims["width"], dims["height"], dims["depth"])
         self.messages.put(self.tr("build.stage_background", width=geom["stageWidth"], height=geom["wallHeight"]))
-        sounds = self._extract_audio(ffmpeg, source, temp / "sounds" / background_id, duration)
+        notes = gui_progress.reporter_of(self)
+        with notes.part("bg."):
+            sounds = self._extract_audio(ffmpeg, source, temp / "sounds" / background_id, duration)
         output = temp / f"frames_{background_id}.js"
         argv = build_converter_args(
             source, output, ffmpeg, geom["stageWidth"], geom["wallHeight"], fps, palette, dither_method,
             self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration, self.tr.language,
         )
-        self._run([*converter_command(), *argv, *PackBuilderApp._flat_areas_args(self),
-                   *PackBuilderApp._palette_priority_args(self), "--fit", "cover"])
+        with notes.part("bg."), notes.converter():
+            self._run([*converter_command(), *argv, *PackBuilderApp._flat_areas_args(self),
+                       *PackBuilderApp._palette_priority_args(self), "--fit", "cover"])
         return {"id": background_id, "title": source.stem, "frames_js": output.read_text(encoding="utf-8"),
                 "thumbnail": None, "sounds": sounds, "hidden": True}
 
     def _run(self, command: list[str]) -> None:
         _check_cancel(self)
         self.messages.put("$ " + subprocess.list2cmdline(command))
+        # 変換 (convert.py) のときだけ、進み具合の機械用の行も頼む (環境変数なので、ログに出るコマンドは今までと同じ)
+        notes = gui_progress.reporter_of(self)
+        environment = {"env": {**os.environ, gui_progress.STAGE_ENV: "1"}} if notes.converting else {}
         process = subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            encoding="utf-8", errors="replace", **subprocess_kwargs(),
+            encoding="utf-8", errors="replace", **subprocess_kwargs(), **environment,
         )
         _track(self, process)
         try:
             assert process.stdout is not None
             for line in process.stdout:
+                if notes.converting and notes.converter_line(line):
+                    continue
                 self.messages.put(line.rstrip())
             process.wait()
         finally:
@@ -1924,6 +2135,7 @@ class PackBuilderApp(tk.Tk):
         pair_flat: bool = False, image_mode: bool = False,
     ) -> None:
         self.building_exports = []
+        notes = gui_progress.reporter_of(self)
         try:
             ffmpeg = get_ffmpeg_path()
             if not ffmpeg:
@@ -1943,6 +2155,7 @@ class PackBuilderApp(tk.Tk):
                 for vi, entry in enumerate(video_entries, 1):
                     _check_cancel(self)
                     video_id = entry["video_id"]
+                    notes.video = str(video_id)
                     checkpoint = len(videos)
                     try:
                         video = Path(entry["file_path"])
@@ -1977,6 +2190,7 @@ class PackBuilderApp(tk.Tk):
                                                      mmd_height, fps, duration)
                         is_vox = video.suffix.lower() == VOX_SUFFIX
                         # サムネイル生成 (.vox は立体を正面から見た画像)
+                        notes.begin("thumbnail")
                         if is_vox:
                             self.messages.put(self.tr("build.vox_preview"))
                             write_vox_thumbnail(video, thumbnail, palette=palette)
@@ -2032,7 +2246,8 @@ class PackBuilderApp(tk.Tk):
                                                                 video_width, video_height, fps, duration, ffmpeg)
                         if weight_mask:
                             argv += ["--palette-weight-mask", str(weight_mask), "--palette-weight", str(PALETTE_AI_WEIGHT)]
-                        self._run([*converter_command(), *argv])
+                        with notes.converter():
+                            self._run([*converter_command(), *argv])
                         frames_js = generated_data.read_text(encoding="utf-8")
                         if mmd_song and not background_id:
                             # MMD の人形にも選んだ曲を入れる (以前は音声無しだった: 実機 2026-12-01)。人形の長さで切る
@@ -2061,12 +2276,13 @@ class PackBuilderApp(tk.Tk):
                             flat_id = f"{video_id}{FLAT_PAIR_SUFFIX}"
                             self.messages.put(self.tr("build.pair_flat", id=flat_id))
                             flat_data = temp / f"frames_{flat_id}.js"
-                            self._run([*converter_command(), *build_converter_args(
-                                video, flat_data, ffmpeg, width, height, fps, palette, flat_pair_dither(dither_method),
-                                self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration,
-                                self.tr.language, "screen", depth, False,
-                            ), *PackBuilderApp._flat_areas_args(self),
-                                *PackBuilderApp._palette_priority_args(self)])
+                            with notes.part("flat."), notes.converter():
+                                self._run([*converter_command(), *build_converter_args(
+                                    video, flat_data, ffmpeg, width, height, fps, palette, flat_pair_dither(dither_method),
+                                    self.keyframe_interval_var.get(), device, self.perceptual_var.get(), duration,
+                                    self.tr.language, "screen", depth, False,
+                                ), *PackBuilderApp._flat_areas_args(self),
+                                    *PackBuilderApp._palette_priority_args(self)])
                             # 音声は立体版 (だまし絵なら背景の映像) のものを鳴らし、2 回入れない
                             videos.append({
                                 "id": flat_id, "title": PAIR_TITLE_2D.format(title=video.stem),
@@ -2084,6 +2300,7 @@ class PackBuilderApp(tk.Tk):
                     except Exception as failure:  # noqa: BLE001 (1 本の失敗で、ほかの動画を捨てない。#197)
                         del videos[checkpoint:]
                         failures.append((video_id, failure))
+                        notes.drop(vi)
                         self.messages.put(self.tr("build.video_failed", id=video_id, error=str(failure)))
                 if failures and not videos:
                     # 全部だめなら、最初の失敗をそのまま伝える (よくある失敗の 1 行の説明が出るように)
@@ -2092,7 +2309,9 @@ class PackBuilderApp(tk.Tk):
                 # ブロックモードの動画が 1 本も無い (MMD の人物だけ) なら、画像モードのアドオンだけを作る
                 block_needed = bool(videos)
                 video_index_entries = []
+                notes.video = None
                 if block_needed:
+                    notes.begin("assemble")
                     self.messages.put(self.tr("build.videos_index"))
                     video_index_entries = build_addon(output, videos, pack_name, namespace, addon_language)
                     self.building_previews = self._write_previews(output, videos)
@@ -2115,6 +2334,7 @@ class PackBuilderApp(tk.Tk):
                     if Path(entry["file_path"]).suffix.lower() != PMX_SUFFIX or not normalize_show(glass)["rendered"]:
                         continue
                     clip_id = rendered_video_id(str(entry["video_id"]))
+                    notes.video = str(entry["video_id"])
                     try:
                         clip = self._render_mmd_clip(entry, output, ffmpeg)
                     except BuildCancelled:
@@ -2198,14 +2418,19 @@ class PackBuilderApp(tk.Tk):
             self.messages.put(self.tr("build.mmd_render_reused", path=clip))
             return clip
         stamp.unlink(missing_ok=True)
+        notes = gui_progress.reporter_of(self)
+        notes.begin("clip_pose")   # 踊りの姿勢の計算。描き始めると "clip" に移る
         self.messages.put(self.tr("build.mmd_rendering", id=entry["video_id"],
                                   seconds=f"{float(glass.get('clip_seconds', 15.0)):g}"))
         try:
             mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
-                                   cancel=lambda: _cancelled(self))
+                                   cancel=lambda: _cancelled(self),
+                                   progress=lambda phase, done, total: notes.report(
+                                       "clip_pose" if phase == "pose" else "clip", done, total))
         except mmd_video.RenderCancelled:
             raise BuildCancelled() from None
         stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
+        notes.end("clip")
         return clip
 
     def _combine_image_pack(self, output: Path, image_output: Path) -> None:
@@ -2304,6 +2529,7 @@ class PackBuilderApp(tk.Tk):
             "--snap" if snap else "--no-snap", *(["--png-optimize"] if png_optimize else []),
             *(["--end", str(duration)] if duration else []),
         ], allow_no_inputs=bool(figures))
+        args.progress = gui_progress.ImageNotes(gui_progress.reporter_of(self))
         try:
             report = image_mode.build(args, log=lambda text: self.messages.put("  " + text) if text.startswith("注意") else None,
                                       figures=figures or None)
@@ -2353,9 +2579,12 @@ class PackBuilderApp(tk.Tk):
         try:
             while True:
                 message = self.messages.get_nowait()
+                if isinstance(message, gui_progress.ProgressEvent):
+                    self._guard_progress(self._progress_event, message)
+                    continue
                 if isinstance(message, tuple):
                     self.building = False
-                    self.progress.stop()
+                    self._guard_progress(self._finish_progress, message[0] == "success")
                     self.build_button.configure(state="normal")
                     if getattr(self, "cancel_button", None) is not None:
                         self.cancel_button.configure(state="disabled")
@@ -2483,7 +2712,10 @@ class PackBuilderApp(tk.Tk):
         def failed(video_id, error):
             self.messages.put(self.tr("build.preview_failed", id=video_id, error=error))
 
-        written = write_preview_gifs(output, videos, log=failed)
+        notes = gui_progress.reporter_of(self)
+        notes.begin("check")
+        written = write_preview_gifs(output, videos, log=failed,
+                                     progress=lambda done, total: notes.report("check", done, total))
         for path in written:
             self.messages.put(self.tr("build.preview", path=path))
         return written
