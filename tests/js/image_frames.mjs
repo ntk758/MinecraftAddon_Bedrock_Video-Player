@@ -25,7 +25,7 @@ for (const job of input.extract ?? []) {
     makeCanvas: (width, height) => { const c = { width, height, drawn: 0 }; canvases.push(c); return c; },
     toPng: async (canvas) => new Uint8Array([canvas.width % 256, canvas.height % 256, canvas.drawn]),
     send: (index, png) => sent.push([index, Array.from(png)]),
-    onProgress: (f) => progress.push(f),
+    onProgress: (done, total) => progress.push([done, total]),
     checkCancel: () => { if (job.cancelAt !== undefined && sent.length >= job.cancelAt) throw new Error("cancelled"); },
   }).catch((e) => ({ error: e.message }));
   output.extract.push({ result, canvases: canvases.map((c) => [c.width, c.height]), sent, seeks, progress });

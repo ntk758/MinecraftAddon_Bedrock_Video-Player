@@ -10,11 +10,12 @@ description: Block & Image Video Player のブラウザ版 (web/ の index.html�
 ## 1. 変えてはいけないこと (最初に確かめる)
 
 - **変換の処理・値・順番を変えない。** `app.js` の `settings()`・`extractFrames`・`extractAudio`・`build()`、`worker.js` は画面のために書き換えない。画面から app.js に足してよいのは `UI.*` を呼ぶ 1 行だけ。
+  - **例外は進み具合の通知だけ**: `app.js` の「作っている間の進み具合」の関数 (`startProgress`・`noteProgress`・`dropProgress`・`endProgress` など) とその呼び出し、`worker.js` の `note()`・`runConvert()` は変えてよい。送るのは「段階・済んだ数・全体」だけで、変換の引数・値・順番・出力には触らない (6 章の 2)。
 - **要素の id を消さない・変えない。** app.js・preview.js・camera.js・mmd.js・usage.js・ui.js が `$("id")` で探す (`tests/test_web_ui.py` が確かめる)。`<select id="preset">` などは `tests/test_web_parity.py` が正規表現で読むので、`<select id="...">` の形 (属性を足さない) のまま。
 - **設定の項目と選択肢を消さない。** 見せ方を変えても、元の `<input>`・`<select>` は残し、値を変えたら `input`・`change` を起こして app.js の処理を通す。
 - **ブラウザの外に送らない。** 動画・画像をサーバーに送る仕組み、外部の CDN・フォント・解析を足さない (今ある外部の読み込みは、変換の本体 Pyodide の jsDelivr だけ。`usage.js` の利用数は設定したときだけ)。
 - **GitHub Pages でそのまま動くこと。** ビルドの手順を足さない (`scripts/build_web.py` が web/ を写すだけ)。npm のライブラリとフォントは `web/vendor/` に写して使う。パスは相対。
-- **架空の表示を出さない。** 進み具合は `<progress>` の実際の値と worker のログのキーだけ。数字・件数・評判・性能の作り物を置かない。ページの見本は本物の変換の出力 (6 章)。プライバシーの欄は実際の動きだけを書く。
+- **架空の表示を出さない。** 進み具合は実際に数えた量と測った時間から計算した値 (6 章の 2) と、worker のログのキーだけ。材料が足りない間は「残り時間を計算中」と段階の名前だけを出し、％も時間も出さない。数字・件数・評判・性能の作り物を置かない。ページの見本は本物の変換の出力 (6 章)。プライバシーの欄は実際の動きだけを書く。
 - **多言語。** 画面の文はすべて `data-i18n` (と `data-i18n-title`・`data-i18n-placeholder`) で `locales/*.json` の 10 言語から入れる。新しいキーは 10 言語に同時に足し、使わなくなった `web.*` のキーは外す。`data-i18n` の要素の中には子の要素を入れない (アイコンは兄弟にする)。
 
 ## 2. デザインの方向
@@ -67,13 +68,26 @@ Premium Creative Technology × Dark Graphite × Modern Developer Tool。**主役
 ## 5. Vanilla JavaScript の作り
 
 - スクリプトは `<script src>` の順に読む普通のスクリプト。各ファイルは `const X = (() => { … })();` で包み、トップレベルに `const $` などを置かない (app.js の `$`・`t` とぶつかる)。
-- 読む順: config → i18n → usage → mp4audio → block_preview → preview → camera → mmd → `vendor/lucide/icons.js` → ui → app。Motion は `<head>` で `defer`。
+- 読む順: config → i18n → usage → mp4audio → block_preview → preview → camera → mmd → image_frames → build_progress → `vendor/lucide/icons.js` → ui → app。Motion は `<head>` で `defer`。
 - 画面の部品を足すときは ui.js の中に `setupXxx()` を作り `init()` から呼ぶ。状態は DOM の属性で持つ (`data-state`・`aria-checked`・`aria-current`・`hidden`)。翻訳で作り直す部品は `I18n.onChange` に登録する。まとめて直す更新は `schedule()`。
 - ライブラリ: 版は `package.json` / lock で固定し、`npm ci` → `npm run vendor:web` で `web/vendor/` に写す (README の SHA-256 をテストが確かめる)。**Motion** は `Motion.animate`・`inView`・`stagger`・`press` だけ (React 用は使わない。API は Context7 で確かめる)。**Lucide** は使うアイコンだけ (`<i data-lucide="名前" class="icon" aria-hidden="true"></i>` か `UI.icon("名前")`。足したら `ICONS` に足して写し直す。テストが両方向を確かめる)。ブランドのロゴは Lucide に無いので SVG をそのまま書く。絵文字や記号で UI を表さない。ほかのライブラリは足さない。
 
 ## 6. ページの見本は本物の出力
 
 `scripts/make_web_media.py` が見本の映像を描き、実際の `convert.py` に通して `web/media/` に置く (元の映像・その出力の FRAME_DATA・設定ごとの 1 コマ)。舞台は `BlockPreview` とゲームと同じ `codec.js` で復元して描く。変換の既定や減色を変えたら動かし直し、説明の文 (`web.stage_caption`) の値と合わせる。似せた絵・手で描いた「変換後」を置かない。
+
+## 6 の 2. 進み具合 (％と残り時間)
+
+計算は `web/build_progress.js` だけが行い、Windows 版の `build_progress.py` と同じ手順にする (同じテストデータ `tests/data/build_progress_cases.json` で同じ結果。どちらかを変えたら、もう片方も変える)。
+
+1. 作り始めるときに、設定から実行する段階を全部並べる (`webStages`)。無い段階は入れない。段階を足す・順番を変えるときは `webStages` と `worker.js` の `note()` を一緒に直す。
+2. 残り時間 = 今の段階の残り (直近の実測の速さから) + 後の段階の見込み。％ = 経過 ÷ (経過 + 残り)。**段階ごとの固定の配分 (何 % から何 % まで) は使わない。**
+3. 後の段階の見込みは、同じ条件 (段階・方式・大きさ・ディザ・CPU/GPU) の直近 5 回の中央値。無ければ、測った初期値 (`RATES`) を今回の速さで補正する。初期値を変えたら `docs/research/progress_eta.md` の表も直す。
+4. 履歴は端末の `localStorage` (`bvp.progress_history`) だけ。動画の名前・ファイル名は入れない。読めない・書けないときも作るのは続ける。
+5. worker は「段階・済んだ数・全体 (分からなければ null)」を送るだけ。数えられない段階は、始まりだけを送る (履歴の時間で見積もる)。残り時間は画面の側で 1 秒ごとに計算する。
+6. ％は戻さない。ファイルが出来上がるまで 100% にしない。失敗・中止したら残り時間とバーを消す。
+7. 表示は `UI.progress(値)` だけ。段階の名前 (`#buildActivity`) は `aria-live` なので、変わったときだけ書き換える。％と残り時間 (`#progressText`) は毎秒変わるので読み上げの対象にしない。
+8. 並びは上に％と残り時間 (15px・600・`--text`)、下に段階の名前 (13px・`--muted`)、その下にバー。幅や言語で並びを変えない (段階が変わるたびに下の印が上下に動くため)。
 
 ## 7. アクセシビリティ・スマートフォン・速度
 

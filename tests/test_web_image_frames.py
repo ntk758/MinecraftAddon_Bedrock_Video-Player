@@ -59,7 +59,7 @@ def test_frames_are_drawn_at_k_times_the_plan_and_sent_one_by_one():
     assert out["canvases"] == [[1024, 576]]
     assert [index for index, _ in out["sent"]] == list(range(60))
     assert out["seeks"][1] == pytest.approx(1 / 30 + 0.001)
-    assert out["progress"][-1] == 1
+    assert out["progress"][-1] == [60, 60]
 
 
 def test_the_count_follows_the_plan_seconds_and_the_readable_length():

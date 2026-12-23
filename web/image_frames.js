@@ -48,7 +48,7 @@
       await io.seek(video, Math.min(video.duration - 0.001, i / plan.fps + 0.001));
       io.draw(canvas, video);
       io.send(i, await io.toPng(canvas));
-      if (i % 10 === 0 || i === count - 1) io.onProgress((i + 1) / count);
+      if (i % 10 === 0 || i === count - 1) io.onProgress(i + 1, count);
     }
     return { count, scale };
   }

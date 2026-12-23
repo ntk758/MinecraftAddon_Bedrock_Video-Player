@@ -23,6 +23,29 @@ const log = (text) => post("log", { text });
 // 画面の言語で出す文は、キー (locales/*.json の web.*) を送って画面 (app.js) で翻訳する
 const say = (key, params, indent = "") => post("log", { key, params, indent });
 
+// 進み具合は「段階・済んだ数・全体 (分からなければ null)」だけを送る。％と残り時間は画面 (web/build_progress.js) が計算する。
+// 段階の名前は build_progress.js の webStages の id。済んだ数が 0 なら、その段階の始まり
+const NOTE_INTERVAL_MS = 250;
+let lastNote = 0;
+function note(stage, done = 0, total = null) {
+  const now = performance.now();
+  if (done > 0 && done !== total && now - lastNote < NOTE_INTERVAL_MS) return;
+  lastNote = now;
+  post("progress", { stage, done, total: total ?? null });
+}
+
+/** convert.py で変換する。進み具合は「<name><convert.py の段階>」の名前で送り、終わったら (失敗しても) 知らせる関数を外す。 */
+function runConvert(pyodide, args, name) {
+  const convertModule = pyodide.globals.get("convert");
+  convertModule.STAGE_HOOK = (stage, done, total) => note(`${name}${stage}`, done, total);
+  try {
+    const code = convertModule.main(pyodide.toPy(args));
+    if (code !== 0) throw new Error(`convert.py exit ${code}`);
+  } finally {
+    convertModule.STAGE_HOOK = null;
+  }
+}
+
 async function setup() {
   say("web.loading_python");
   if (PYODIDE_URL.startsWith("https:")) log(`Pyodide: ${PYODIDE_URL} (not hosted with this site)`);
@@ -89,7 +112,7 @@ function convertArgs(s, framesDir, out, lang) {
 }
 
 // だまし絵の背景の映像を、後ろの壁の大きさ (人物の大きさから mvcodec/stage.py で求める) の平面の動画に変換する
-function convertBackground(pyodide, s, background, id, figureJs, lang) {
+function convertBackground(pyodide, s, background, id, figureJs, lang, stage) {
   say("web.background", { name: background.title }, "  ");
   const dims = pyodide.globals.get("pack_builder").frame_data_dims(figureJs).toJs();
   const geom = pyodide.pyimport("mvcodec.stage").stage_geometry(dims.get("width"), dims.get("height"), dims.get("depth")).toJs();
@@ -100,8 +123,7 @@ function convertBackground(pyodide, s, background, id, figureJs, lang) {
   background.frames.forEach((ppm, i) => pyodide.FS.writeFile(`${dir}/frame_${String(i).padStart(6, "0")}.ppm`, ppm));
   const out = `/work/frames_${id}.js`;
   const args = [...convertArgs({ ...s, mode: "screen", width, height, anamorphic: false }, dir, out, lang), "--fit", "cover"];
-  const code = pyodide.globals.get("convert").main(pyodide.toPy(args));
-  if (code !== 0) throw new Error(`convert.py exit ${code}`);
+  runConvert(pyodide, args, stage);
   for (const name of pyodide.FS.readdir(dir)) if (/\.ppm$/.test(name)) pyodide.FS.unlink(`${dir}/${name}`);
   return { id, title: background.title, frames_js: pyodide.FS.readFile(out, { encoding: "utf8" }), thumbnail: null,
            sounds: background.sounds, width, height, hidden: true };
@@ -123,12 +145,15 @@ function mmdToVox(pyodide, s, job, dir) {
     pmx_path: `${base}/${job.mmd.pmx}`, vmd_path: motion, output: voxPath, height: job.mmd.height, fps: s.fps,
     duration: s.duration > 0 ? s.duration : null,
   }));
+  note(`${job.id}:mmd`);
+  pyodide.globals.set("mmd_voxel_progress", (done, total) => note(`${job.id}:mmd_voxels`, done, total));
   pyodide.globals.set("mmd_progress", (done, total) => {
+    note(`${job.id}:mmd`, done, total);
     if (done % 50 === 0 || done === total) say("build.mmd_progress", { done, total }, "");
   });
   pyodide.runPython(`
 from mvcodec.mmd import mmd_to_vox
-mmd_to_vox(**dict(mmd_args), progress=mmd_progress)
+mmd_to_vox(**dict(mmd_args), progress=mmd_progress, voxel_progress=mmd_voxel_progress)
 `);
   return voxPath;
 }
@@ -170,6 +195,14 @@ function buildImageAddon(pyodide, s, jobs) {
                                                       namespace: s.namespace + IMAGE_NAMESPACE_SUFFIX,
                                                       lighting: s.imageLighting || "bright",
                                                       pngOptimize: !!s.imagePngOptimize }));
+    // シートに並べたコマ (frames) と、書き出したコマ (sheets) を数える
+    let phase = null;
+    let counted = 0;
+    pyodide.globals.set("img_progress", (name, amount) => {
+      if (name !== phase) { phase = name; counted = 0; note(`image:${name}`); }
+      counted += amount;
+      note(`image:${name}`, counted);
+    });
     const proxy = pyodide.runPython(`
 import io
 import numpy as np
@@ -203,7 +236,7 @@ _files, _report = cim.build_files(_sources, width=int(_first.shape[1]), height=i
                                   namespace=str(_s["namespace"]), pack_name=str(_s["packName"]) + " (Image)",
                                   audio_chunk_seconds=float(img_chunk_seconds),
                                   log=lambda _text: None, lighting=str(_s["lighting"]),
-                                  png_optimize=bool(_s["pngOptimize"]))
+                                  png_optimize=bool(_s["pngOptimize"]), progress=img_progress)
 cim.zip_bytes(_files)
 `);
     const bytes = proxy.toJs();
@@ -308,7 +341,6 @@ self.onmessage = async (event) => {
         if (!s.imageMode || job.imageFrames) job.frames[i] = null;
       });
       say("web.converting", { index: n + 1, total: jobs.length, title: job.title });
-      post("progress", { value: (n + 0.4) / jobs.length });
       const out = `/work/frames_${job.id}.js`;
       let args = convertArgs(s, dir, out, lang);
       if (job.mmd) job.voxPath = mmdToVox(pyodide, s, job, dir);
@@ -323,14 +355,7 @@ self.onmessage = async (event) => {
       // だまし絵の背景の映像 (立体のときだけ。人物の動画 ID + "_bg" の、一覧に出さない平面の動画にする)
       const backgroundId = background && s.anamorphic && (job.vox || job.mmd || s.mode !== "screen") ? `${job.id}_bg` : null;
       if (backgroundId) args.push("--stage-background", backgroundId);
-      // 変換の進み具合 (数秒ごと) に合わせてバーを動かす (この動画の 40%〜95% の区間)
-      const convertModule = pyodide.globals.get("convert");
-      convertModule.PROGRESS_HOOK = (done, total) => {
-        post("progress", { value: (n + 0.4 + 0.55 * Math.min(1, done / total)) / jobs.length });
-      };
-      const code = convertModule.main(pyodide.toPy(args));
-      convertModule.PROGRESS_HOOK = null;
-      if (code !== 0) throw new Error(`convert.py exit ${code}`);
+      runConvert(pyodide, args, `${job.id}:`);
       // 立体版と平面版をセットにする (動画・画像を立体にするときだけ。.vox と MMD には元の平面の映像が無い)。
       // 平面版は同じコマから変換し、音声は立体版 (だまし絵なら背景の映像) のものを鳴らす (pack_builder の audio_from)
       const pair = s.pairFlat && s.mode !== "screen" && !job.vox && !job.mmd;
@@ -340,8 +365,7 @@ self.onmessage = async (event) => {
         say("build.pair_flat", { id: flatId }, "");
         const flatOut = `/work/frames_${flatId}.js`;
         const flatSettings = { ...s, mode: "screen", anamorphic: false, dither: s.dither === "none" ? "blue_noise" : s.dither };
-        const flatCode = convertModule.main(pyodide.toPy(convertArgs(flatSettings, dir, flatOut, lang)));
-        if (flatCode !== 0) throw new Error(`convert.py exit ${flatCode}`);
+        runConvert(pyodide, convertArgs(flatSettings, dir, flatOut, lang), `${job.id}:flat.`);
         flat = { id: flatId, title: `${job.title} (2D)`, frames_js: pyodide.FS.readFile(flatOut, { encoding: "utf8" }),
                  thumbnail: job.thumbnail, sounds: [], audio_from: backgroundId || job.id, subtitles_from: job.id,
                  width: s.width, height: s.height };
@@ -353,27 +377,29 @@ self.onmessage = async (event) => {
                     thumbnail: job.thumbnail, sounds: job.sounds, width: figureSize(s)[0], height: figureSize(s)[1],
                     subtitle: job.subtitle ?? null, subtitle_name: job.subtitleName ?? null });
       if (flat) videos.push(flat);
-      if (backgroundId) videos.push(convertBackground(pyodide, s, background, backgroundId, framesJs, lang));
+      if (backgroundId) videos.push(convertBackground(pyodide, s, background, backgroundId, framesJs, lang, `${job.id}:bg.`));
       } catch (e) {
         // 1 本が作れなくても、ほかの動画は作る (1 本の失敗で全部を捨てていた。#204)
         videos.length = before;
         const error = errorText(e);
         skipped.push({ id: job.id, title: job.title, error });
         say("web.skipped_file", { title: job.title, error }, "  ");
+        post("dropped", { id: job.id });
       } finally {
         clearWorkDir(pyodide, dir);
       }
-      post("progress", { value: (n + 0.95) / jobs.length });
     }
     if (videos.length === 0) throw new Error(skipped.length ? skipped[0].error : "no videos");
     say("web.assembling");
+    note("check");
     pyodide.globals.set("js_videos", pyodide.toPy(videos));
     pyodide.globals.set("pack_name", s.packName);
     pyodide.globals.set("namespace", s.namespace);
     pyodide.globals.set("build_target", s.target || "latest");
     // できあがりのプレビュー: 絵はここで作らず、画面の側で再生しながらゲームと同じ codec.js で 1 コマずつ描く
     // (web/block_preview.js)。ここでは参照デコーダで最後まで復元できることを確かめ、色の表などを渡す
-    pyodide.globals.set("preview_progress", (done, total) => post("progress", { value: 0.95 + 0.05 * Math.min(1, done / total) }));
+    pyodide.globals.set("preview_progress", (done) => note("check", done));
+    pyodide.globals.set("begin_assembling", () => note("assemble"));
     pyodide.globals.set("say_preview", (id) => say("web.preview_making", { id }));
     const result = pyodide.runPython(`
 from mvcodec.decode import iter_decoded_frames
@@ -382,6 +408,7 @@ import json
 import subtitles
 videos = []
 previews = []
+checked = 0
 for n, v in enumerate(js_videos):
     v = dict(v)
     v["thumbnail"] = bytes(v["thumbnail"]) if v.get("thumbnail") is not None else None
@@ -399,8 +426,9 @@ for n, v in enumerate(js_videos):
     # Python の参照デコーダで最後まで復元できること (だまし絵の背景の映像も)
     decoded = 0
     for decoded, _ in enumerate(iter_decoded_frames(data), 1):
-        if decoded % 50 == 0:
-            preview_progress(decoded, data.get("frame_count") or decoded)
+        if decoded % 10 == 0:
+            preview_progress(checked + decoded)
+    checked += decoded
     if not v.get("hidden"):
         spec = preview_spec(data)
         spec.update({"index": n, "id": v["id"], "title": v["title"]})
@@ -415,6 +443,7 @@ if build_target != "latest":
         "manifest_text": legacy_target.manifest_text(pack_builder.MANIFEST.read_text(encoding="utf-8"), build_target),
         "lang_transform": lambda text: legacy_target.lang_text(text, build_target),
     }
+begin_assembling()
 (pack_builder.build_addon_bytes(videos, pack_name, namespace, **build_options), previews)
 `);
     const [addonProxy, previewProxy] = result.toJs({ depth: 1 });
