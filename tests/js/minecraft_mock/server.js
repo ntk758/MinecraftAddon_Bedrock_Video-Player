@@ -17,7 +17,7 @@ export const stats = { setBlockCalls: 0, fillCalls: 0, blocksPlaced: 0, commandF
 // unloadedZ: 数値にすると z がその値以上のマスは読み込まれていない (getBlock が undefined を返し、設置も失敗する)
 // tickingOnly: true にすると、常時読み込みの区画の中とプレイヤーから 64 ブロック以内だけが読み込まれている (区画を外すと、
 //   遠くのチャンクには置けなくなる実機をまねる)
-// costs: { setBlock, fillCall, fillBlock, listCall, listBlock } (マイクロ秒) を入れると、その時間だけ待って実機の費用をまねる
+// costs: { setBlock, fillCall, fillBlock, listCall, listBlock } (マイクロ秒) を入れると、その分だけ時計を進めて実機の費用をまねる
 // 人を移した記録と、ワールドの最初の位置
 export const teleports = [];
 export const defaultSpawn = { location: null };
@@ -30,13 +30,19 @@ export function spawnPlayer(initialSpawn = true, who = "first") {
 // failFills: 数を入れると、次の fillBlocks がその回数だけ失敗する (置いている途中で読み込みから外れたことをまねる)
 // unknownBlocks: 名前の配列を入れると、そのブロックの BlockPermutation.resolve が実機と同じ失敗をする
 export const options = { fillBlocks: true, failZ: undefined, unloadedZ: undefined, costs: null };
+
+// costs を入れている間の時計 (Date.now。ミリ秒)。進むのは、まねた費用の分と、1 tick の 50 ミリ秒だけなので、テストを動かす PC が
+// 混んでいても結果が変わらない (#272)。costs が無ければ本物の時計のまま
+const realNow = Date.now;
+let clock = null;
+Date.now = () => (options.costs ? Math.floor(clock ??= realNow()) : realNow());
 // フォームを開いたときの応答 (server-ui モックが先頭から順に返す。空なら「閉じた」)
 export const uiResponses = [];
 
 function spin(micros) {
   if (!micros) return;
-  const end = performance.now() + micros / 1000;
-  while (performance.now() < end) { /* 待つ */ }
+  Date.now(); // 時計を始める
+  clock += micros / 1000;
 }
 
 // fillBlocks の呼び出しのうち、座標リスト (ListBlockVolume) を使ったもの
@@ -182,6 +188,20 @@ export const dimension = {
       }
     }
     return false;
+  },
+  // Dimension.getBlocks(volume, filter): filter に合うブロックの場所の一覧 (ListBlockVolume)
+  getBlocks({ from, to }, { excludeTypes = [], includeTypes = null }) {
+    const found = [];
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          if (options.unloadedZ !== undefined && z >= options.unloadedZ) throw new Error("UnloadedChunksError");
+          const type = board.get(`${x},${y},${z}`) ?? "minecraft:air";
+          if (!excludeTypes.includes(type) && (!includeTypes || includeTypes.includes(type))) found.push({ x, y, z });
+        }
+      }
+    }
+    return { getBlockLocationIterator: () => found[Symbol.iterator]() };
   },
   // Script API 2.4.0
   isChunkLoaded(location) {
@@ -427,6 +447,10 @@ const scoreboard = {
     scores.set(id, new Map());
     return objectiveOf(id);
   },
+  removeObjective(id) {
+    if (restricted) throw new Error("removeObjective can't be called in restricted-execution mode");
+    return scores.delete(String(id));
+  },
 };
 
 export const world = {
@@ -668,8 +692,15 @@ export function useItem(typeId, who = player) {
   itemUseHandler({ itemStack: { typeId }, source: who });
 }
 
+let tickStart = null;
 export function tick() {
   currentTick++;
+  if (options.costs) {
+    // 1 tick は 50 ミリ秒。前の tick が長引いたら、その分だけ遅れる
+    Date.now();
+    clock = Math.max(clock, (tickStart ?? clock) + 50);
+    tickStart = clock;
+  }
   for (const callback of pendingRuns.splice(0)) callback();
   for (const t of timeouts.filter((t) => t.at <= currentTick)) {
     timeouts.splice(timeouts.indexOf(t), 1);

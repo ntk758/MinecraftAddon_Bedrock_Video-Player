@@ -1318,6 +1318,8 @@ function saveSettings() {
     const el = $(id);
     if (el) values[id] = el.type === "checkbox" ? el.checked : el.value;
   }
+  // 古い版向けの間は「作らない」に変えてあるので、その前に選んだものを覚える
+  if ($("worldFile").disabled) values.worldFile = chosenWorld;
   if (durationEdited) values.duration = $("duration").value;
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(values));

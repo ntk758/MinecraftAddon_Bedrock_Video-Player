@@ -55,6 +55,9 @@ def test_the_command_builds_a_venue_with_a_64_block_wide_picture(tmp_path, kind)
         for y in range(place[1] + 1, place[1] + 37):
             assert blocks.get((x, y, place[2])) is None, (x, y)
             assert blocks.get((x, y, place[2] + 1), "minecraft:light_block").startswith("minecraft:light_block")
+    # 要る広さは、説明の文書に書いた大きさと同じ (#268)
+    width, height, depth = (max(axis) - min(axis) + 1 for axis in zip(*blocks))
+    assert f"{width} × {depth} × {height}" in (ROOT / "docs" / "WORLD_EXPORT.md").read_text(encoding="utf-8")
     # 地面より下は使わない。プレイヤー (0, 64, 0) の見ている北に建つ
     assert place[2] < 0 and min(y for _x, y, _z in blocks) == 64
     [move] = out["log"]["teleports"]

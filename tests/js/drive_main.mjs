@@ -37,6 +37,8 @@
 //   {"dp": "名前"} / {"intervals": "名前"}             動的プロパティ / 動いているタイマーの数を記録する
 //   {"setDp": {"鍵": "値"}}                           ワールドの動的プロパティを書く (壊れた保存の確かめ)
 //   {"power": {"x": 0, "y": 64, "z": 90}, "level": 15, "previous": 0}  レッドストーンの信号が変わる
+//   {"objective": "名前"}                             スコアボードの目標を足す (ほかのアドオンが足したことにする)
+//   {"objectives": "名前"}                            いまあるスコアボードの目標の名前を記録する (objectives)
 //   {"clock": 100}                                    これからの 1 tick を 100 ミリ秒にする (Date.now を進める。null で本物に戻す)
 //   {"memoryTier": 1, "by": 2}                        端末の段階 (clientSystemInfo.memoryTier) を決める
 import {
@@ -52,6 +54,7 @@ import { soundVolumes } from "@minecraft/server";
 import { defaultSpawn, powerBlock, scriptEvents, soundPlaces, teleports, world as mockWorld } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
+const objectiveLists = {};
 // console.warn (Content Log に出る警告) を残す。標準出力は結果の JSON だけにする
 const warnings = [];
 console.warn = (...args) => warnings.push(args.map(String).join(" "));
@@ -198,6 +201,8 @@ for (const step of steps) {
     else if (step.untilBlocks) {
       for (let n = 0; n < 2000 && [...board.values()].filter((id) => id !== "minecraft:air").length < step.untilBlocks; n++) await run(1);
     } else if ("failFills" in step) options.failFills = step.failFills;
+    else if ("objective" in step) mockWorld.scoreboard.addObjective(step.objective);
+    else if ("objectives" in step) (objectiveLists[step.objectives] = [...scores.keys()]);
     else if ("tickingChunks" in step) options.tickingChunks = step.tickingChunks;
     else if ("unknownBlocks" in step) options.unknownBlocks = step.unknownBlocks;
     else if ("failCommands" in step) options.failCommands = step.failCommands;
@@ -226,6 +231,7 @@ process.stdout.write(JSON.stringify({
   scoreWrites,
   actionBars,
   scores: Object.fromEntries([...scores].map(([id, entries]) => [id, Object.fromEntries(entries)])),
+  objectives: objectiveLists,
   commandResults,
   sounds,
   forms,

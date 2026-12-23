@@ -98,6 +98,18 @@ const dimension = {
     }
     return false;
   },
+  getBlocks({ from, to }, { excludeTypes = [], includeTypes = null }) {
+    const found = [];
+    for (let x = from.x; x <= to.x; x++) {
+      for (let y = from.y; y <= to.y; y++) {
+        for (let z = from.z; z <= to.z; z++) {
+          const typeId = blocks.get(`${x},${y},${z}`)?.typeId ?? "minecraft:air";
+          if (!excludeTypes.includes(typeId) && (!includeTypes || includeTypes.includes(typeId))) found.push({ x, y, z });
+        }
+      }
+    }
+    return { getBlockLocationIterator: () => found[Symbol.iterator]() };
+  },
   fillBlocks(volume, permutation) {
     for (let x = volume.from.x; x <= volume.to.x; x++) {
       for (let y = volume.from.y; y <= volume.to.y; y++) {
@@ -131,7 +143,15 @@ const player = {
   // 見ているブロック (テストで globalThis.__lookAt に入れる)
   getBlockFromViewDirection: () => globalThis.__lookAt ?? undefined,
 };
+// スコアボードの目標の名前 (ほかのパックとも共有。会場を建てている間の印)
+const objectives = new Set();
+globalThis.__objectives = objectives;
 export const world = {
+  scoreboard: {
+    getObjective: (id) => (objectives.has(id) ? { id } : undefined),
+    addObjective(id) { if (objectives.has(id)) throw new Error("exists"); objectives.add(id); return { id }; },
+    removeObjective: (id) => objectives.delete(id),
+  },
   getAbsoluteTime: () => globalThis.__time,
   getDynamicProperty: (k) => dynamic.get(k), setDynamicProperty: (k, v) => (v === undefined ? dynamic.delete(k) : dynamic.set(k, v)),
   getEntity: (id) => { const e = entities.get(id); return e?.loaded ? e : undefined; }, getDimension: () => dimension,

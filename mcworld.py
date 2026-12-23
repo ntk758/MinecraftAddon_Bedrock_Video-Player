@@ -155,6 +155,10 @@ def world_from_addon(addon: bytes, name: str, stage: str = DEFAULT_STAGE, now: i
         return _world_from_archive(archive, name, stage, now)
 
 
+# アドオンの独自のコマンドとスクリーンブロックは、この版からのアドオンにだけ入る (legacy_target.py の latest)
+OPERABLE_ENGINE = [1, 26, 10]
+
+
 def _world_from_archive(addon: zipfile.ZipFile, name: str, stage: str, now: int | None) -> bytes:
     names = {info.filename for info in addon.infolist() if not info.is_dir()}
     unsafe = next((path for path in sorted(names) if not _safe(path)), None)
@@ -173,7 +177,12 @@ def _world_from_archive(addon: zipfile.ZipFile, name: str, stage: str, now: int 
         manifest = json.loads(addon.read(f"{folder}manifest.json"))
         header = manifest["header"]
         kind = _pack_kind(manifest)
-        engine = max(engine, list(header.get("min_engine_version", engine)))
+        needs = list(header.get("min_engine_version", engine))
+        if kind == "behavior" and needs < OPERABLE_ENGINE:
+            raise ValueError("古い版 (1.21.80〜1.26.0) 向けのアドオンからは、ワールドを作れません。操作に /scriptevent が要り、チートなしのワールドでは"
+                             "動かせないためです。1.26.10 以降向けに作り直してください / cannot make a world from an add-on for older versions "
+                             "(1.21.80-1.26.0): it is controlled with /scriptevent, which needs cheats. Build it again for 1.26.10 or later")
+        engine = max(engine, needs)
         # パックのフォルダの名前は短く (ゲーム機では、パックの中のパスの長さに上限がある)
         target = f"{kind}_packs/pack{len(enabled[kind])}/"
         enabled[kind].append({"pack_id": header["uuid"], "version": header["version"]})

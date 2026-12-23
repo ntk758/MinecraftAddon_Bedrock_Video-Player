@@ -20,7 +20,7 @@
  *   numberOf(screenId)             知らせに出すスクリーンの番号
  */
 import { world, system, BlockPermutation, BlockVolume } from "@minecraft/server";
-import { boxesIntersect } from "./screen_system.js";
+import { boxContains, boxesIntersect } from "./screen_system.js";
 import { STAGE_KINDS, splitBox, stagePlan, stagePosition } from "./stage_builder.js";
 import { addTickingAreas, boxIsLoaded, isAirBlock, removeTickingAreasNamed, scanVenueArea } from "./world_area.js";
 
@@ -32,24 +32,40 @@ const LOAD_WAIT_TICKS = 200;
 const FILL_YIELD = 4096;
 const FILL_COST = 128;
 const AIR = "minecraft:air";
-
-/** 会場が置きかえてよいブロックの ID (空気と、会場の部品のブロック)。 */
-const ownTypes = (plan) => [...new Set([AIR, ...plan.parts.map((part) => part.block)])];
+// 建てている間だけ作るスコアボードの目標。ブロックモードと画像モードは別のパックで、変数では互いに分からないため
+const BUILDING_OBJECTIVE = "bvp_stage_building";
 
 const volumeOf = (box) => new BlockVolume({ x: box.x0, y: box.y0, z: box.z0 }, { x: box.x1, y: box.y1, z: box.z1 });
 
-/**
- * 箱を、own (置きかえてよいブロックの ID) 以外のブロックを残して埋める。ほかのブロックがあれば、箱を半分ずつに分けてよける。
- * fillBlocks の blockFilter は使わない。実機 (1.26.71) では、まだブロックの無い 16×16×16 の区画の空気が選ばれず、壁や屋根が抜けた。
- */
-function fillAround(dimension, box, permutation, own) {
+/** box の中の、会場が置いたのではないブロックの場所。placed は会場が置いた箱 ({ x0…z1, block })。種類が同じでも場所で見分ける。 */
+function othersIn(dimension, box, placed) {
   const volume = volumeOf(box);
-  if (!dimension.containsBlock(volume, { excludeTypes: own })) {
-    dimension.fillBlocks(volume, permutation);
+  if (!dimension.containsBlock(volume, { excludeTypes: [AIR] })) return [];
+  const here = placed.filter((part) => part.block !== AIR && boxesIntersect(part, box));
+  const types = [...new Set(here.map((part) => part.block))];
+  const others = [...dimension.getBlocks(volume, { excludeTypes: [AIR, ...types] }).getBlockLocationIterator()];
+  for (const type of types) {
+    const parts = here.filter((part) => part.block === type);
+    for (const at of dimension.getBlocks(volume, { includeTypes: [type] }).getBlockLocationIterator()) {
+      if (!parts.some((part) => boxContains(part, at))) others.push(at);
+    }
+  }
+  return others;
+}
+
+/** 箱を、others の場所を残して埋める。others があれば、箱を半分ずつに分けてよける。before(箱) は、埋める箱ごとに、埋める前に呼ぶ。 */
+function fillAround(dimension, box, permutation, others, before = () => {}) {
+  if (others.length === 0) {
+    before(box);
+    // blockFilter は使わない。実機 (1.26.71) では、まだブロックの無い 16×16×16 の区画の空気が選ばれず、壁や屋根が抜けた
+    dimension.fillBlocks(volumeOf(box), permutation);
     return;
   }
   const cells = (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) * (box.z1 - box.z0 + 1);
-  if (cells > 1) for (const half of splitBox(box, Math.ceil(cells / 2))) fillAround(dimension, half, permutation, own);
+  if (cells === 1) return;
+  for (const half of splitBox(box, Math.ceil(cells / 2))) {
+    fillAround(dimension, half, permutation, others.filter((at) => boxContains(half, at)), before);
+  }
 }
 
 /** 箱を順に置く (ジェネレータ)。fill(箱) は 1 個を置く関数。飾りは小さい箱が何千個もあるので、何個かまとめて置いてから次へ譲る。 */
@@ -72,8 +88,20 @@ function feetOf(player) {
 export class StageRunner {
   constructor(host) {
     this.host = host;
-    this.building = false;
     this.worldKey = `${host.namespace}:world_stage`;
+    // 建てている途中でワールドを閉じると、印だけが残る。読み込んだときは、だれも建てていない
+    world.afterEvents.worldLoad?.subscribe(() => this.setBuilding(false));
+  }
+
+  /** どれかのアドオンが会場を建てている間は真。 */
+  get building() {
+    return Boolean(world.scoreboard.getObjective(BUILDING_OBJECTIVE));
+  }
+
+  setBuilding(on) {
+    if (on === this.building) return;
+    if (on) world.scoreboard.addObjective(BUILDING_OBJECTIVE);
+    else world.scoreboard.removeObjective(BUILDING_OBJECTIVE);
   }
 
   /** /<接頭辞>:stage の本体。 */
@@ -131,7 +159,7 @@ export class StageRunner {
       host.notify(player, "stage.overlaps");
       return;
     }
-    this.building = true;
+    this.setBuilding(true);
     host.notify(player, "stage.building");
     const { added, needed } = addTickingAreas(dimension, bounds, bounds.y0, bounds.y1, TICKING_NAME);
     if (added < needed) host.notify(player, "stage.partial", added, needed);
@@ -153,15 +181,14 @@ export class StageRunner {
       // 置き始める前に全部調べる (このゲームに無いブロックがあっても、途中までの会場を残さない)
       const permutations = plan.parts.map((part) => BlockPermutation.resolve(part.block, part.states));
       const screen = BlockPermutation.resolve(this.host.screenBlockId, { "minecraft:cardinal_direction": FACING_NAMES[facing] });
-      const boxes = plan.parts.flatMap((part, i) => splitBox(part).map((box) => ({ ...box, permutation: permutations[i] })));
-      // 空いているかを調べた後に置かれたブロックは残す。部品は重なるので、空気と会場のブロックだけを置き換える
-      const own = ownTypes(plan);
+      const boxes = plan.parts.flatMap((part, i) => splitBox(part)
+        .map((box) => ({ ...box, block: part.block, permutation: permutations[i] })));
+      // 空いているかを調べた後に置かれたブロックは残す。部品は重なるので、空気と、会場が先に置いたブロックだけを置き換える
       yield* placeBoxes(boxes, (box) => {
-        placed.push(box);
-        fillAround(dimension, box, box.permutation, own);
+        fillAround(dimension, box, box.permutation, othersIn(dimension, box, placed), (part) => placed.push({ ...part, block: box.block }));
       });
-      const there = dimension.getBlock(position);
-      if (!isAirBlock(there) && !own.includes(there.typeId)) {
+      // 会場の部品は、スクリーンブロックの所には置かない (stage_builder.js)
+      if (!isAirBlock(dimension.getBlock(position))) {
         this.host.notify(player, "stage.blocked", position.x, position.y, position.z, 1);
         yield* this.takeAway(job, placed);
         return;
@@ -173,7 +200,7 @@ export class StageRunner {
       this.host.notify(player, "stage.failed", String(e));
       yield* this.takeAway(job, placed);
     } finally {
-      this.building = false;
+      this.setBuilding(false);
       if (finished) system.run(() => this.open(job));
       else removeTickingAreasNamed(`${TICKING_NAME}_`);
     }
@@ -187,7 +214,6 @@ export class StageRunner {
 
   /** 途中で止まった会場の、置いた箱を空気に戻す (ジェネレータ)。ほかの人が置いたブロックは残す。戻せない所があれば知らせる。 */
   * takeAway({ player, plan, dimension }, placed) {
-    const own = ownTypes(plan);
     const air = BlockPermutation.resolve(AIR);
     let left = placed;
     // 1 回目に戻せなかった所 (読み込みから外れた所など) は、読み込まれるのを待って、もう 1 回だけ試す
@@ -196,7 +222,7 @@ export class StageRunner {
       const failed = [];
       yield* placeBoxes(left, (box) => {
         try {
-          fillAround(dimension, box, air, own);
+          fillAround(dimension, box, air, othersIn(dimension, box, placed));
         } catch (e) {
           failed.push(box);
         }

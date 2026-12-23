@@ -120,12 +120,23 @@ def test_the_stage_is_written_where_main_js_reads_it(tmp_path, stage):
 
 
 def test_an_addon_without_screen_blocks_gets_a_plain_world(tmp_path):
+    main = (ROOT / "main.js").read_text(encoding="utf-8").replace("VIDEO_MODULE.WORLD_STAGE", "undefined")
+    files = names(mcworld.world_from_addon(addon(tmp_path, main_text=main).read_bytes(), "Old", stage="cinema"))
+    assert "WORLD_STAGE" not in files["behavior_packs/pack0/scripts/videos.js"].decode("utf-8")
+
+
+@pytest.mark.parametrize("stage", ["cinema", "none"])
+def test_an_addon_for_old_versions_is_refused_with_the_reason(tmp_path, capsys, stage):
+    # 1.21.80〜1.26.0 向けは /scriptevent でしか動かせず、チートなしのワールドでは操作できない (#266)
     import legacy_target
 
     changes = {"manifest_text": legacy_target.manifest_text((ROOT / "manifest.json").read_text(encoding="utf-8")),
                "main_text": legacy_target.main_text((ROOT / "main.js").read_text(encoding="utf-8"))}
-    files = names(mcworld.world_from_addon(addon(tmp_path, **changes).read_bytes(), "Old", stage="cinema"))
-    assert "WORLD_STAGE" not in files["behavior_packs/pack0/scripts/videos.js"].decode("utf-8")
+    source = addon(tmp_path, **changes)
+    with pytest.raises(ValueError, match="1.26.10"):
+        mcworld.world_from_addon(source.read_bytes(), "Old", stage=stage)
+    assert mcworld.main([str(source), "--stage", stage]) == 2
+    assert "1.26.10" in capsys.readouterr().err and not source.with_suffix(".mcworld").exists()
 
 
 def test_a_combined_addon_keeps_all_four_packs(tmp_path):

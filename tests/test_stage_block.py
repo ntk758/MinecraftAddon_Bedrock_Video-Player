@@ -110,6 +110,67 @@ def test_a_block_placed_while_the_venue_is_built_is_kept(scene, tmp_path, kind):
     assert venue_of(world_of(out)) == {**venue_of(whole), at: "minecraft:diamond_block"}
 
 
+@pytest.mark.parametrize("kind, other", [("cinema", "minecraft:red_concrete"), ("live", "minecraft:white_concrete")])
+def test_a_block_of_the_same_kind_as_the_venue_is_kept_too(scene, tmp_path, kind, other):
+    # 会場の部品と同じ種類のブロックは、会場のブロックと見分けずに上書きしていた (#265)
+    path, _ = scene
+    whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", kind), DONE, {"run": 5}]))
+    at = list(venue_of(whole))[-1]
+    assert other in whole.values() and whole[at] != other
+    steps = [cmd("stage", kind), {"untilBlocks": 1}, {"setBlock": {"x": at[0], "y": at[1], "z": at[2], "id": other}},
+             {"runUntil": "bvp.stage.done", "max": 900}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == [] and venue_of(world_of(out)) == {**venue_of(whole), at: other}
+
+
+@pytest.mark.parametrize("same_as_the_part", [False, True])
+def test_taking_the_venue_away_leaves_blocks_of_the_same_kind(scene, tmp_path, same_as_the_part):
+    # 途中で止まったとき、会場が置かずによけた所のブロックは、部品と同じ種類でも残す (#265)
+    path, _ = scene
+    whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", "cinema"), DONE, {"run": 5}]))
+    cells = list(venue_of(whole))
+    at = next(cell for cell in cells[len(cells) * 9 // 10:] if whole[cell] != "minecraft:red_concrete")
+    other = whole[at] if same_as_the_part else "minecraft:red_concrete"
+    steps = [cmd("stage", "cinema"), {"untilBlocks": 1}, {"world": "early"}, {"setBlock": {"x": at[0], "y": at[1], "z": at[2], "id": other}},
+             {"untilBlocks": len(cells) * 95 // 100}, {"failFills": 1}, {"runUntil": "bvp.stage.failed", "max": 900}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert at not in {tuple(place[:3]) for place in out["worlds"][0]["blocks"]}
+    assert messages_with(out, "bvp.stage.left_over") == []
+    assert {k: v for k, v in world_of(out).items() if v != "minecraft:air"} == {at: other}
+
+
+@pytest.mark.parametrize("block", ["minecraft:diamond_block", "minecraft:red_concrete"])
+def test_a_block_where_the_screen_goes_is_never_replaced(scene, tmp_path, block):
+    path, _ = scene
+    whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", "cinema"), DONE, {"run": 5}]))
+    [at] = [k for k, v in whole.items() if v == SCREEN]
+    steps = [cmd("stage", "cinema"), {"untilBlocks": 1}, {"setBlock": {"x": at[0], "y": at[1], "z": at[2], "id": block}},
+             {"runUntil": "bvp.stage.blocked", "max": 900}, {"run": 5}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert {k: v for k, v in world_of(out).items() if v != "minecraft:air"} == {at: block}
+
+
+BUILDING = "bvp_stage_building"
+
+
+def test_only_one_addon_builds_a_venue_at_a_time(scene, tmp_path):
+    # ブロックモードと画像モードは別のパックなので、変数では互いに分からない。スコアボードの印で知らせ合う (#270)
+    path, _ = scene
+    out = drive(tmp_path / "busy", {"a": path}, [{"objective": BUILDING}, cmd("stage", "live"), {"run": 20}])
+    assert out["errors"] == [] and world_of(out) == {} and len(messages_with(out, "bvp.stage.busy")) == 1
+    # 建て終わったら印を外す。途中で止まったときも同じ
+    out = drive(tmp_path / "addon", {"a": path}, [cmd("stage", "live"), {"run": 2}, {"objectives": "during"}, DONE, {"run": 5}, {"objectives": "after"}])
+    assert BUILDING in out["objectives"]["during"] and BUILDING not in out["objectives"]["after"]
+    steps = [cmd("stage", "cinema"), {"untilBlocks": 3000}, {"failFills": 1}, {"runUntil": "bvp.stage.failed", "max": 900}, {"run": 5}, {"objectives": "after"}]
+    assert BUILDING not in drive(tmp_path / "failed", {"a": path}, steps)["objectives"]["after"]
+
+
+def test_a_mark_left_by_a_world_that_closed_halfway_is_removed(scene, tmp_path):
+    path, _ = scene
+    out = drive(tmp_path / "addon", {"a": path}, [{"objective": BUILDING}, {"worldLoad": True}, {"run": 2}, cmd("stage", "live"), DONE, {"run": 5}])
+    assert out["errors"] == [] and len(messages_with(out, "bvp.stage.done")) == 1
+
+
 def test_a_block_placed_where_the_screen_goes_stops_the_building(scene, tmp_path):
     path, _ = scene
     whole = world_of(drive(tmp_path / "whole", {"a": path}, [cmd("stage", "live"), DONE, {"run": 5}]))

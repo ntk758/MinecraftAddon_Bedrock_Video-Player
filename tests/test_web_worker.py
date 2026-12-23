@@ -55,6 +55,20 @@ def test_no_world_when_it_is_not_wanted_or_cannot_work(settings):
     assert files(deliver(**settings)) == [("addon", "ADDON"), ("imageAddon", "IMAGE")]
 
 
+def test_the_world_chosen_before_the_old_target_comes_back_after_a_reload():
+    """古い版向けの間は「作らない」になるが、それを選んだものとして覚えない (#267)。"""
+    steps = [{"set": ["worldFile", "cinema"]}, {"set": ["target", "legacy"]}, {"set": ["target", "latest"]}, {"set": ["target", "legacy"]},
+             {"reload": True}, {"set": ["target", "latest"]}, {"set": ["worldFile", "off"]}, {"set": ["target", "legacy"]}, {"reload": True},
+             {"set": ["target", "latest"]}]
+    result = subprocess.run(["node", str(ROOT / "tests" / "js" / "web_settings.mjs"), str(ROOT / "web"), json.dumps(steps)],
+                            capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert result.returncode == 0, result.stderr
+    seen = json.loads(result.stdout)
+    assert [s["worldFile"] for s in seen] == ["cinema", "off", "cinema", "off", "off", "cinema", "off", "off", "off", "off"]
+    assert [s["disabled"] for s in seen] == [False, True, False, True, True, False, False, True, True, False]
+    assert [s["saved"] for s in seen] == ["cinema"] * 6 + ["off"] * 4
+
+
 def test_the_page_keeps_the_files_when_the_worker_stops():
     """worker が落ちたとき (onerror・onmessageerror)、アドオンが届いていれば失敗にせず、届いた分で終える。"""
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
