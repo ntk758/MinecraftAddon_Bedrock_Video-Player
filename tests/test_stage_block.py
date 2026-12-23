@@ -12,6 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from PIL import Image  # noqa: E402
+
+from test_codec_v4 import run_convert  # noqa: E402
 from test_playback_control import drive, scene  # noqa: E402,F401 (scene はフィクスチャ)
 from test_screen_block import assert_texts_are_translated, messages_with, world_of  # noqa: E402
 from test_screen_commands import cmd  # noqa: E402
@@ -148,6 +151,37 @@ def test_a_block_where_the_screen_goes_is_never_replaced(scene, tmp_path, block)
              {"runUntil": "bvp.stage.blocked", "max": 900}, {"run": 5}]
     out = drive(tmp_path / "addon", {"a": path}, steps)
     assert {k: v for k, v in world_of(out).items() if v != "minecraft:air"} == {at: block}
+
+
+def without_lights(work):
+    """見えない光だけを抜いた会場にする。"""
+    path = work / "stage_builder.js"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("export function stagePlan(") == 1
+    text = text.replace("export function stagePlan(", "function planWithLights(")
+    path.write_text(text + """
+export function stagePlan(kind, screen) {
+  const plan = planWithLights(kind, screen);
+  return { ...plan, parts: plan.parts.filter((part) => !part.block.startsWith("minecraft:light_block")) };
+}
+""", encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["cinema", "live"])
+@pytest.mark.parametrize("size", [(16, 9), (64, 36)])
+def test_the_hidden_lights_make_no_holes(tmp_path, kind, size):
+    # 明かりが後から同じ所に置かれて、映画館の前庭の塀に左右 1 つずつ穴が空いていた
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    for t in range(3):
+        Image.new("RGB", size, (40 * t, 90, 200)).save(frames / f"f{t}.png")
+    path = tmp_path / "small.js"
+    run_convert(frames, path, "--width", str(size[0]), "--height", str(size[1]), "--fps", "10")
+    steps = [cmd("stage", kind), DONE, {"run": 5}]
+    lit = world_of(drive(tmp_path / "lit", {"a": path}, steps))
+    dark = world_of(drive(tmp_path / "dark", {"a": path}, steps, prepare=without_lights))
+    assert any(block.startswith("minecraft:light_block") for block in lit.values())
+    assert venue_of(dark).items() <= venue_of(lit).items()
 
 
 BUILDING = "bvp_stage_building"

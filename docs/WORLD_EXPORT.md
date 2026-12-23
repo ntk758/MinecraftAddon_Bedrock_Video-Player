@@ -76,7 +76,7 @@
   よける (`tests/test_stage_block.py`)。建てている間は、スコアボードの目標 `bvp_stage_building` を印にして、ほかのアドオンの会場と
   重ならないようにする (終わると消し、ワールドを開いたときに残っていれば消す)。`fillBlocks` の
   `blockFilter` は使わない (1.26.71 では、ブロックの無い 16×16×16 の区画の空気が選ばれず、壁が抜けた)。会場は 1,000〜5,000 個の箱で、PC の実機では 128×128 の画面でも 1 秒かからなかった
-- 屋根の下・室内・夜の正面には、見えない光 (`light_block`) を置いて飾りを照らす
+- 屋根の下・室内・夜の正面には、見えない光 (`light_block`) を置いて飾りを照らす。空気の所にだけ置く
 - 形の設計: [superpowers/specs/2026-12-23-famous-venues-design.md](superpowers/specs/2026-12-23-famous-venues-design.md)
 - `mcworld.py`: `level.dat` (小さい端から並べる NBT) とパックの一覧を書く。標準ライブラリと Pillow だけなのでブラウザ版でも同じものを
   使う (`tests/test_mcworld.py`)

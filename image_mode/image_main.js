@@ -223,6 +223,8 @@ function removeScreen() {
 function removeStrayScreens(dimension) {
   try {
     for (const entity of dimension.getEntities({ families: [SCREEN_FAMILY] })) {
+      // family はどの画像モードのアドオンも同じなので、ほかのアドオンの画面は名前空間で見分けて残す
+      if (!entity.typeId.startsWith(`${NAMESPACE}:screen_`)) continue;
       if (entity.id !== state.entityId && !isBlockScreenEntity(entity)) entity.remove();
     }
   } catch (e) { /* 読めない */ }

@@ -299,6 +299,7 @@ for (const step of steps) {
   // tick を進めずに実時間だけ進める (シングルプレイのポーズ画面など)
   if (step.wait) globalThis.__now += step.wait;
   if (step.tick) for (let i = 0; i < step.tick; i++) mock.tick();
+  if (step.spawn) mock.world.getDimension("overworld").spawnEntity(step.spawn, { x: 0, y: 64, z: 0 }); // ほかのパックが置いたもの
   if (step.unload) mock.unloadAll();
   if (step.load) mock.loadAll();
   if (step.join) mock.join();
@@ -452,6 +453,15 @@ def test_stop_while_far_away_reaches_the_screen_when_it_loads(tmp_path):
                          {"cmd": "pause"}, {"tick": 40}, {"load": True}, {"tick": 2}, {"snap": "back"}])
     back = props(out["snaps"][0])
     assert back["state"] == 2 and 40 <= back["frame"] <= 50
+
+
+def test_setup_leaves_the_screens_of_another_image_mode_addon(tmp_path):
+    # 画像モードのアドオンを 2 つ入れたワールドで、片方の setup がもう片方の画面を消していた
+    out = run(tmp_path, [{"spawn": "other_img:screen_demo_a"}, {"spawn": "bvpimg:screen_demo_a"}, {"cmd": "setup"}, {"tick": 2},
+                         {"entities": "end"}])
+    left = sorted(e["type"] for e in next(s["entities"] for s in out["snaps"] if s["label"] == "end"))
+    # このパックの古い画面は、今までどおり片付ける
+    assert left == ["bvpimg:screen_demo_a", "other_img:screen_demo_a"]
 
 
 def test_switching_method_far_away_is_refused_and_no_orphan_is_left(tmp_path):

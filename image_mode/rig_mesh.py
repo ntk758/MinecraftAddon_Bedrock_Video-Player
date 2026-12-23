@@ -501,6 +501,28 @@ class MeshFacePatch:
     corners: np.ndarray | None = None    # faces の 3 頂点の番号 (N, 3)
 
 
+def _without_triangles(mesh: MeshRig, taken: np.ndarray) -> MeshRig:
+    """taken (T,) の三角形を抜いた MeshRig。三角形の無くなったまとまりは外し、残りの番号を詰める (動きは三角形から決めるので、
+    空のまとまりは計算できない)。"""
+    keep = ~taken
+    owner = mesh.owner[keep]
+    lining = None if mesh.lining is None else mesh.lining[keep]
+    mesh = replace(mesh, faces=mesh.faces[keep], owner=owner, face_vertices=mesh.face_vertices[keep], lining=lining)
+    left = [piece for piece in mesh.pieces if (owner == piece.bone).any()]
+    if len(left) == len(mesh.pieces):
+        return mesh
+    first = mesh.pieces[0].bone
+    old = [piece.bone for piece in left]
+    number = np.arange(len(mesh.names))
+    number[old] = np.arange(first, first + len(left))
+    rows = [*range(first), *old]
+    pieces = tuple(replace(piece, bone=first + k) for k, piece in enumerate(left))
+    bones = [bone for bone in mesh.bones if bone < first]
+    return replace(mesh, owner=number[owner], bones=bones + [piece.bone for piece in pieces],
+                   parents={bone: mesh.parents[bone] for bone in bones} | {piece.bone: piece.parent for piece in pieces},
+                   rest_positions=mesh.rest_positions[rows], names=[mesh.names[row] for row in rows], pieces=pieces)
+
+
 def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, states: int = rig_face.DEFAULT_STATES,
                        log=print) -> MeshRig:
     """表情の差し替えを作り、部品からその場所の三角形を抜いた MeshRig を返す (rig_face.build_patches と同じ考え方。
@@ -546,9 +568,7 @@ def build_mesh_patches(mesh: MeshRig, model, morph_tracks: dict, frames, *, stat
             f"{len(centres)} 通りの差し替えにしました (三角形 {int(chosen.sum())} 個)")
     if not patches:
         return mesh
-    keep = ~taken
-    return replace(mesh, faces=mesh.faces[keep], owner=mesh.owner[keep], face_vertices=mesh.face_vertices[keep],
-                   patches=tuple(patches))
+    return replace(_without_triangles(mesh, taken), patches=tuple(patches))
 
 
 # --- 書き出し ---

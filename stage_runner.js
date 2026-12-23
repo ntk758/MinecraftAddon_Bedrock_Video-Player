@@ -32,6 +32,7 @@ const LOAD_WAIT_TICKS = 200;
 const FILL_YIELD = 4096;
 const FILL_COST = 128;
 const AIR = "minecraft:air";
+const LIGHT = "minecraft:light_block";
 // 建てている間だけ作るスコアボードの目標。ブロックモードと画像モードは別のパックで、変数では互いに分からないため
 const BUILDING_OBJECTIVE = "bvp_stage_building";
 
@@ -184,8 +185,16 @@ export class StageRunner {
       const boxes = plan.parts.flatMap((part, i) => splitBox(part)
         .map((box) => ({ ...box, block: part.block, permutation: permutations[i] })));
       // 空いているかを調べた後に置かれたブロックは残す。部品は重なるので、空気と、会場が先に置いたブロックだけを置き換える
+      const lights = [];
       yield* placeBoxes(boxes, (box) => {
-        fillAround(dimension, box, box.permutation, othersIn(dimension, box, placed), (part) => placed.push({ ...part, block: box.block }));
+        // 見えない光は、空気と光の所にだけ置く (壁や柱に重なった所を置き換えると、穴が空く)
+        const light = box.block.startsWith(LIGHT);
+        const others = othersIn(dimension, box, light ? lights : placed);
+        fillAround(dimension, box, box.permutation, others, (part) => {
+          const filled = { ...part, block: box.block };
+          placed.push(filled);
+          if (light) lights.push(filled);
+        });
       });
       // 会場の部品は、スクリーンブロックの所には置かない (stage_builder.js)
       if (!isAirBlock(dimension.getBlock(position))) {

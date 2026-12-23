@@ -130,6 +130,35 @@ def test_bones_that_hold_nothing_are_left_out(tmp_path):
     assert set(mesh.bones) == used == set(mesh.parents)
 
 
+@pytest.mark.parametrize("emptied", [0, 1, None])
+def test_a_face_that_changes_takes_its_triangles_out_of_the_pieces(tmp_path, monkeypatch, emptied):
+    # 表情で差し替える三角形は部品から抜ける。まとまりの三角形が全部抜けると、人物を作れずに止まっていた
+    from image_mode import rig_face
+
+    pmx, vmd = write_doll(tmp_path, SPLIT, hip_strip=1, extras=True, morphs=[("あ", 0, 0.0), ("あ", 10, 1.0)])
+    model, _materials = rig.load_model(pmx)
+    poser = mmd.Poser(model)
+    skins = np.array([poser.pose(mmd.read_vmd(vmd), f) for f in range(31)], np.float32)
+    mesh = rig_mesh.build_mesh_rig(model, posed=[skins], voxels=32)
+    first, count = mesh.pieces[0].bone, len(mesh.pieces)
+    assert count > 2
+    gone = mesh.owner >= first if emptied is None else mesh.owner == first + emptied
+    region = np.zeros(len(model.faces), bool)
+    region[mesh.faces[gone]] = True
+    monkeypatch.setattr(rig_face, "_region_faces", lambda *_args: region)
+    patched = rig_mesh.build_mesh_patches(mesh, model, rig_face.merged_morph_tracks(vmd), np.arange(31), log=lambda _t: None)
+    left = count - (count if emptied is None else 1)
+    assert len(patched.patches) == 1 and len(patched.pieces) == left
+    assert patched.bones[len(patched.bones) - left:] == [piece.bone for piece in patched.pieces] == list(range(first, first + left))
+    assert len(patched.rest_positions) == len(patched.names) == first + left and set(patched.parents) == set(patched.bones)
+    # 残った三角形は、抜く前と同じように動く
+    assert np.allclose(_worst(model, skins, patched), _worst(model, skins, mesh)[~gone], atol=1e-5)
+    assert np.allclose(rig_mesh.rest_corners(patched), rig_mesh.rest_corners(mesh)[~gone])
+    assert rig_mesh.seam_growth(patched).shape == (len(patched.faces), 3, 3)
+    posed, scales = rig_mesh.pose_parts(skins, patched, model)
+    assert np.isfinite(rig_anim.Motion(patched, posed, poser, scales=scales).move).all()
+
+
 def test_no_dance_makes_no_pieces(tmp_path):
     model, _poser, _skins = _dance(tmp_path)
     mesh = rig_mesh.build_mesh_rig(model, [], voxels=32)
