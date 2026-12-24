@@ -187,7 +187,7 @@ Windows・Mac・Chromebook・スマホなどのブラウザで、動画を選ん
 
 Windows 版 (速く、アドオンも小さい):
 
-https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest
+最新リリース: https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest
 
 BlockVideoPlayer-…-windows-x64.zip を解凍して BlockVideoPlayer.exe を起動します (Python も FFmpeg も入れる必要はありません。FFmpeg は zip に入っています。ただし v6.44.0 までの zip では FFmpeg を別に入れてください。入れ方はリンク先にあります)。v6.41.1 以降を使ってください (v6.41.0 の Windows 版はアドオンを作れません。v6.41.1 で直しました。v6.41.0 のままならブラウザ版で作れます)。GPU で速く変換できます (MMD の動画を GPU で描く設定もあります。試験的で、既定はオフ)。ダンス動画の人物を AI で切り抜いて 3D やだまし絵にすることもできます。
 
