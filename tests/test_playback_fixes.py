@@ -239,7 +239,7 @@ def test_setup_after_reopening_does_not_clear_a_screen_that_was_never_drawn(clip
 
 @pytest.mark.parametrize("command", ["start", "play"])
 def test_the_same_video_plays_after_reopening_the_world(clips, tmp_path, command):
-    """ワールドを開き直した後に同じ動画を再生すると、最後まで進む。v6.44.0 からは「再生を開始します」と出るだけで、
+    """ワールドを開き直した後に同じ動画を再生すると、最後まで進む。v6.44.0 からは「読み込み完了後に再生します」と出るだけで、
     毎 tick の描画が動き出さず、画面が止まったままだった (スクリプトを読み込み直さないと再現しない)。"""
     steps = [{"event": "badapple:setup"}, {"event": "badapple:start"}, {"tick": 20},
              {"restart": True}, {"forgetTicking": True}, {"worldLoad": True},

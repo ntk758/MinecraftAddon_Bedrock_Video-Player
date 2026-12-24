@@ -102,7 +102,7 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 - It converts on the CPU only, so the Windows app is faster for long videos. The page is in 10 languages and counts only page opens and finished add-ons (GoatCounter, no cookies, no file names or videos; you can turn it off on the page).
 
 **C. Convert on Windows (faster, more options)**
-1. Unzip `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and run `BlockVideoPlayer.exe` (no Python needed).
+1. Unzip `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and run `BlockVideoPlayer.exe` (no Python needed). If Windows shows "Windows protected your PC", that is because the EXE is not code-signed: [check the SHA-256](#verify-your-download-sha-256) first, and if it matches, choose *More info* → *Run anyway*. If it does not match, do not run it.
 2. FFmpeg comes in the zip (`ffmpeg.exe` next to the EXE), so there is nothing else to install. Releases up to v6.44.0 need it separately: run `winget install Gyan.FFmpeg`.
 3. The first-run guide checks your PC (FFmpeg, GPU, memory, free space, Minecraft), suggests settings for your video and tells you the commands to play it. Without the guide: *Add video* → *Match video aspect ratio* → *Create .mcaddon*. If the **playback load estimate** says *heavy*, lower the size or fps.
 4. If something goes wrong, see [known issues](docs/KNOWN_ISSUES.md) (Japanese).
@@ -111,10 +111,10 @@ You can also place a **Video Screen** block from the creative inventory (*Items*
 
 Each file on the release page shows its SHA-256, and the value must match the one you compute:
 ```powershell
-Get-FileHash .\BlockVideoPlayer-v6.48.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\BlockVideoPlayer-v6.48.1-windows-x64.zip -Algorithm SHA256
 ```
 ```bash
-sha256sum BlockVideoPlayer-v6.48.0-windows-x64.zip
+sha256sum BlockVideoPlayer-v6.48.1-windows-x64.zip
 ```
 
 ## 🕺 MMD dance

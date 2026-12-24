@@ -96,7 +96,7 @@ También puedes colocar un bloque **Pantalla de vídeo** desde el inventario cre
 - Convierte solo con la CPU, así que la app de Windows es más rápida para vídeos largos. La página está en 10 idiomas y solo cuenta las aperturas de la página y los add-ons terminados (GoatCounter, sin cookies, sin nombres de archivo ni vídeos; puedes desactivarlo en la página).
 
 **C. Convierte en Windows (más rápido, más opciones)**
-1. Descomprime `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` de la [última versión](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) y ejecuta `BlockVideoPlayer.exe` (no hace falta Python).
+1. Descomprime `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` de la [última versión](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) y ejecuta `BlockVideoPlayer.exe` (no hace falta Python). Si Windows muestra «Windows protegió su PC», es porque el EXE no tiene firma de código: comprueba primero el SHA-256 (más abajo). Si coincide, elige *Más información* (More info) → *Ejecutar de todas formas* (Run anyway). Si no coincide, no lo ejecutes.
 2. FFmpeg viene en el zip (`ffmpeg.exe` junto al EXE), así que no hay que instalar nada más. Las versiones hasta v6.44.0 lo necesitan aparte: ejecuta `winget install Gyan.FFmpeg`.
 3. La guía del primer inicio revisa tu PC (FFmpeg, GPU, memoria, espacio libre, Minecraft), sugiere ajustes para tu vídeo y te indica los comandos para reproducirlo. Sin la guía: *Añadir vídeos* → *Ajustar a la relación de aspecto* → *Crear .mcaddon*. Si la **carga estimada** dice *alta*, reduce el tamaño o los fps.
 4. Si algo falla, consulta los [problemas conocidos](docs/KNOWN_ISSUES.md) (en japonés).

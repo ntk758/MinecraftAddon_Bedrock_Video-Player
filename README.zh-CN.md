@@ -96,7 +96,7 @@
 - 它只用 CPU 转换，所以长视频用 Windows 应用更快。页面支持 10 种语言，只统计页面打开次数和完成的附加包数量（GoatCounter，不使用 Cookie，不记录文件名或视频；可以在页面上关闭）。
 
 **C. 在 Windows 上转换（更快，选项更多）**
-1. 从[最新版本](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)下载并解压 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`，运行 `BlockVideoPlayer.exe`（不需要 Python）。
+1. 从[最新版本](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)下载并解压 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`，运行 `BlockVideoPlayer.exe`（不需要 Python）。如果 Windows 显示“Windows 已保护你的电脑”，这是因为 EXE 没有代码签名：请先按下方说明核对 SHA-256，一致时再选择*更多信息*（More info）→ *仍要运行*（Run anyway）；不一致时请不要运行。
 2. FFmpeg 已包含在 zip 中（EXE 旁边的 `ffmpeg.exe`），不需要另外安装。v6.44.0 及更早的版本需要另外准备：执行 `winget install Gyan.FFmpeg`。
 3. 首次运行的新手向导会检查你的电脑（FFmpeg、GPU、内存、可用空间、Minecraft），为你的视频推荐设置，并告诉你播放用的命令。不用向导时：*添加视频* → *匹配视频宽高比* → *创建 .mcaddon*。如果**播放负载估计**显示为 *重*，请降低尺寸或 fps。
 4. 遇到问题时，请看[已知问题](docs/KNOWN_ISSUES.md)（日文）。

@@ -3070,7 +3070,7 @@ function startPlayback(dimension) {
     else moveTicking();
   }
   // 開き直した後に作り直したプレイヤー (restoredPlayer) でも、毎 tick の描画を動かす (前は、開き直して同じ動画を再生すると
-  // 「再生を開始します」と出るだけで、画面が動かなかった)
+  // 「読み込み完了後に再生します」と出るだけで、画面が動かなかった)
   startMainLoop();
   ensureTickingAreaForPlayback(vp);
 

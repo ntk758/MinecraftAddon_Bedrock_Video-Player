@@ -172,6 +172,7 @@ The web converter and the Windows app can also make an **image mode** add-on: in
 *   Download `BlockVideoPlayer-…-windows-x64.zip` from the [GitHub releases](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest), unzip and run `BlockVideoPlayer.exe` (no Python needed).
 *   **Use v6.41.1 or later.** The v6.41.0 Windows app cannot build any add-on (fixed in v6.41.1). If you are stuck on v6.41.0, use the web converter.
 *   FFmpeg comes in the zip, so you don't need to install it. Zips up to v6.44.0 still need it installed separately (`winget install Gyan.FFmpeg`).
+*   **"Windows protected your PC"?** The app is not code-signed, so Windows may warn you. Check that the zip's SHA-256 matches the one on the release page, then choose _More info_ → _Run anyway_. If it does not match, do not run it.
 *   A first-run guide checks your PC, suggests settings for your video and tells you how to play the result.
 *   Uses NVIDIA, AMD or Intel GPUs when available, and the CPU otherwise. MMD videos can also be drawn on the GPU (experimental, off by default).
 *   **AI person cutout** for dance videos: the dancer becomes a rounded 3D figure (or a trompe-l'oeil dancer, with the rest of the video on the back wall). A separate AI model handles anime and illustrated characters.

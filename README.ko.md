@@ -96,7 +96,7 @@
 - CPU로만 변환하므로 긴 동영상은 Windows 앱이 더 빠릅니다. 페이지는 10개 언어를 지원하며, 페이지를 연 횟수와 완성된 애드온 수만 집계합니다(GoatCounter, 쿠키 없음, 파일 이름이나 동영상은 보내지 않음. 페이지에서 끌 수 있습니다).
 
 **C. Windows에서 변환하기 (더 빠르고 옵션이 많음)**
-1. [최신 릴리스](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)에서 받은 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`의 압축을 풀고 `BlockVideoPlayer.exe`를 실행합니다(Python 불필요).
+1. [최신 릴리스](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)에서 받은 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`의 압축을 풀고 `BlockVideoPlayer.exe`를 실행합니다(Python 불필요). Windows에 "Windows의 PC 보호" 화면이 나오면 EXE에 코드 서명이 없기 때문입니다. 먼저 아래 방법으로 SHA-256을 확인하고, 값이 같으면 *추가 정보*(More info) → *실행*(Run anyway)을 선택하세요. 값이 다르면 실행하지 마세요.
 2. FFmpeg는 zip에 들어 있으므로(EXE 옆의 `ffmpeg.exe`) 따로 설치할 필요가 없습니다. v6.44.0 이하 버전은 따로 필요합니다: `winget install Gyan.FFmpeg`를 실행하세요.
 3. 처음 실행할 때 나오는 안내가 PC(FFmpeg, GPU, 메모리, 남은 공간, Minecraft)를 점검하고, 동영상에 맞는 설정을 추천하고, 재생하는 명령어를 알려 줍니다. 안내 없이 하려면: *동영상 추가* → *영상 비율에 맞추기* → *.mcaddon 만들기*. **재생 부하 예상**이 *무거움*이면 크기나 fps를 낮추세요.
 4. 문제가 생기면 [알려진 문제](docs/KNOWN_ISSUES.md)(일본어)를 보세요.
