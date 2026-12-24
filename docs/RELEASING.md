@@ -19,6 +19,8 @@
     `python scripts/make_mmd_showcase.py --base <前の showcase> --pmx <Alicia_solid.pmx> --bvh <CMU の .bvh> -o BlockVideoPlayer-showcase-source.mcaddon`。
     これを pre-release `showcase-source` に添付すると、ワークフローはそこから作り直す (無ければ前のリリースの showcase から)。
     pre-release は「最新のリリース」にならないので、前のリリースの読み取りは変わらない。作り直しは両方のパックを今の版にする。
+  - **作者とライセンス**: `--credit` を付けると、どのパックの説明・`metadata` の `authors`・ワールドに入ったときの案内にも作者 (`by ntk758`) を書く。
+    配布するサンプルだけに使い、前の版に書いてあれば、付け忘れても残る。`LICENSE.txt` と `metadata` は、どの作り方でも入る (元は `pack_metadata.py`)。
   - **画像モードの部分の確かめ**: `python -m image_mode.pack_check out/*.mcaddon` (テクスチャ・geometry・音・サブパックがそろっているか)。
 - **CI の確認**: リリースするコミットの CI (`ci.yml`) が成功していなければ止まる (main の CI が終わってからタグを付ける)。
 - **モックで再生**: サンプルの全部の動画を最後まで再生し、置いたブロックの数を参照デコーダと比べる (`scripts/play_addon_mock.py`)。
