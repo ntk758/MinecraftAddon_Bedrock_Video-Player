@@ -30,6 +30,15 @@
   }
 
   /**
+   * パック名だけを変えて、接頭辞が既定のままか。別のパックになるが、接頭辞が同じアドオンを 1 つのワールドに 2 つ入れると
+   * 片方が動かないので、接頭辞も変えるように知らせる (pack_builder.shares_default_prefix と同じ)。
+   */
+  function sharesDefaultPrefix(packName, namespace) {
+    const name = packName.trim();
+    return namespace === "badapple" && !["", "Block & Image Video Player", "Block Video Player"].includes(name);
+  }
+
+  /**
    * 作るワールドのファイル。古い版向け (legacy) のアドオンはチートを有効にして /scriptevent で操作し、会場も無いので、
    * チートなしのワールド (mcworld.py) に入れても操作できない。いつも "off" (#254)。
    */
@@ -45,5 +54,5 @@
     return `v${version.slice(1, 4).join(".")}${pre ? `-${pre}` : ""}`;
   }
 
-  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond, fileName, worldFile, versionText };
+  globalThis.ListRules = { sameFile, splitDuplicates, blocksPerSecond, fileName, sharesDefaultPrefix, worldFile, versionText };
 })();

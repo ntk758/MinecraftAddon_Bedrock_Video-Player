@@ -12,7 +12,9 @@
    * 返す値: {attached: [[字幕のファイル名, 動画の題名], ...], waiting: [今回まだ合わなかった字幕のファイル名, ...]}
    */
   function attach(videos, files, pending) {
-    for (const file of files) {
+    // 同じ名前の .srt と .vtt を一緒に選んだら .srt を使う (後に見たほうが残るので、.vtt を先に見る)。Windows 版と同じ
+    const isSrt = (file) => /\.srt$/i.test(file.name);
+    for (const file of [...files].sort((a, b) => isSrt(a) - isSrt(b))) {
       // 同じ名前の字幕を待っていたら、新しいほうに替える
       const old = pending.findIndex((f) => baseName(f.name) === baseName(file.name));
       if (old >= 0) pending.splice(old, 1);

@@ -95,6 +95,20 @@ def check_pack_name(pack_name: str) -> None:
 RENAMED_PACK_NAMES = {"Block & Image Video Player": "Block Video Player"}
 
 
+# 変換ツールの既定の値 (GUI・ブラウザ版の入力欄と同じ)
+DEFAULT_PACK_NAME = "Block & Image Video Player"
+DEFAULT_NAMESPACE = "badapple"
+
+
+def shares_default_prefix(pack_name: str, namespace: str) -> bool:
+    """パック名だけを変えて、接頭辞が既定のままか (変換ツールが、接頭辞も変えるように知らせる)。
+
+    別のパックになるので同じワールドに 2 つ入れられるが、コマンドとブロックの名前が同じなので、片方が動かない。
+    ブラウザ版の web/list_rules.js の sharesDefaultPrefix と同じ決まり。"""
+    name = pack_name.strip() or DEFAULT_PACK_NAME
+    return namespace == DEFAULT_NAMESPACE and RENAMED_PACK_NAMES.get(name, name) != RENAMED_PACK_NAMES[DEFAULT_PACK_NAME]
+
+
 def stable_pack_uuid(namespace: str, pack_name: str, role: str) -> str:
     """同じパック名・接頭辞なら毎回同じ UUID にする (再ビルドしても別パック扱いにならない)。"""
     pack_name = RENAMED_PACK_NAMES.get(pack_name, pack_name)

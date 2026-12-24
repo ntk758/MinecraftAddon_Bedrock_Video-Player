@@ -187,7 +187,11 @@ export const system = {
   beforeEvents: { startup: { subscribe: (h) => h({ customCommandRegistry: {
     registerEnum() {}, registerCommand(definition, callback) { (globalThis.__commands ??= {})[definition.name] = { definition, callback }; },
   }, blockComponentRegistry: {
-    registerCustomComponent(name, component) { (globalThis.__components ??= {})[name] = component; },
+    registerCustomComponent(name, component) {
+      // __prefixTaken: 同じ接頭辞のアドオンが先に入っているワールド (実機のコンテンツログに出た名前の失敗)
+      if (globalThis.__prefixTaken) throw Object.assign(new Error(name), { name: "BlockCustomComponentAlreadyRegisteredError" });
+      (globalThis.__components ??= {})[name] = component;
+    },
   } }) } },
 };
 export const CommandPermissionLevel = { GameDirectors: 1 };
@@ -274,6 +278,7 @@ const steps = JSON.parse(process.argv[2]);
 // image_main.js の時計 (Date.now) をモックの実時間にする
 globalThis.__maxFrame = Number(process.argv[3] ?? 299);
 globalThis.__now = 1000000;
+globalThis.__prefixTaken = steps.some((step) => step.prefixTaken); // 読み込む前から効かせる
 Date.now = () => globalThis.__now;
 const out = [];
 // 再生の記録 (trace) は console.log に出る。標準出力は結果の JSON だけにしたいので、ここで受け取って log.console に入れる

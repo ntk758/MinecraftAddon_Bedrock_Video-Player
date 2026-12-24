@@ -39,6 +39,7 @@ from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前から
     build_manifest_version,
     flat_pair_dither,
     frame_data_dims,
+    shares_default_prefix,
     stable_pack_uuid,
     vox_thumbnail_png,
 )
@@ -880,7 +881,8 @@ class PackBuilderApp(tk.Tk):
         self.building_exports: list[dict] = []
         self.wizard = None
         self._set_option_labels(DEFAULT_PALETTE, DEFAULT_DITHER, DEFAULT_DEVICE, DEFAULT_MODE)
-        self.namespace_var.trace_add("write", lambda *_: self._update_command_hint())
+        for variable in (self.namespace_var, self.pack_name_var):
+            variable.trace_add("write", lambda *_: self._update_command_hint())
         for variable in (self.width_var, self.height_var, self.depth_var, self.anamorphic_var,
                          self.stage_background_var):
             variable.trace_add("write", lambda *_: self._update_load_hint())
@@ -1073,7 +1075,7 @@ class PackBuilderApp(tk.Tk):
         ttk.Entry(pack_settings, textvariable=self.pack_name_var).grid(row=0, column=1, padx=(0, 10), pady=6, sticky="ew")
         ttk.Label(pack_settings, text=tr("pack.namespace")).grid(row=1, column=0, padx=(10, 4), pady=(0, 6), sticky="w")
         ttk.Entry(pack_settings, textvariable=self.namespace_var).grid(row=1, column=1, padx=(0, 10), pady=(0, 6), sticky="ew")
-        self.command_hint = ttk.Label(pack_settings, text="", foreground="#555555")
+        self.command_hint = ttk.Label(pack_settings, text="", foreground="#555555", wraplength=720, justify="left")
         self.command_hint.grid(row=2, column=0, columnspan=2, padx=10, pady=(0, 6), sticky="w")
         self._update_command_hint()
         # ゲーム内のメッセージ・リモコン画面の言語
@@ -1524,7 +1526,11 @@ class PackBuilderApp(tk.Tk):
         if not hasattr(self, "command_hint") or not self.command_hint.winfo_exists():
             return
         namespace = self.namespace_var.get().strip() or self.tr("pack.namespace_placeholder")
-        self.command_hint.configure(text=self.tr("pack.hint", ns=namespace))
+        text = self.tr("pack.hint", ns=namespace)
+        if shares_default_prefix(self.pack_name_var.get(), namespace):
+            # パック名だけを変えると、ほかのアドオンと同じワールドで片方が動かない
+            text += "\n" + self.tr("pack.shared_prefix", ns=namespace)
+        self.command_hint.configure(text=text)
 
     def _apply_quality_preset(self) -> None:
         self.preset_key = self._preset_labels().get(self.quality_var.get(), self.preset_key)
@@ -2434,7 +2440,6 @@ class PackBuilderApp(tk.Tk):
 
         glass = normalize_show(entry.get("glass"))
         clip = output.with_name(f"{output.stem}_{entry['video_id']}.mp4")
-        stamp = clip.with_name(clip.name + ".json")  # 描いた設定。同じなら描き直さない
         job = mmd_video.VideoJob(
             pmx=str(entry["file_path"]), motion=entry.get("motion"), output=str(clip), audio=glass.get("audio"),
             face_motions=list(glass.get("face_motions") or []), camera_motion=glass.get("camera_motion"),
@@ -2444,28 +2449,23 @@ class PackBuilderApp(tk.Tk):
             self_shadow=bool(glass.get("shadows", True)), ground_shadow=bool(glass.get("shadows", True)),
             background=_hex_colour(glass.get("background")), ffmpeg=ffmpeg,
             renderer="gpu" if glass.get("gpu_fast") else "cpu", pose="batched" if glass.get("gpu_fast") else "sequential")
-        fingerprint = json.loads(json.dumps(mmd_video.job_fingerprint(job)))
-        try:
-            same = clip.is_file() and json.loads(stamp.read_text(encoding="utf-8")) == fingerprint
-        except (OSError, ValueError):
-            same = False
-        if same:
+        if mmd_video.clip_is_current(clip, job):   # 描いた設定が同じなら描き直さない
             self.messages.put(self.tr("build.mmd_render_reused", path=clip))
             return clip
-        stamp.unlink(missing_ok=True)
+        mmd_video.clip_stamp_path(clip).unlink(missing_ok=True)
         notes = gui_progress.reporter_of(self)
         notes.begin("clip_pose")   # 踊りの姿勢の計算。描き始めると "clip" に移る
         self.messages.put(self.tr("build.mmd_rendering", id=entry["video_id"],
                                   seconds=f"{float(glass.get('clip_seconds', 15.0)):g}"))
         try:
-            mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
-                                   cancel=lambda: _cancelled(self),
-                                   progress=lambda phase, done, total: notes.report(
-                                       "clip_pose" if phase == "pose" else "clip", done, total),
-                                   renderer_chosen=lambda used: notes.device(used, "clip"))
+            report = mmd_video.render_video(job, log=lambda text: self.messages.put("  " + str(text)),
+                                            cancel=lambda: _cancelled(self),
+                                            progress=lambda phase, done, total: notes.report(
+                                                "clip_pose" if phase == "pose" else "clip", done, total),
+                                            renderer_chosen=lambda used: notes.device(used, "clip"))
         except mmd_video.RenderCancelled:
             raise BuildCancelled() from None
-        stamp.write_text(json.dumps(fingerprint, ensure_ascii=False), encoding="utf-8")
+        mmd_video.write_clip_stamp(clip, job, report)
         notes.end("clip")
         return clip
 

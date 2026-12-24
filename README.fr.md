@@ -79,7 +79,7 @@
 3. Placez-vous sur un terrain plat et dégagé (les écrans en blocs **remplacent les blocs là où ils se placent**). Exécutez `/badapple:setup wall`, puis `/badapple:play screen`. Utilisez une boussole pour ouvrir la télécommande.
 4. La danse MMD et les autres démos se trouvent plus bas, dans la section [Danse MMD](#-danse-mmd), et dans [docs/curseforge/showcase.md](docs/curseforge/showcase.md).
 
-La version contient aussi des exemples plus petits : `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plat) et `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologrammes 3D). Ils ont un pack de comportement et un pack de ressources ; activez les deux.
+La version contient aussi des exemples plus petits : `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plat) et `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologrammes 3D). Ils ont un pack de comportement et un pack de ressources ; activez les deux. Depuis la v6.48.1, leurs commandes commencent par `/bvpsample:` et `/bvpsample3d:` (par exemple `/bvpsample:setup`, `/bvpsample3d:setup`), pour que les deux fonctionnent dans un même monde.
 
 Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif (*Objets*) et vous en servir pour choisir et lire une vidéo sans commandes. Jusqu'à 16 écrans peuvent lire chacun leur propre vidéo ([système d'écrans](docs/SCREEN_SYSTEM.md), en japonais).
 
@@ -96,7 +96,7 @@ Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif 
 - Il convertit uniquement sur le CPU, donc l'application Windows est plus rapide pour les longues vidéos. La page existe en 10 langues et ne compte que les ouvertures de page et les add-ons terminés (GoatCounter, sans cookies, sans noms de fichiers ni vidéos ; vous pouvez le désactiver sur la page).
 
 **C. Convertir sous Windows (plus rapide, plus d'options)**
-1. Décompressez `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` depuis la [dernière version](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) et lancez `BlockVideoPlayer.exe` (pas besoin de Python).
+1. Décompressez `BlockVideoPlayer-vX.Y.Z-windows-x64.zip` depuis la [dernière version](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) et lancez `BlockVideoPlayer.exe` (pas besoin de Python). Si Windows affiche « Windows a protégé votre ordinateur », c'est parce que l'EXE n'a pas de signature de code : vérifiez d'abord son SHA-256 (voir plus bas). S'il correspond, choisissez *Informations complémentaires* (More info) → *Exécuter quand même* (Run anyway). Sinon, ne le lancez pas.
 2. FFmpeg est inclus dans le zip (`ffmpeg.exe` à côté de l'EXE) : rien d'autre à installer. Les versions jusqu'à v6.44.0 demandent de l'installer à part : exécutez `winget install Gyan.FFmpeg`.
 3. Le guide du premier lancement vérifie votre PC (FFmpeg, GPU, mémoire, espace libre, Minecraft), propose des réglages pour votre vidéo et vous indique les commandes pour la lire. Sans le guide : *Ajouter des vidéos* → *Adapter au format de la vidéo* → *Créer le .mcaddon*. Si la **charge de lecture estimée** indique *élevée*, réduisez la taille ou les fps.
 4. En cas de problème, consultez les [problèmes connus](docs/KNOWN_ISSUES.md) (en japonais).
@@ -176,7 +176,7 @@ Le son est lu par morceaux de 4 secondes, donc après la réouverture d'un monde
 
 ## ⌨ Commandes
 
-Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous). `badapple` et `badapple_img` sont les préfixes des exemples et du showcase ; vos propres add-ons utilisent le préfixe que vous définissez dans le convertisseur.
+Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous). `badapple` et `badapple_img` sont les préfixes du showcase ; les exemples utilisent `bvpsample` et `bvpsample3d` ; vos propres add-ons utilisent le préfixe que vous définissez dans le convertisseur.
 
 **Mode blocs** (`/badapple:`)
 

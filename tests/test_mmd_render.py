@@ -2,6 +2,8 @@
 
 モデルはテスト用の箱の人形 (tests/mmd_fixture.py)。顔の前 (-Z) に赤い目印の箱がある。
 """
+import dataclasses
+import json
 import math
 import shutil
 import subprocess
@@ -659,3 +661,72 @@ def test_cancel_while_posing_with_overlap_stops_cleanly(tmp_path):
     with pytest.raises(mmd_video.RenderCancelled):
         mmd_video.render_video(job, log=lambda *_: None, cancel=lambda: next(calls, True))
     assert not Path(job.output).exists()
+
+
+# --- 描いた MP4 の使い回し (Windows 版の「動画に描く」) ---
+
+@pytest.fixture
+def gpu_state(monkeypatch):
+    """GPU が使えるか (使えないなら理由) をテストで決める。"""
+    from mvcodec import mmd_render_gpu
+    state = {"reason": None}
+    monkeypatch.setattr(mmd_render_gpu, "unavailable_reason", lambda: state["reason"])
+    return state
+
+
+def _stamped(tmp_path, job, report):
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"mp4")
+    mmd_video.write_clip_stamp(clip, job, report)
+    return clip
+
+
+def test_a_clip_drawn_on_the_cpu_is_drawn_again_once_the_gpu_works(tmp_path, gpu_state):
+    """「GPU で速く作る」で GPU が使えず CPU で描いた MP4 を、GPU が使えるようになった後も使い回していた。"""
+    job = _job(tmp_path, renderer="gpu")
+    gpu_state["reason"] = "GPU なし"
+    clip = _stamped(tmp_path, job, {"renderer_used": "cpu", "renderer_fallback": "GPU なし"})
+    assert mmd_video.clip_is_current(clip, job)         # まだ GPU が無いなら、描き直しても同じ
+    gpu_state["reason"] = None
+    assert not mmd_video.clip_is_current(clip, job)
+    clip = _stamped(tmp_path, job, {"renderer_used": "gpu"})
+    assert mmd_video.clip_is_current(clip, job)
+
+
+def test_a_clip_the_gpu_could_not_draw_is_not_drawn_again_every_time(tmp_path, gpu_state):
+    """GPU はあるのに、大きさの上限などで CPU に戻った MP4 は、描き直しても同じなので使い回す。"""
+    job = _job(tmp_path, renderer="gpu")
+    clip = _stamped(tmp_path, job, {"renderer_used": "cpu", "renderer_fallback": "上限を超えます"})
+    assert mmd_video.clip_is_current(clip, job)
+
+
+def test_a_gpu_clip_is_kept_while_the_gpu_is_away_but_not_for_a_cpu_job(tmp_path, gpu_state):
+    job = _job(tmp_path, renderer="gpu")
+    clip = _stamped(tmp_path, job, {"renderer_used": "gpu"})
+    gpu_state["reason"] = "GPU なし"
+    assert mmd_video.clip_is_current(clip, job)
+    assert not mmd_video.clip_is_current(clip, dataclasses.replace(job, renderer="cpu"))
+
+
+def test_stamps_of_earlier_versions(tmp_path, gpu_state):
+    """v6.48.0 までの記録には、実際の描き手が無い。GPU を頼んだものは、どちらで描いたか分からないので 1 回だけ描き直す。"""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"mp4")
+    base = _job(tmp_path)
+    for renderer, reason, current in (("cpu", None, True), ("gpu", None, False), ("gpu", "GPU なし", True)):
+        gpu_state["reason"] = reason
+        job = dataclasses.replace(base, renderer=renderer)
+        mmd_video.clip_stamp_path(clip).write_text(json.dumps(mmd_video.job_fingerprint(job)), encoding="utf-8")
+        assert mmd_video.clip_is_current(clip, job) is current, (renderer, reason)
+
+
+def test_other_settings_or_a_broken_stamp_draw_again(tmp_path, gpu_state):
+    job = _job(tmp_path, renderer="cpu")
+    clip = _stamped(tmp_path, job, {"renderer_used": "cpu"})
+    assert mmd_video.clip_is_current(clip, job)
+    assert not mmd_video.clip_is_current(clip, dataclasses.replace(job, start=1.0))
+    for text in ("", "[]", "null", "{"):
+        mmd_video.clip_stamp_path(clip).write_text(text, encoding="utf-8")
+        assert not mmd_video.clip_is_current(clip, job)
+    clip.unlink()
+    assert not mmd_video.clip_is_current(clip, job)

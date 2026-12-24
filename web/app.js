@@ -1260,7 +1260,8 @@ document.querySelector(".studio")?.addEventListener("input", (e) => {
 });
 // 利用者が長さを書き換えたら、動画を追加しても上書きしない。空にしたら、また動画の長さを入れる
 $("duration").addEventListener("change", () => { durationEdited = $("duration").value.trim() !== ""; if (!durationEdited) fillDuration(); });
-$("namespace").addEventListener("input", renderHowto);
+$("namespace").addEventListener("input", () => { renderHowto(); renderPrefixHint(); });
+$("packName").addEventListener("input", renderPrefixHint);
 // 古い版向けではワールドのファイルを作れないので、選べなくする (#254)。新しい版に戻したら、前に選んだものに戻す
 let chosenWorld = null;
 function syncWorldFile() {
@@ -1276,6 +1277,13 @@ $("target").addEventListener("change", () => { syncWorldFile(); renderHowto(); }
 // 「動画は音声だけ入れる」: 一覧のカードの表示と、メモリの目安を直す
 $("audioOnly").addEventListener("change", () => { renderList(); updateLoadHint(); });
 $("mode").addEventListener("change", () => { if ($("mode").value !== "screen" && $("dither").value === "blue_noise") $("dither").value = "none"; });
+
+// パック名だけを変えたときに、接頭辞も変えるように知らせる
+function renderPrefixHint() {
+  const { packName, namespace: ns } = settings();
+  $("prefixHint").hidden = !ListRules.sharesDefaultPrefix(packName, ns);
+  $("prefixHint").textContent = t("pack.shared_prefix", { ns });
+}
 
 // 使い方の setup・start のコマンド (コマンドの接頭辞に合わせる)。翻訳の {setup}・{start} の所に <code> を入れる
 function renderHowto() {
@@ -1366,7 +1374,7 @@ Timeline.setup({
   onClose(v) { UI.showEdits(v); UI.focusEdit(v); },
 });
 
-I18n.onChange(() => { updateLoadHint(); renderHowto(); renderList(); Preview.refreshText(); Mmd.refreshText(); Timeline.refreshText(); });
+I18n.onChange(() => { updateLoadHint(); renderHowto(); renderPrefixHint(); renderList(); Preview.refreshText(); Mmd.refreshText(); Timeline.refreshText(); });
 I18n.init().then(() => {
   I18n.fillSelect($("language"));
   setupUsage();

@@ -7,6 +7,21 @@ export const sounds = [];
 export const soundVolumes = [];
 // 鳴らした場所 ({ to, id, location })。location が null なら、その人の所 (場所を指定しない鳴らし方)
 export const soundPlaces = [];
+// いま鳴っている音 { to: 名前, id, from: 鳴り始めた tick }。playSound の音は stopMusic では止まらず (実機 2026-12-24)、
+// stopsound で止まるか、音のチャンクの長さ (10 秒) で終わる
+const SOUND_TICKS = 200;
+let playing = [];
+function soundStarted(to, id) { playing.push({ to, id, from: currentTick }); }
+function stopSoundCommand(name, command) {
+  const [, target, id] = /^stopsound (\S+)(?: (\S+))?$/.exec(command) ?? [];
+  if (!target) return;
+  playing = playing.filter((s) => !((target === "@a" || s.to === name) && (id === undefined || s.id === id)));
+}
+/** いま鳴っている音の一覧 { to, id, seconds: 音の先頭から何秒の所か }。 */
+export function playingSounds() {
+  return playing.filter((s) => currentTick - s.from < SOUND_TICKS)
+    .map((s) => ({ to: s.to, id: s.id, seconds: (currentTick - s.from) / 20 }));
+}
 // system.sendScriptEvent で送ったもの ([tick, id, message])
 export const scriptEvents = [];
 export const forms = [];
@@ -300,6 +315,7 @@ export const player = {
   // プレイヤーとして実行したコマンド (stopsound @s など)。commands に "<名前>: <コマンド>" として残す
   runCommand(command) {
     commands.push(`${this.name}: ${command}`);
+    stopSoundCommand(this.name, command);
     return { successCount: 1 };
   },
   location: { x: 0, y: 64, z: 100 },
@@ -322,6 +338,7 @@ export const player = {
   stopMusic() {},
   playSound(id, soundOptions) {
     sounds.push(id);
+    soundStarted(this.name, id);
     soundVolumes.push({ to: "player", id, volume: soundOptions?.volume ?? 1 });
     soundPlaces.push({ to: "player", id, location: soundOptions?.location ?? null });
   },
@@ -345,6 +362,7 @@ export const secondPlayer = {
   viewDirection: { x: 0, y: 0, z: -1 },
   playSound(id, soundOptions) {
     sounds.push(`p2:${id}`);
+    soundStarted(this.name, id);
     soundVolumes.push({ to: "player2", id, volume: soundOptions?.volume ?? 1 });
     soundPlaces.push({ to: "player2", id, location: soundOptions?.location ?? null });
   },
@@ -487,14 +505,18 @@ export const blockComponents = new Map();
 const blockComponentRegistry = {
   registerCustomComponent(name, component) {
     if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(name)) throw new Error(`NamespaceNameError: ${name}`);
-    if (blockComponents.has(name)) throw new Error(`CustomComponentNameError: ${name} is already registered`);
+    if (blockComponents.has(name)) throw Object.assign(new Error(name), { name: "BlockCustomComponentAlreadyRegisteredError" });
     blockComponents.set(name, component);
   },
 };
 
-// 独自のコマンド (Script API 2.4.0)。名前 -> { command, callback }
+// 独自のコマンド (Script API 2.4.0)。名前 -> { command, callback }。ワールドに入れたパックどうしで 1 つの登録を分け合うので、
+// 同じ名前を 2 回登録すると失敗する (CustomCommandErrorReason.AlreadyRegistered。前は黙って上書きしていて、同じ接頭辞の
+// アドオン 2 つがぶつかることに気づけなかった)。registerEnum の失敗の形は API の説明に無いので、コマンドと同じと見なす
 export const customCommands = new Map();
 export const customEnums = new Map();
+const alreadyRegistered = (name) => Object.assign(new Error(`${name} is already registered`),
+  { name: "CustomCommandError", reason: "AlreadyRegistered" });
 const customCommandRegistry = {
   registerCommand(command, callback) {
     if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(command.name)) throw new Error(`NamespaceNameError: ${command.name}`);
@@ -502,10 +524,12 @@ const customCommandRegistry = {
     for (const param of [...(command.mandatoryParameters ?? []), ...(command.optionalParameters ?? [])]) {
       if (param.type === "Enum" && !customEnums.has(param.name)) throw new Error(`unknown enum ${param.name}`);
     }
+    if (customCommands.has(command.name)) throw alreadyRegistered(command.name);
     customCommands.set(command.name, { command, callback });
   },
   registerEnum(name, values) {
     if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(name)) throw new Error(`NamespaceNameError: ${name}`);
+    if (customEnums.has(name)) throw alreadyRegistered(name);
     customEnums.set(name, [...values]);
   },
 };

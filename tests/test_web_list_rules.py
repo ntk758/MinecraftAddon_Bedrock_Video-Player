@@ -7,11 +7,15 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import pack_builder  # noqa: E402
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node が必要")
 
@@ -78,3 +82,16 @@ def test_the_version_on_the_page_names_the_prerelease(pre, shown):
     source = re.sub(r"(?m)^PACK_VERSION = .*$", "PACK_VERSION = (9, 8, 7)", source)
     source = re.sub(r"(?m)^PRERELEASE = .*$", f'PRERELEASE = "{pre}"', source)
     assert run([["versionText", source], ["versionText", "<html>"]]) == [shown, ""]
+
+
+@pytest.mark.parametrize("name, namespace, shown", [
+    ("My Movie", "badapple", True),
+    ("My Movie", "movie", False),
+    ("Block & Image Video Player", "badapple", False),
+    ("Block Video Player", "badapple", False),   # 前の既定の名前 (UUID は今の既定と同じ)
+    ("  ", "badapple", False),                    # 空なら既定の名前で作る
+])
+def test_a_new_pack_name_with_the_default_prefix_gets_a_hint(name, namespace, shown):
+    """名前だけ変えると別のパックになるが、接頭辞が同じなので、1 つのワールドでは片方が動かない。Windows 版と同じ決まり。"""
+    assert run([["sharesDefaultPrefix", name, namespace]]) == [shown]
+    assert pack_builder.shares_default_prefix(name, namespace) is shown

@@ -21,7 +21,7 @@ import { world, system, MolangVariableMap } from "@minecraft/server";
 import { MOUNT_TYPES, PLAYBACK_STATES, PlaybackScheduler, RENDERER_TYPES, ScreenManager, audioFalloff, distanceToBox } from "./screen_system.js";
 import { TUNING_RANGE, lowestTierOf, profileFor } from "./playback_tuning.js";
 import { colorFromHex, soundPoint } from "./screen_effects.js";
-import { ScreenLinks } from "./screen_links.js";
+import { ScreenLinks, isAlreadyRegistered } from "./screen_links.js";
 import { showScreenMenu } from "./screen_ui.js";
 import { StageRunner } from "./stage_runner.js";
 import * as VIDEO_MODULE from "./image_videos.js";
@@ -63,6 +63,14 @@ const STAGE_MAX_SIDE = 64;
 // ワールドに入った人に文を出すまで待つ tick (main.js の FIRST_MESSAGE_TICKS と同じ)
 const FIRST_MESSAGE_TICKS = 40;
 const VIDEOS = new Map(IMAGE_VIDEOS.map((v) => [v.id, v]));
+
+// 同じ接頭辞のほかのアドオンが先に読み込まれていて、登録できなかった (main.js の prefixTaken と同じ。startup で分かる)
+let prefixTaken = false;
+
+/** コマンドかブロックの登録の失敗を見て、同じ接頭辞のアドオンがあるなら覚える (image_main.js のコマンドの登録も使う)。 */
+export function noteRegistrationFailure(error) {
+  prefixTaken ||= isAlreadyRegistered(error);
+}
 
 function fail(reason, detail = []) {
   return { ok: false, reason, detail };
@@ -798,7 +806,9 @@ world.afterEvents.playerSpawn?.subscribe((event) => {
   const { player } = event;
   system.runTimeout(() => {
     // 待つ間に抜けた
-    if (player.isValid !== false) stageRunner.firstVisit(player);
+    if (player.isValid === false) return;
+    stageRunner.firstVisit(player);
+    if (prefixTaken && isOperator(player)) notifyPlayer(player, "screen.prefix_taken", NAMESPACE, IMAGE_VIDEOS[0]?.title ?? "-");
   }, FIRST_MESSAGE_TICKS);
 });
 
@@ -884,6 +894,7 @@ system.beforeEvents.startup.subscribe((event) => {
       },
     });
   } catch (e) {
+    noteRegistrationFailure(e);
     console.warn(`[${NAMESPACE}] the screen block was not registered: ${e}`);
   }
 });

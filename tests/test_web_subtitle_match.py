@@ -42,3 +42,20 @@ def test_a_subtitle_chosen_before_its_video_is_attached_when_the_video_comes():
 def test_a_newer_subtitle_replaces_a_waiting_one_with_the_same_name():
     out = run([{"subtitles": ["clip.srt"]}, {"subtitles": ["clip.vtt"]}, {"videos": ["clip.mp4"]}])
     assert out["videos"] == [["clip.mp4", "clip.vtt"]]
+
+
+@pytest.mark.parametrize("files", [["clip.srt", "clip.vtt"], ["clip.vtt", "clip.srt"], ["Clip.VTT", "clip.srt"]])
+@pytest.mark.parametrize("before", [True, False], ids=["with_the_video", "before_the_video"])
+def test_srt_wins_when_both_kinds_are_chosen_at_once(files, before):
+    """同じ名前の .srt と .vtt を一緒に選んだら .srt を使う (Windows 版の subtitles.find_subtitle_file と同じ)。
+    前は選んだ順の後のほうになり、同じファイルでも Windows 版と違う字幕になることがあった。"""
+    steps = [{"videos": ["clip.mp4"], "subtitles": files}] if before else [{"subtitles": files}, {"videos": ["clip.mp4"]}]
+    out = run(steps)
+    assert out["videos"] == [["clip.mp4", "clip.srt"]]
+    assert [name for result in out["results"] for name, _ in result["attached"]] == ["clip.srt"]
+
+
+def test_a_vtt_chosen_later_replaces_the_srt():
+    """後から選び直したときは、選び直したほう。"""
+    out = run([{"videos": ["clip.mp4"], "subtitles": ["clip.srt"]}, {"subtitles": ["clip.vtt"]}])
+    assert out["videos"] == [["clip.mp4", "clip.vtt"]]

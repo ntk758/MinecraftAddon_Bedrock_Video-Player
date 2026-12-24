@@ -63,6 +63,38 @@ def test_repack_keeps_the_data_and_replaces_the_addon_code(old_addon, tmp_path):
     assert listing[0]["subtitles"] is True
 
 
+def test_repack_can_give_the_addon_its_own_prefix(old_addon, tmp_path):
+    """sample と sample-3d は接頭辞を分け、同じワールドに入れても両方動くようにする。接頭辞が違えば別のパックになる。"""
+    new = tmp_path / "new.mcaddon"
+    repack_addon.main([str(old_addon), str(new), "--namespace", "bvpsample"])
+    before, after = _read_all(old_addon), _read_all(new)
+    with zipfile.ZipFile(new) as z:
+        assert repack_addon.namespace_of(z) == "bvpsample"
+        assert repack_addon.pack_name_of(z) == "Block Video Player Sample"
+    for name in ("BP/manifest.json", "RP/manifest.json"):
+        assert json.loads(before[name])["header"]["uuid"] != json.loads(after[name])["header"]["uuid"]
+    assert json.loads(after["BP/blocks/video_screen.json"])["minecraft:block"]["description"]["identifier"] == "bvpsample:video_screen"
+    # データはそのまま
+    assert after["BP/scripts/frames_clip.js"] == before["BP/scripts/frames_clip.js"]
+    assert after["RP/sounds/music/clip/chunk_0.ogg"] == before["RP/sounds/music/clip/chunk_0.ogg"]
+    # もう一度同じ接頭辞で組み直しても (次のリリース)、同じパックのまま
+    again = tmp_path / "again.mcaddon"
+    repack_addon.repack(new, again, namespace="bvpsample")
+    assert json.loads(_read_all(again)["BP/manifest.json"])["header"]["uuid"] == json.loads(after["BP/manifest.json"])["header"]["uuid"]
+
+
+def test_the_released_samples_have_their_own_prefixes_and_the_showcase_keeps_its_own():
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if "python scripts/repack_addon.py" in line]
+    prefixes = [re.findall(r"--namespace (\S+)", line) for line in lines]
+    assert prefixes == [["bvpsample"], ["bvpsample3d"], []]
+    assert "showcase" in lines[2]
+    # 案内 (10 言語の README) のコマンドも同じ接頭辞
+    for page in ["README.md", *(path.name for path in ROOT.glob("README.*.md"))]:
+        readme = (ROOT / page).read_text(encoding="utf-8")
+        assert "/bvpsample:setup" in readme and "/bvpsample3d:setup" in readme, page
+
+
 def test_pack_name_strips_the_version():
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
@@ -327,7 +359,7 @@ def test_release_prefers_the_showcase_source_and_checks_its_image_part():
     check = text[text.index("- name: Check the image mode part"):]
     check = check[:check.index("\n\n")]
     assert "python -m image_mode.pack_check out/*.mcaddon" in check
-    assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v4\n        with:\n          name: samples")
+    assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v6\n        with:\n          name: samples")
 
 
 def test_links_in_the_notes_open_on_the_release_page(tmp_path):
@@ -348,3 +380,8 @@ def test_every_link_of_the_current_changelog_section_exists():
     section = release_notes.changelog_section(f"v{pack_metadata.version_text()}")
     links = [link for link in re.findall(r"\]\(([^)\s]+)\)", section) if "://" not in link and not link.startswith("#")]
     assert links and not [link for link in links if not (ROOT / link.split("#")[0]).is_file()]
+
+
+def test_repack_refuses_to_change_only_half_of_a_combined_addon(combined_addon, tmp_path):
+    with pytest.raises(ValueError, match="画像モード"):
+        repack_addon.repack(combined_addon, tmp_path / "new.mcaddon", namespace="other")

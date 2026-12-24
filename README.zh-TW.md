@@ -79,7 +79,7 @@
 3. 站在平坦、開闊的地面上（方塊螢幕會**取代所在位置的方塊**）。執行 `/badapple:setup wall`，再執行 `/badapple:play screen`。使用指南針即可開啟遙控器。
 4. MMD 舞蹈和其他示範請看下方的 [MMD 舞蹈](#-mmd-舞蹈)一節以及 [docs/curseforge/showcase.md](docs/curseforge/showcase.md)。
 
-發布頁面還有較小的範例：`BlockVideoPlayer-sample-vX.Y.Z.mcaddon`（平面）和 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`（3D 全像）。它們各有一個行為包和一個資源包，兩個都要啟用。
+發布頁面還有較小的範例：`BlockVideoPlayer-sample-vX.Y.Z.mcaddon`（平面）和 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`（3D 全像）。它們各有一個行為包和一個資源包，兩個都要啟用。從 v6.48.1 起，它們的指令分別以 `/bvpsample:` 和 `/bvpsample3d:` 開頭（例如 `/bvpsample:setup`、`/bvpsample3d:setup`），因此可以放在同一個世界裡。
 
 你也可以從創造模式物品欄（*物品*）放置一個**影片螢幕**方塊，不用指令就能用它選擇並播放影片。最多 16 個螢幕可以各自播放不同的影片（[螢幕系統](docs/SCREEN_SYSTEM.md)，日文）。
 
@@ -96,7 +96,7 @@
 - 它只用 CPU 轉換，所以長影片用 Windows 應用程式比較快。頁面支援 10 種語言，只統計頁面開啟次數和完成的附加元件數量（GoatCounter，不使用 Cookie，不記錄檔名或影片；可以在頁面上關閉）。
 
 **C. 在 Windows 上轉換（更快，選項更多）**
-1. 從[最新版本](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)下載並解壓縮 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`，執行 `BlockVideoPlayer.exe`（不需要 Python）。
+1. 從[最新版本](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest)下載並解壓縮 `BlockVideoPlayer-vX.Y.Z-windows-x64.zip`，執行 `BlockVideoPlayer.exe`（不需要 Python）。如果 Windows 顯示「Windows 已保護您的電腦」，這是因為 EXE 沒有程式碼簽章：請先依下方說明核對 SHA-256，一致時再選擇*其他資訊*（More info）→ *仍要執行*（Run anyway）；不一致時請不要執行。
 2. FFmpeg 已包含在 zip 中（EXE 旁邊的 `ffmpeg.exe`），不需要另外安裝。v6.44.0 及更早的版本需要另外準備：執行 `winget install Gyan.FFmpeg`。
 3. 第一次執行時的新手導覽會檢查你的電腦（FFmpeg、GPU、記憶體、可用空間、Minecraft），為你的影片建議設定，並告訴你播放用的指令。不使用導覽時：*新增影片* → *配合影片長寬比* → *建立 .mcaddon*。如果**播放負載估計**顯示為 *重*，請降低尺寸或 fps。
 4. 遇到問題時，請參考[已知問題](docs/KNOWN_ISSUES.md)（日文）。
@@ -176,7 +176,7 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 
 ## ⌨ 指令
 
-管理員可以使用這些指令（在單人世界中就是你自己）。`badapple` 和 `badapple_img` 是範例和展示包的前綴；你自己製作的附加元件使用你在轉換器中設定的前綴。
+管理員可以使用這些指令（在單人世界中就是你自己）。`badapple` 和 `badapple_img` 是展示包的前綴，範例使用 `bvpsample` 和 `bvpsample3d`；你自己製作的附加元件使用你在轉換器中設定的前綴。
 
 **方塊模式**（`/badapple:`）
 

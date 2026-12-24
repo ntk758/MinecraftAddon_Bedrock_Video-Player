@@ -38,6 +38,7 @@
 //   {"setDp": {"鍵": "値"}}                           ワールドの動的プロパティを書く (壊れた保存の確かめ)
 //   {"power": {"x": 0, "y": 64, "z": 90}, "level": 15, "previous": 0}  レッドストーンの信号が変わる
 //   {"objective": "名前"}                             スコアボードの目標を足す (ほかのアドオンが足したことにする)
+//   {"listen": "名前"}                                いま鳴っている音と、テストが main.js に足した __positions() を記録する (listens)
 //   {"objectives": "名前"}                            いまあるスコアボードの目標の名前を記録する (objectives)
 //   {"clock": 100}                                    これからの 1 tick を 100 ミリ秒にする (Date.now を進める。null で本物に戻す)
 //   {"memoryTier": 1, "by": 2}                        端末の段階 (clientSystemInfo.memoryTier) を決める
@@ -50,7 +51,8 @@ import {
 } from "@minecraft/server";
 
 import { actionBars, dimension, droppedItems, particles, runCustomCommandFrom, scoreWrites, scores } from "@minecraft/server";
-import { soundVolumes } from "@minecraft/server";
+import { playingSounds, soundVolumes } from "@minecraft/server";
+const listens = {};
 import { defaultSpawn, powerBlock, scriptEvents, soundPlaces, teleports, world as mockWorld } from "@minecraft/server";
 
 const steps = JSON.parse(process.argv[2]);
@@ -173,6 +175,7 @@ for (const step of steps) {
     else if (step.setDp) for (const [key, value] of Object.entries(step.setDp)) world.setDynamicProperty(key, value);
     else if (step.dp) dps[step.dp] = getDynamicProperties();
     else if (step.intervals) intervalCounts[step.intervals] = activeIntervals();
+    else if (step.listen) listens[step.listen] = { sounds: playingSounds(), positions: globalThis.__positions?.() ?? null };
     else if (step.spawn) spawnPlayer(step.spawn !== "respawn");
     // 2 人目が入る ("join": playerSpawn も送る) / 抜ける ("leave")
     else if (step.secondPlayer === "join") { options.secondPlayer = true; spawnPlayer(true, "second"); }
@@ -224,7 +227,7 @@ for (const step of steps) {
 const allBlocks = [...board.entries()].map(([key, id]) => [...key.split(",").map(Number), id]);
 process.stdout.write(JSON.stringify({
   snaps, worlds, marks, ticks, stats, commands, errors, allBlocks, messages: messages.map((m) => JSON.stringify(m)),
-  dps, intervalCounts, tickMarks, warnings, logs, soundVolumes, soundPlaces,
+  listens, dps, intervalCounts, tickMarks, warnings, logs, soundVolumes, soundPlaces,
   scriptEvents, particleLog: particles,
   teleports, defaultSpawn: defaultSpawn.location,
   tickingAreas: (mockWorld.tickingAreaManager?.getAllTickingAreas() ?? []).map((area) => area.identifier),

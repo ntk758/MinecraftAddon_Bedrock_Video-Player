@@ -172,6 +172,7 @@ The web converter and the Windows app can also make an **image mode** add-on: in
 *   Download `BlockVideoPlayer-…-windows-x64.zip` from the [GitHub releases](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest), unzip and run `BlockVideoPlayer.exe` (no Python needed).
 *   **Use v6.41.1 or later.** The v6.41.0 Windows app cannot build any add-on (fixed in v6.41.1). If you are stuck on v6.41.0, use the web converter.
 *   FFmpeg comes in the zip, so you don't need to install it. Zips up to v6.44.0 still need it installed separately (`winget install Gyan.FFmpeg`).
+*   **"Windows protected your PC"?** The app is not code-signed, so Windows may warn you. Check that the zip's SHA-256 matches the one on the release page, then choose _More info_ → _Run anyway_. If it does not match, do not run it.
 *   A first-run guide checks your PC, suggests settings for your video and tells you how to play the result.
 *   Uses NVIDIA, AMD or Intel GPUs when available, and the CPU otherwise. MMD videos can also be drawn on the GPU (experimental, off by default).
 *   **AI person cutout** for dance videos: the dancer becomes a rounded 3D figure (or a trompe-l'oeil dancer, with the rest of the video on the back wall). A separate AI model handles anime and illustrated characters.
@@ -210,7 +211,7 @@ _Smooth MMD figure (Windows app, not in the showcase): in v6.48, skirts, hair an
 *   **Phones and consoles?** It uses only the stable Script API, so it should work on every Bedrock platform, but so far it has only been tested on PC. Start with a small screen, and please tell us in the comments how it runs on your device.
 *   **The video IDs don't show up as suggestions after `/badapple:play`.** This seems to be a Minecraft limitation. Use `/badapple:list` to see the IDs.
 *   **"You can't use this" on a server?** With other players in the world, the remote is for operators only, and a Video Screen is for the player who placed it and operators. Ask an operator, or play in your own world.
-*   **Where are the Video Screen, the Projector and the Monitor?** In the creative inventory's _Items_ tab. In survival, craft them at a crafting table: the Video Screen from 4 iron ingots, 4 glass panes and 1 redstone, the Projector from 7 iron ingots, 1 glass and 1 redstone, the Monitor from 5 iron ingots, 1 glass pane and 1 redstone (the Projector and Monitor recipes are not tested in game yet). Add-ons made with v6.41.0 or later have the Video Screen; the Projector and the image-mode Video Screen need v6.46.0 or later, the Monitor and the venues v6.48.0 or later.
+*   **Where are the Video Screen, the Projector and the Monitor?** In the creative inventory's _Items_ tab. In survival, craft them at a crafting table: the Video Screen from 4 iron ingots, 4 glass panes and 1 redstone, the Projector from 7 iron ingots, 1 glass and 1 redstone, the Monitor from 5 iron ingots, 1 glass pane and 1 redstone. Add-ons made with v6.41.0 or later have the Video Screen; the Projector and the image-mode Video Screen need v6.46.0 or later, the Monitor and the venues v6.48.0 or later.
 *   **Can I convert videos I don't own?** Only convert videos you have the right to use. The showcase's pictures and music were made from scratch.
 
 ## 🎬 Credits for the preview images
