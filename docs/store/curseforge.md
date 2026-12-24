@@ -88,11 +88,11 @@ The commands are for the world's operators (the host in single player). **When o
 
 The image mode pack has the same dance as a glass-case figure (`/badapple_img:setup mmd`, `/badapple_img:play mmd`, and `/badapple_img:mmdcamera` for an orbit camera) and as a rendered video (`/badapple_img:setup mmd_video`, `/badapple_img:play mmd_video`). Credits for the model, dance and music are in `credits.txt` inside the packs.
 
-![MMD dance as a figure of real blocks (`/badapple:play mmd`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_block_figure.gif)
+![MMD dance as a figure of real blocks (/badapple:play mmd)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_block_figure.gif)
 
-![MMD figure in a glass case with the orbit camera (`/badapple_img:mmdcamera`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_glass_case.gif)
+![MMD figure in a glass case with the orbit camera (/badapple_img:mmdcamera)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_glass_case.gif)
 
-![Rendered MMD video (`/badapple_img:play mmd_video`)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_rendered_video.gif)
+![Rendered MMD video (/badapple_img:play mmd_video)](https://raw.githubusercontent.com/ntk758/MinecraftAddon_Bedrock_Video-Player/main/docs/images/showcase/mmd_rendered_video.gif)
 
 _Recorded in game (Windows 11, Minecraft 1.26.65). Model: Alicia Solid (ニコニ立体ちゃん), [rules](https://3d.nicovideo.jp/alicia/rule.html). Dance: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu)._
 
@@ -129,17 +129,17 @@ For bigger screens, faster conversion and the AI person cutout, use the free **W
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <code>/badapple:setup</code>                           | Place the screen where you stand. Add <code>wall</code> to stand a flat screen up like a TV facing you, <code>face</code> to turn it toward where you look, <code>align</code> to shift it (up to 15 blocks) so it covers fewer chunks |
 | <code>/badapple:start</code>                           | Play the selected video from the start (to resume after pausing, use the remote)                                                                                                                                                       |
-| <code>/badapple:play &lt;id&gt;</code>                 | Play a specific video                                                                                                                                                                                                                  |
+| <code>/badapple:play ID</code>                         | Play a specific video                                                                                                                                                                                                                  |
 | <code>/badapple:stop</code>                            | Stop and clear the screen                                                                                                                                                                                                              |
 | <code>/badapple:list</code>                            | List the videos and their IDs                                                                                                                                                                                                          |
 | <code>/badapple:remote</code>                          | Open the remote (same as using a compass)                                                                                                                                                                                              |
-| <code>/badapple:render auto\|rect\|list\|block</code>  | How blocks are placed (<code>auto</code> is best)                                                                                                                                                                                      |
+| <code>/badapple:render auto</code>                     | How blocks are placed: <code>auto</code> (best), <code>rect</code>, <code>list</code> or <code>block</code>                                                                                                                            |
 | <code>/badapple:bench</code>                           | Measure how fast your device places blocks (<code>auto</code> uses the result)                                                                                                                                                         |
 | <code>/badapple:stats</code>                           | Real fps, server TPS and late frames of the last playback                                                                                                                                                                              |
 | <code>/badapple:myvolume [0-100]</code>                | How loud videos sound for you (anyone can use it; with no number, it shows the current value)                                                                                                                                          |
-| <code>/badapple:stage cinema\|live [id]</code>         | Build a cinema or a live stage in front of you, play a video in it and move you to a seat (image mode: <code>/badapple_img:stage</code>)                                                                                               |
+| <code>/badapple:stage cinema [ID]</code>               | Build a cinema (or, with <code>live</code>, a live stage) in front of you, play a video in it and move you to a seat (image mode: <code>/badapple_img:stage</code>)                                                                    |
 | <code>/badapple:sync</code>                            | Line up the sound and picture again for everyone (goes back up to 10 seconds)                                                                                                                                                          |
-| <code>/badapple:quality auto\|low\|medium\|high\|off</code> | Draw less often for low-memory devices near the screen (<code>auto</code> by default; the sound does not change)                                                                                                             |
+| <code>/badapple:quality auto</code>                    | Draw less often for low-memory devices near the screen: <code>auto</code> (default), <code>low</code>, <code>medium</code>, <code>high</code> or <code>off</code>. The sound does not change                                           |
 
 The old `/scriptevent badapple:...` commands still work (they need cheats). `badapple` is the showcase's prefix; add-ons you make use the prefix you choose. The Video Screen block needs no commands at all.
 
