@@ -73,6 +73,7 @@
 - MMD のモデル: ニコニ立体ちゃん (利用規約 https://3d.nicovideo.jp/alicia/rule.html )。アドオンに入っているのは、モデルから作ったもの (ボクセル・テクスチャ・アニメ) だけで、モデルのファイルは入っていません
 - ダンス: CMU Graphics Lab Motion Capture Database。The data used in this project was obtained from mocap.cs.cmu.edu.
 - 曲・自作アニメ・だまし絵の女の子: 作者が一から作りました
+- 作ったアドオンは、使う権利のある動画なら配布できます (中の LICENSE.txt は残してください)。プレイヤーや変換ツールの改変版を公開するときは、見分けがつくように「Block & Image Video Player」とは別の名前を付けてください。
 
 ## リンク
 

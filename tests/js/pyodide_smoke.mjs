@@ -36,6 +36,14 @@ for t in range(20):
     img = np.stack([(x * 4 + t * 7) % 256, (y * 6 + t * 3) % 256, ((x + y) * 3) % 256], -1).astype(np.uint8)
     Image.fromarray(img).save(f"/work/frames/f{t:03d}.ppm")
 counts = {}
+# どのパックにも、リポジトリの LICENSE の全文が付いた LICENSE.txt と、プレイヤーの部分の作者が分かる metadata が入る
+def check_license(archive):
+    own = open("/app/LICENSE", encoding="utf-8").read()
+    for folder in ("BP", "RP"):
+        text = archive.read(folder + "/LICENSE.txt").decode("utf-8")
+        assert "MIT License" in own and text.endswith(own) and "for the player in this pack" in text, folder
+        metadata = json.loads(archive.read(folder + "/manifest.json"))["metadata"]
+        assert metadata["authors"] == ["ntk758 (video player code)"], metadata
 for mode in ("screen", "relief"):
     out = f"/work/{mode}.js"
     assert convert.main(["--frames-dir", "/work/frames", "--output", out, "--width", "64", "--height", "36", "--fps", "10",
@@ -47,6 +55,7 @@ for mode in ("screen", "relief"):
     addon = pack_builder.build_addon_bytes([{"id": mode, "title": mode, "frames_js": text, "thumbnail": None, "sounds": []}],
                                            "Smoke", "smoke")
     assert "BP/scripts/frames_%s.js" % mode in zipfile.ZipFile(io.BytesIO(addon)).namelist()
+    check_license(zipfile.ZipFile(io.BytesIO(addon)))
 # MagicaVoxel の立体アニメ (ブラウザ版は .vox をそのまま渡し、サムネイルも Python で作る)
 from mvcodec.volume import write_vox
 vox_palette = np.zeros((256, 4), np.uint8)
@@ -71,6 +80,7 @@ legacy = zipfile.ZipFile(io.BytesIO(pack_builder.build_addon_bytes(
     lang_transform=legacy_target.lang_text)))
 assert json.loads(legacy.read("BP/manifest.json"))["header"]["min_engine_version"] == [1, 21, 80]
 assert "CustomCommand" not in legacy.read("BP/scripts/main.js").decode("utf-8")
+check_license(legacy)
 # だまし絵 (--view anamorphic) の .vox は、閉じた空洞を埋める (Pyodide には scipy が無いので、numpy だけの処理が動く)
 shell = np.array([[x, y, z, 1] for x in range(1, 8) for y in range(1, 8) for z in range(1, 8) if {x, y, z} & {1, 7}], np.uint8)
 with open("/work/shell.vox", "wb") as f:
@@ -89,6 +99,7 @@ _files, _report = convert_image_mode.build_files(
     log=lambda _text: None)
 _image = zipfile.ZipFile(io.BytesIO(convert_image_mode.zip_bytes(_files)))
 assert "BP/scripts/image_main.js" in _image.namelist() and "RP/sounds/bvp_image/clip/chunk_0.ogg" in _image.namelist()
+check_license(_image)
 counts["image"] = _report["videos"][0]["frame_count"]
 # 高画質の画像モード (web/image_frames.js・worker.js の planImage と buildImageAddon): Windows 版と同じ予算の計算で
 # 大きさを決め、2 倍で描いた PNG を reduce(2) で縮めてから build_files に渡す (32bit の Pyodide でも動く)

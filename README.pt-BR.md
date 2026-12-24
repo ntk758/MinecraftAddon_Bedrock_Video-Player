@@ -253,6 +253,8 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Créditos e licença
 
 - Licença MIT ([LICENSE](LICENSE)).
+- Você pode compartilhar os add-ons que criar, desde que tenha o direito de usar o vídeo. Mantenha os arquivos `LICENSE.txt` dentro deles.
+- Se você publicar uma versão modificada do player ou do conversor, dê a ela um nome próprio em vez de "Block & Image Video Player", para que as pessoas possam diferenciá-los.
 - O app para Windows inclui o FFmpeg (GPLv3, a compilação do gyan.dev). A licença e onde obter o código-fonte estão em `ffmpeg-license/` ao lado do EXE; o código-fonte do FFmpeg vai anexado à versão publicada.
 - Imagens das prévias: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) e [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD do showcase: Alicia Solid (ニコニ立体ちゃん, [termos](https://3d.nicovideo.jp/alicia/rule.html)); o add-on contém só o que foi feito a partir do modelo, não o arquivo do modelo. Dança: o CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

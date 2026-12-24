@@ -259,6 +259,8 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Credits and license
 
 - MIT License ([LICENSE](LICENSE)).
+- You can share the add-ons you make, as long as you have the right to use the video. Leave the `LICENSE.txt` files inside them.
+- If you publish a modified version of the player or the converter, please give it its own name instead of "Block & Image Video Player", so people can tell them apart.
 - The Windows app includes FFmpeg (GPLv3, the gyan.dev build). Its license and where to get the source are in `ffmpeg-license/` next to the EXE; the FFmpeg source is attached to the release.
 - Preview footage: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) and [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD in the showcase: Alicia Solid (ニコニ立体ちゃん, [terms](https://3d.nicovideo.jp/alicia/rule.html)); the add-on contains only what was made from the model, not the model file. Dance: the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

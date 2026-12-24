@@ -88,6 +88,8 @@ def test_the_released_samples_have_their_own_prefixes_and_the_showcase_keeps_its
     lines = [line for line in text.splitlines() if "python scripts/repack_addon.py" in line]
     prefixes = [re.findall(r"--namespace (\S+)", line) for line in lines]
     assert prefixes == [["bvpsample"], ["bvpsample3d"], []]
+    # 配布するものには作者を書く。前のリリース (v6.48.1 まで) には無いので、毎回はっきり指定する
+    assert all(" --credit" in line for line in lines)
     assert "showcase" in lines[2]
     # 案内 (10 言語の README) のコマンドも同じ接頭辞
     for page in ["README.md", *(path.name for path in ROOT.glob("README.*.md"))]:

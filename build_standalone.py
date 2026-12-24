@@ -31,9 +31,12 @@ def bundled_data() -> list[tuple[Path, str]]:
     v6.41.0 では手で書いた一覧に screen_system.js・screen_ui.js を足し忘れ、EXE の GUI で .mcaddon を作れなかった (#195)。"""
     import convert_image_mode
     import pack_builder
+    import pack_metadata
 
     files = [(APP_DIR / name, ".") for name in pack_builder.ADDON_SCRIPTS]
     files.append((pack_builder.MANIFEST, "."))
+    # どのアドオンにも入れる LICENSE.txt の元
+    files.append((pack_metadata.LICENSE_FILE, "."))
     # 画像モード (convert_image_mode.py、GUI が import する) のアドオンに入れるスクリプトは、それぞれ元と同じ場所に置く。
     # 一覧は convert_image_mode のもの (image_clock.js・image_screens.js を手で書いた一覧に足し忘れ、EXE では画像モードの
     # アドオンを作れなくなっていた。2026-12-08 の EXE の確認)

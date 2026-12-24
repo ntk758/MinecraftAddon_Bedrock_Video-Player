@@ -805,7 +805,7 @@
   "web.footer_releases": "Windows 앱과 릴리스",
   "web.footer_changelog": "변경 내역",
   "web.footer_issues": "문제 신고",
-  "web.footer_license": "MIT 라이선스",
+  "web.footer_license": "코드: MIT 라이선스",
   "web.footer_disclaimer": "Minecraft 공식 제품이 아닙니다. Mojang 또는 Microsoft의 승인을 받지 않았으며 관련이 없습니다.",
   "addon.setup_overlaps_screen": "§c비디오 스크린 %1의 화면과 겹쳐서 설치하지 않았습니다. 다른 곳에서 setup을 다시 실행하세요",
   "addon.screen.block_name": "비디오 스크린",

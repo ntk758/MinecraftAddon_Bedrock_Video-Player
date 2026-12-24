@@ -805,7 +805,7 @@
   "web.footer_releases": "Приложение для Windows и релизы",
   "web.footer_changelog": "История изменений",
   "web.footer_issues": "Сообщить о проблеме",
-  "web.footer_license": "Лицензия MIT",
+  "web.footer_license": "Код: лицензия MIT",
   "web.footer_disclaimer": "Не является официальным продуктом Minecraft. Не одобрено Mojang или Microsoft и не связано с ними.",
   "addon.setup_overlaps_screen": "§cЭкран перекрыл бы видеоэкран %1, поэтому он не поставлен. Запустите setup в другом месте",
   "addon.screen.block_name": "Видеоэкран",

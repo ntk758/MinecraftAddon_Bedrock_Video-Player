@@ -176,8 +176,8 @@ jobs:
           gh release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir prev \
             -p "BlockVideoPlayer-sample-$PREV.mcaddon" -p "BlockVideoPlayer-sample-3d-$PREV.mcaddon" -p "BlockVideoPlayer-$PREV-showcase.mcaddon"
           # 2 本を同じワールドに入れても両方動くように、接頭辞を分ける (v6.48.1 から。showcase は badapple のまま)
-          python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-$PREV.mcaddon" "out/BlockVideoPlayer-sample-$TAG.mcaddon" --namespace bvpsample
-          python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-3d-$PREV.mcaddon" "out/BlockVideoPlayer-sample-3d-$TAG.mcaddon" --namespace bvpsample3d
+          python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-$PREV.mcaddon" "out/BlockVideoPlayer-sample-$TAG.mcaddon" --namespace bvpsample --credit
+          python scripts/repack_addon.py "prev/BlockVideoPlayer-sample-3d-$PREV.mcaddon" "out/BlockVideoPlayer-sample-3d-$TAG.mcaddon" --namespace bvpsample3d --credit
           # showcase は、手で作った元 (MMD の素材は CI に無い。pre-release showcase-source の添付) があればそれから、
           # 無ければ前のリリースのものから作り直す (docs/RELEASING.md)
           SHOWCASE="prev/BlockVideoPlayer-$PREV-showcase.mcaddon"
@@ -186,7 +186,7 @@ jobs:
             SHOWCASE=$(ls source/*showcase*.mcaddon | head -n 1)
           fi
           echo "showcase from: $SHOWCASE"
-          python scripts/repack_addon.py "$SHOWCASE" "out/BlockVideoPlayer-$TAG-showcase.mcaddon"
+          python scripts/repack_addon.py "$SHOWCASE" "out/BlockVideoPlayer-$TAG-showcase.mcaddon" --credit
 
       # shell: bash を書くと pipefail が付く。書かないと tee の終了コードが使われ、再生に失敗してもリリースが止まらない
       - name: Play every video in the mock

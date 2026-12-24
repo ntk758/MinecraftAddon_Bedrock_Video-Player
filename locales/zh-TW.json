@@ -805,7 +805,7 @@
   "web.footer_releases": "Windows 版與發行版",
   "web.footer_changelog": "更新紀錄",
   "web.footer_issues": "回報問題",
-  "web.footer_license": "MIT 授權",
+  "web.footer_license": "程式碼：MIT 授權",
   "web.footer_disclaimer": "非 Minecraft 官方產品。未經 Mojang 或 Microsoft 核准，也與其無關。",
   "addon.setup_overlaps_screen": "§c會與影片螢幕 %1 的畫面重疊，所以沒有放置。請換個地方再執行 setup",
   "addon.screen.block_name": "影片螢幕",
