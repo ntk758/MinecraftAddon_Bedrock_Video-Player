@@ -1,6 +1,6 @@
 <!-- CurseForge の Files にファイルを上げるときの Changelog 欄 (Markdown)。前に上げたファイル (v6.48.0) からの変更を、
      ショーケースを遊ぶ人に関係する順に書く。次に上げるときは、この版からの変更に書き換える。
-     「Known issues」の実機の行は、docs/TESTING.md の 2.0 と 13 章の結果に合わせてから貼る。 -->
+     「Known issues」の実機の行は、docs/TESTING.md の 2.0 と 13 章の結果に合わせてある (2026-12-24)。 -->
 ## v6.48.1 (since v6.48.0)
 
 A bug-fix release. Needs Minecraft Bedrock 1.26.10 or newer (same as before). Turn on both Behavior Packs, _Block Video Player_ and _Block Video Player (Image)_, as before. Import it over the old version; your screens and blocks keep their videos.
@@ -23,6 +23,7 @@ A bug-fix release. Needs Minecraft Bedrock 1.26.10 or newer (same as before). Tu
 ### Known issues
 - Video IDs don't appear as suggestions after `/badapple:play` (seems to be a Minecraft limitation). Use `/badapple:list` and `/badapple_img:list`.
 - Image mode has no `myvolume`.
-- Phones, consoles and two or more players are not tested yet. The fixes above were checked in game on a Windows 11 PC (1.26.71), except the three sound fixes, which are only tested automatically so far.
+- Phones, consoles and two or more players are not tested yet. The fixes above were checked in game on a Windows 11 PC (1.26.71).
+- Block mode: if two screens play the same video and you stop one, the other one's sound can lag by about 2 seconds until the next 10-second mark. On a Video Screen, the sound starts about 0.3 seconds late.
 
 Full details: [CHANGELOG](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/main/CHANGELOG.md)
