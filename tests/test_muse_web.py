@@ -81,9 +81,9 @@ def test_a_failed_pages_deploy_is_tried_again():
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     first = pages[pages.index("- id: deployment\n"):]
     first = first[:first.index("\n\n") if "\n\n" in first else len(first)]
-    assert "uses: actions/deploy-pages@v4" in first and "continue-on-error: true" in first
+    assert "uses: actions/deploy-pages@v5" in first and "continue-on-error: true" in first
     retry = pages[pages.index("- id: deployment_retry"):]
     assert "if: steps.deployment.outcome == 'failure'" in retry
-    assert "uses: actions/deploy-pages@v4" in retry and "continue-on-error" not in retry
+    assert "uses: actions/deploy-pages@v5" in retry and "continue-on-error" not in retry
     assert "sleep" in pages[pages.index("- id: deployment\n"):pages.index("- id: deployment_retry")]
     assert "steps.deployment_retry.outputs.page_url" in pages

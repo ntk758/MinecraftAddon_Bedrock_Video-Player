@@ -327,7 +327,7 @@ def test_release_prefers_the_showcase_source_and_checks_its_image_part():
     check = text[text.index("- name: Check the image mode part"):]
     check = check[:check.index("\n\n")]
     assert "python -m image_mode.pack_check out/*.mcaddon" in check
-    assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v4\n        with:\n          name: samples")
+    assert text.index("- name: Check the image mode part") < text.index("- uses: actions/upload-artifact@v6\n        with:\n          name: samples")
 
 
 def test_links_in_the_notes_open_on_the_release_page(tmp_path):
