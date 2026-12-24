@@ -251,6 +251,7 @@
   "addon.resumed": "§a已继续播放",
   "addon.paused": "§e已暂停",
   "addon.volume_set": "§a音量已设为 %1",
+  "addon.sound_later": "§7声音会从下一个 10 秒节点开始同步（无法从中途播放）",
   "addon.video_selected": "§a已选择视频 '%1'",
   "addon.setup_needs_player": "§c请由玩家执行 setup",
   "addon.no_videos": "§c此包中没有视频",

@@ -251,6 +251,7 @@
   "addon.resumed": "§a再生を再開しました",
   "addon.paused": "§e一時停止しました",
   "addon.volume_set": "§a音量を %1 に設定しました",
+  "addon.sound_later": "§7音は、次の 10 秒の区切りから合わせて鳴ります (途中からは鳴らせません)",
   "addon.video_selected": "§a動画 '%1' を選択しました",
   "addon.setup_needs_player": "§csetup はプレイヤーから実行してください",
   "addon.no_videos": "§c動画が登録されていません",

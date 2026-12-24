@@ -251,6 +251,7 @@
   "addon.resumed": "§aPlayback resumed",
   "addon.paused": "§ePaused",
   "addon.volume_set": "§aVolume set to %1",
+  "addon.sound_later": "§7The sound follows from the next 10-second mark (it cannot start partway)",
   "addon.video_selected": "§aSelected video '%1'",
   "addon.setup_needs_player": "§cRun setup as a player",
   "addon.no_videos": "§cThis pack has no videos",

@@ -251,6 +251,7 @@
   "addon.resumed": "§aWiedergabe fortgesetzt",
   "addon.paused": "§ePausiert",
   "addon.volume_set": "§aLautstärke auf %1 gesetzt",
+  "addon.sound_later": "§7Der Ton folgt ab der nächsten 10-Sekunden-Marke (er kann nicht mittendrin beginnen)",
   "addon.video_selected": "§aVideo '%1' ausgewählt",
   "addon.setup_needs_player": "§csetup muss von einem Spieler ausgeführt werden",
   "addon.no_videos": "§cDieses Paket enthält keine Videos",

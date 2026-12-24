@@ -195,6 +195,9 @@ const REMOTE_CONTROL_ITEM = "minecraft:compass";
 const AUDIO_CHUNK_SECONDS = 10;
 // 途中で入ってきた人に、今のチャンクを頭から鳴らしてよい遅れ (秒)。これより遅いと音がずれるので、次の境目を待つ
 const LATE_JOIN_AUDIO_SECONDS = 1;
+// シーク・再開・音量の変更の後、区切りの頭からこの秒数までなら、すぐに音を頭から鳴らす (画像モードの AUDIO_START_WINDOW と同じ)。
+// 途中から鳴らす API が無いので、これより後では鳴らさず (ずれて聞こえる)、次の区切りを待つ
+const AUDIO_START_WINDOW = 0.3;
 // ワールドに入ったときの案内を出したプレイヤーの印 (プレイヤーごとに 1 回)
 const WELCOMED_KEY = `${EVENT_NAMESPACE}:welcomed`;
 // ワールドに入ってから最初の文を出すまで
@@ -652,6 +655,12 @@ class VideoPlayer {
     this.lastFrameTick = null;
     this.running = false;
     this.currentAudioChunk = -1;
+    // 今の区切りの音を鳴らしたか (区切りの途中から始めたときは鳴らさず、次の区切りを待つ)
+    this.chunkSounding = false;
+    // 音が鳴っている所で止めた。再開では、音をそろえて鳴らせる区切りの頭まで戻る
+    this.resumeWithSound = false;
+    // コマンドの画面: 今の区切りの音を鳴らした人の ID → 音の ID。止めるときは、この人たちの分だけを止める
+    this.audioListeners = new Map();
     this.masterVolume = hooks?.volume ?? savedVolume();
 
     this.decodedIndex = null;
@@ -1803,7 +1812,7 @@ class VideoPlayer {
    * LATE_JOIN_AUDIO_SECONDS 以内のときだけ (それより後は、次のチャンクの境目から全員と一緒に鳴る)。
    */
   playCurrentChunkFor(player) {
-    if (!this.running || !this.videoData || this.masterVolume <= 0 || this.currentAudioChunk < 0) return;
+    if (!this.running || !this.videoData || this.masterVolume <= 0 || !this.chunkSounding) return;
     const seconds = frameToSeconds(this.videoData, this.currentFrame);
     if (seconds - this.currentAudioChunk * AUDIO_CHUNK_SECONDS > LATE_JOIN_AUDIO_SECONDS) return;
     const trackId = this.trackIdOf(this.currentAudioChunk);
@@ -1815,6 +1824,7 @@ class VideoPlayer {
     if (volume <= 0) return;
     try {
       player.playSound(trackId, { location: player.location, volume, pitch: 1.0 });
+      this.audioListeners.set(player.id, trackId);
     } catch (e) { /* 鳴らせない */ }
   }
 
@@ -1871,10 +1881,13 @@ class VideoPlayer {
 
   syncAudioForFrame(frameIndex) {
     if (!this.videoData || this.masterVolume <= 0) return;
-    const targetChunk = Math.floor(frameToSeconds(this.videoData, frameIndex) / AUDIO_CHUNK_SECONDS);
+    const targetChunk = this.audioChunkAt(frameIndex);
     if (targetChunk !== this.currentAudioChunk) {
       const previousChunk = this.currentAudioChunk;
       this.currentAudioChunk = targetChunk;
+      // 続けて再生して次の区切りに入ったときは鳴らす。シーク・再開・音量の変更の後は、区切りの頭のときだけ
+      this.chunkSounding = (previousChunk >= 0 && targetChunk === previousChunk + 1) || this.canStartSoundAt(frameIndex);
+      if (!this.chunkSounding) return;
       const trackId = this.trackIdOf(targetChunk);
       if (this.hooks?.playAudio) {
         // スクリーンブロックの画面: この画面の前のチャンクだけを止めて鳴らす (ほかの画面の音には触らない)
@@ -1882,11 +1895,15 @@ class VideoPlayer {
         this.hooks.playAudio(trackId, this.masterVolume);
         return;
       }
+      this.audioListeners.clear();
       for (const p of world.getAllPlayers()) {
         const volume = this.masterVolume * personalVolume(p);
         try {
           p.stopMusic();
-          if (volume > 0) p.playSound(trackId, { location: p.location, volume, pitch: 1.0 });
+          if (volume > 0) {
+            p.playSound(trackId, { location: p.location, volume, pitch: 1.0 });
+            this.audioListeners.set(p.id, trackId);
+          }
         } catch (e) {
           try {
             if (volume > 0) p.playMusic(trackId, { volume, loop: false });
@@ -1896,6 +1913,63 @@ class VideoPlayer {
         }
       }
     }
+  }
+
+  /** そのコマを含む音の区切りの番号。 */
+  audioChunkAt(frameIndex) {
+    return Math.floor((frameToSeconds(this.videoData, frameIndex) + 1e-6) / AUDIO_CHUNK_SECONDS);
+  }
+
+  /** その区切りの最初のコマ。 */
+  chunkStartFrame(chunk) {
+    return Math.ceil((chunk * AUDIO_CHUNK_SECONDS * TICKS_PER_SECOND) / this.ticksPerFrame - 1e-6);
+  }
+
+  /** そのコマで音を頭から鳴らして、映像と合うか (区切りの最初のコマか、AUDIO_START_WINDOW 秒以内)。 */
+  canStartSoundAt(frameIndex) {
+    const chunk = this.audioChunkAt(frameIndex);
+    return frameIndex === this.chunkStartFrame(chunk)
+      || frameToSeconds(this.videoData, frameIndex) - chunk * AUDIO_CHUNK_SECONDS <= AUDIO_START_WINDOW;
+  }
+
+  /** その区切りに音があるか (古い版で作ったアドオンには数が無いので、あるとみなす)。 */
+  hasSound(chunk) {
+    return chunk < (VIDEO_LIST.find((v) => v.id === this.audioVideoId)?.audio_chunks ?? Infinity);
+  }
+
+  /** 今のコマから再生すると、次の区切りまで音が出ないか。 */
+  waitsForSound() {
+    if (!this.videoData || this.masterVolume <= 0 || this.currentFrame >= this.frameCount) return false;
+    return this.hasSound(this.audioChunkAt(this.currentFrame)) && !this.canStartSoundAt(this.currentFrame)
+      && this.currentFrame - 1 !== this.chunkStartFrame(this.audioChunkAt(this.currentFrame));
+  }
+
+  /** 今の区切りの音を止める。playSound の音は stopMusic では止まらない (実機 2026-12-24) ので、鳴らした人に stopsound する。 */
+  stopSound() {
+    const chunk = this.currentAudioChunk;
+    this.currentAudioChunk = -1;
+    this.chunkSounding = false;
+    if (this.hooks?.stopAudio) {
+      // スクリーンブロックの画面: 鳴らしているこの画面のチャンクだけを止める (ほかの画面の音は止めない)
+      if (chunk >= 0 && this.videoData) this.hooks.stopAudio(this.trackIdOf(chunk));
+      return;
+    }
+    const listeners = this.audioListeners;
+    this.audioListeners = new Map();
+    for (const p of world.getAllPlayers()) {
+      try {
+        p.stopMusic();
+        const soundId = listeners.get(p.id);
+        // 同じ動画を流しているスクリーンブロックが、同じ音をこの人に鳴らしていれば止めない
+        if (soundId && !screenHooks?.isPlayingTo(p.id, soundId)) p.runCommand(`stopsound @s ${soundId}`);
+      } catch (e) { /* 抜けた・鳴っていない */ }
+    }
+  }
+
+  /** リモコンの音量。0 ならすぐ消す。大きさは、鳴っている音は変えられないので、次の区切りから変わる。 */
+  setMasterVolume(volume) {
+    this.masterVolume = volume;
+    if (volume <= 0) this.stopSound();
   }
 
   /** 近くの端末に合わせた調整 (playback_tuning.js の profileFor)。TUNING_REFRESH_TICKS ごとに見直す。 */
@@ -2046,6 +2120,7 @@ class VideoPlayer {
 
   stopPlayback() {
     this.stopPlayStatsClock();
+    const wasRunning = this.running;
     this.running = false;
     // だまし絵は、止めている間も maybeStartViewRedraw が描き直せるように、描きかけのフレームを捨てる (再開すると、その
     //   フレームを最初からやり直す。復元は済んでいるので投影と残りの設置だけ増える)。描き直しの途中も、残りを描き直す。
@@ -2058,17 +2133,9 @@ class VideoPlayer {
       if (this.viewIterator !== null) this.viewRedrawPending = true;
     }
     this.viewIterator = null;
-    const playingChunk = this.currentAudioChunk;
-    this.currentAudioChunk = -1;
+    if (wasRunning) this.resumeWithSound = this.chunkSounding && this.hasSound(this.currentAudioChunk);
     this.cancelJob();
-    if (this.hooks?.stopAudio) {
-      // スクリーンブロックの画面: 鳴らしているこの画面のチャンクだけを止める (ほかの画面の音は止めない)
-      if (playingChunk >= 0 && this.videoData) this.hooks.stopAudio(this.trackIdOf(playingChunk));
-      return;
-    }
-    for (const p of world.getAllPlayers()) {
-      try { p.stopMusic(); } catch (e) { /* 既に停止している */ }
-    }
+    this.stopSound();
   }
 
   /**
@@ -2089,6 +2156,7 @@ class VideoPlayer {
   restart() {
     this.cleared = false;
     this.stopPlayback();
+    this.resumeWithSound = false;
     this.frameIterator = null;
     this.currentFrame = 0;
     this.elapsedTicks = 0;
@@ -2128,7 +2196,11 @@ class VideoPlayer {
     return true;
   }
 
-  /** 一時停止・シーク位置から再生を続ける。 */
+  /**
+   * 一時停止・シーク位置から再生を続ける。音が鳴っている所で止めたときは、音の区切り (10 秒ごと) の頭まで戻って、音と映像を
+   * そろえて鳴らす (音の途中からは鳴らせない。画像モードの再開・sync と同じ考え方。DECISIONS.md の A17)。シークした所からは
+   * 戻らず、次の区切りまで音を待つ。
+   */
   resume() {
     this.cleared = false;
     if (!this.videoData || this.currentFrame >= this.frameCount) {
@@ -2136,6 +2208,16 @@ class VideoPlayer {
       return;
     }
     this.cancelJob();
+    if (this.masterVolume > 0 && this.hasSound(this.audioChunkAt(this.currentFrame))) {
+      const start = this.chunkStartFrame(this.audioChunkAt(this.currentFrame));
+      // 区切りの頭へシークした後は、描いたコマの次から始まる。1 コマ戻せば、コマの長い動画でも音とそろう
+      if (start < this.currentFrame && (this.resumeWithSound || start === this.currentFrame - 1)) {
+        this.frameIterator = null;
+        this.currentFrame = start;
+        this.forceRedraw = true;
+      }
+    }
+    this.resumeWithSound = false;
     this.elapsedTicks = Math.floor(this.currentFrame * this.ticksPerFrame);
     this.clockStarted = false;
     this.lastFrameTick = null;
@@ -2149,6 +2231,7 @@ class VideoPlayer {
   /** 再生したまま frame へ動く (直近のキーフレームから復元して、盤面との差で置く)。 */
   playFrom(frame) {
     this.stopPlayback();
+    this.resumeWithSound = false;
     this.frameIterator = null;
     this.currentFrame = frame;
     this.forceRedraw = true;
@@ -2253,6 +2336,7 @@ class VideoPlayer {
 
     // 再生中のフレーム描画とシーク描画が混ざらないよう一旦止める
     this.stopPlayback();
+    this.resumeWithSound = false;
     this.frameIterator = null;
     this.currentFrame = targetFrame;
     // 描きかけのフレームを捨てたり、止めて片付けた後でも、目的のフレームを必ず盤面との差で置く (以前は省略フレームに
@@ -2283,6 +2367,7 @@ class VideoPlayer {
       self.currentFrame = targetFrame + 1;
       self.currentJobId = null;
       self.say("seek_done");
+      if (self.waitsForSound()) self.say("sound_later");
       if (onDone) onDone();
     })());
   }
@@ -3281,11 +3366,10 @@ function showVolumeGUI(player) {
     const volume = response.formValues[0] / 100.0;
     world.setDynamicProperty(VOLUME_KEY, volume);
     if (vp) {
-      vp.masterVolume = volume;
-      vp.currentAudioChunk = -1;
-      if (vp.running) vp.syncAudioForFrame(vp.currentFrame);
+      vp.setMasterVolume(volume);
     }
     notify("volume_set", `${Math.round(volume * 100)}%`);
+    if (vp?.running && vp.waitsForSound()) notify("sound_later");
   });
 }
 
@@ -4167,7 +4251,7 @@ class BlockScreenRenderer {
   /** 音の届く範囲に戻ってきた人に、今のチャンクを鳴らす (チャンクの始まりのうちだけ。VideoPlayer.playCurrentChunkFor)。 */
   playToNewListeners() {
     const vp = this.vp;
-    if (!vp?.running || vp.currentAudioChunk < 0) return;
+    if (!vp?.running || !vp.chunkSounding) return;
     for (const player of world.getAllPlayers()) {
       try {
         if (!this.audioListeners.has(player.id)) vp.playCurrentChunkFor(player);
@@ -4205,8 +4289,9 @@ class BlockScreenRenderer {
     }
   }
 
-  /** ほかのスクリーンが、同じ音 (同じ動画の同じチャンク) をこの人に鳴らしているか。 */
+  /** ほかのスクリーン (コマンドの画面も) が、同じ音 (同じ動画の同じチャンク) をこの人に鳴らしているか。 */
   sharedWithAnotherScreen(playerId, soundId) {
+    for (const vp of activePlayers.values()) if (vp.running && vp.audioListeners.get(playerId) === soundId) return true;
     for (const renderer of screenManager.renderers.values()) {
       if (renderer === this || renderer.audioListeners.get(playerId) !== soundId) continue;
       if (renderer.vp?.running) return true;
@@ -4429,12 +4514,8 @@ class BlockScreenRenderer {
   setVolume(volume) {
     const vp = this.vp;
     if (!vp) return;
-    vp.masterVolume = volume;
     // 消音にしたら、鳴っているこのスクリーンの音をすぐ止める (大きさを変えたときは次のチャンクから)
-    if (volume <= 0 && vp.currentAudioChunk >= 0) {
-      this.stopAudio(vp.trackIdOf(vp.currentAudioChunk));
-      vp.currentAudioChunk = -1;
-    }
+    vp.setMasterVolume(volume);
   }
 
   position() {
@@ -5156,6 +5237,10 @@ screenHooks = {
       screenManager.seek(screenId, chunkStart(renderer.position()), { keepCues: true });
     }
     return measured;
+  },
+  /** スクリーンブロックのどれかが、その音をこの人に鳴らしているか (コマンドの画面が、止めてよいかを決める)。 */
+  isPlayingTo(playerId, soundId) {
+    return [...screenManager.renderers.values()].some((r) => r.vp?.running && r.audioListeners.get(playerId) === soundId);
   },
   overlapsScreen(dimensionId, box) {
     const session = screenManager.findOverlap(dimensionId, box);

@@ -6,6 +6,9 @@
 A bug-fix release. Needs Minecraft Bedrock 1.26.10 or newer (same as before). Turn on both Behavior Packs, _Block Video Player_ and _Block Video Player (Image)_, as before. Import it over the old version; your screens and blocks keep their videos.
 
 ### Fixed
+- **Sound stops when you pause or stop (block mode).** It used to keep playing for up to 10 seconds.
+- **Sound no longer lags behind the picture after you seek or resume (block mode).** Minecraft cannot start a sound partway, and the sound is cut into 10-second parts. So resuming now goes back to the start of the current part (up to 10 seconds) with picture and sound together, and after a seek the sound comes in at the next 10-second mark. Seek to 10, 20, 30… to hear it at once.
+- **Changing the volume in the remote** no longer plays the same sound twice. The new volume applies from the next 10-second mark; 0 is silent at once.
 - **The same video plays again after you reopen the world.** Since v6.44.0, `/badapple:start` could say "Playback will start once loading finishes" while the block screen stayed still.
 - **`/badapple:setup` somewhere else now removes the old block screen after you reopen the world.** Only block types the videos use are removed. Anything you built from those same block types (concrete, wool and so on) inside the old screen's area after reopening is removed too.
 - **`/badapple:screen 1 loop 1` and `loop 0`** now turn looping on and off.
@@ -20,6 +23,6 @@ A bug-fix release. Needs Minecraft Bedrock 1.26.10 or newer (same as before). Tu
 ### Known issues
 - Video IDs don't appear as suggestions after `/badapple:play` (seems to be a Minecraft limitation). Use `/badapple:list` and `/badapple_img:list`.
 - Image mode has no `myvolume`.
-- Phones, consoles and two or more players are not tested yet. The fixes above are tested automatically; the in-game check on a PC has not been recorded yet.
+- Phones, consoles and two or more players are not tested yet. The fixes above were checked in game on a Windows 11 PC (1.26.71), except the three sound fixes, which are only tested automatically so far.
 
 Full details: [CHANGELOG](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/main/CHANGELOG.md)

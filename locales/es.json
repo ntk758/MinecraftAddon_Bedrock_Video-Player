@@ -251,6 +251,7 @@
   "addon.resumed": "§aReproducción reanudada",
   "addon.paused": "§eEn pausa",
   "addon.volume_set": "§aVolumen ajustado a %1",
+  "addon.sound_later": "§7El sonido se ajusta en la próxima marca de 10 segundos (no puede empezar a mitad)",
   "addon.video_selected": "§aVídeo '%1' seleccionado",
   "addon.setup_needs_player": "§cEjecuta setup desde un jugador",
   "addon.no_videos": "§cEste paquete no tiene vídeos",

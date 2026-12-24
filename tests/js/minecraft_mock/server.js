@@ -7,6 +7,21 @@ export const sounds = [];
 export const soundVolumes = [];
 // 鳴らした場所 ({ to, id, location })。location が null なら、その人の所 (場所を指定しない鳴らし方)
 export const soundPlaces = [];
+// いま鳴っている音 { to: 名前, id, from: 鳴り始めた tick }。playSound の音は stopMusic では止まらず (実機 2026-12-24)、
+// stopsound で止まるか、音のチャンクの長さ (10 秒) で終わる
+const SOUND_TICKS = 200;
+let playing = [];
+function soundStarted(to, id) { playing.push({ to, id, from: currentTick }); }
+function stopSoundCommand(name, command) {
+  const [, target, id] = /^stopsound (\S+)(?: (\S+))?$/.exec(command) ?? [];
+  if (!target) return;
+  playing = playing.filter((s) => !((target === "@a" || s.to === name) && (id === undefined || s.id === id)));
+}
+/** いま鳴っている音の一覧 { to, id, seconds: 音の先頭から何秒の所か }。 */
+export function playingSounds() {
+  return playing.filter((s) => currentTick - s.from < SOUND_TICKS)
+    .map((s) => ({ to: s.to, id: s.id, seconds: (currentTick - s.from) / 20 }));
+}
 // system.sendScriptEvent で送ったもの ([tick, id, message])
 export const scriptEvents = [];
 export const forms = [];
@@ -300,6 +315,7 @@ export const player = {
   // プレイヤーとして実行したコマンド (stopsound @s など)。commands に "<名前>: <コマンド>" として残す
   runCommand(command) {
     commands.push(`${this.name}: ${command}`);
+    stopSoundCommand(this.name, command);
     return { successCount: 1 };
   },
   location: { x: 0, y: 64, z: 100 },
@@ -322,6 +338,7 @@ export const player = {
   stopMusic() {},
   playSound(id, soundOptions) {
     sounds.push(id);
+    soundStarted(this.name, id);
     soundVolumes.push({ to: "player", id, volume: soundOptions?.volume ?? 1 });
     soundPlaces.push({ to: "player", id, location: soundOptions?.location ?? null });
   },
@@ -345,6 +362,7 @@ export const secondPlayer = {
   viewDirection: { x: 0, y: 0, z: -1 },
   playSound(id, soundOptions) {
     sounds.push(`p2:${id}`);
+    soundStarted(this.name, id);
     soundVolumes.push({ to: "player2", id, volume: soundOptions?.volume ?? 1 });
     soundPlaces.push({ to: "player2", id, location: soundOptions?.location ?? null });
   },

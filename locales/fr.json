@@ -251,6 +251,7 @@
   "addon.resumed": "§aLecture reprise",
   "addon.paused": "§eEn pause",
   "addon.volume_set": "§aVolume réglé sur %1",
+  "addon.sound_later": "§7Le son suit à partir du prochain repère de 10 secondes (il ne peut pas démarrer en cours de route)",
   "addon.video_selected": "§aVidéo '%1' sélectionnée",
   "addon.setup_needs_player": "§cExécutez setup depuis un joueur",
   "addon.no_videos": "§cCe pack ne contient aucune vidéo",
