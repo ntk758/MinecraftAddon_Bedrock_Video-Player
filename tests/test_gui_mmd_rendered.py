@@ -310,6 +310,26 @@ def test_the_same_settings_reuse_the_rendered_mp4(tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
+def test_a_clip_drawn_without_the_gpu_is_drawn_again_when_the_gpu_works(tmp_path, monkeypatch):
+    """「GPU で速く作る」で GPU が使えず CPU で描いた見せ場を、GPU が使えるようになってから作り直したときに使い回さない。"""
+    from mvcodec import mmd_render_gpu
+    calls, reason = [], ["no GPU"]
+    original = mmd_video.render_video
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(mmd_video, "render_video", counting)
+    monkeypatch.setattr(mmd_video, "_gpu_drawer", lambda *_: (None, "no GPU"))
+    monkeypatch.setattr(mmd_render_gpu, "unavailable_reason", lambda: reason[0])
+    row = entry(tmp_path, figure=False, rendered=True, gpu_fast=True)
+    for expected, now in ((1, "no GPU"), (1, "no GPU"), (2, None), (2, None)):
+        reason[0] = now
+        (kind, _), log = build(Headless(), [row], tmp_path / "out.mcaddon")
+        assert kind == "success" and len(calls) == expected, log
+
+
+@needs_ffmpeg
 def test_a_failed_render_alone_reports_its_reason(tmp_path, monkeypatch):
     def broken(*_args, **_kwargs):
         raise mmd_video.RenderError("the start is past the song")

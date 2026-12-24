@@ -131,6 +131,46 @@ def job_fingerprint(job: VideoJob, renderer: str | None = None) -> dict:
     }
 
 
+def clip_stamp_path(clip) -> Path:
+    """描いた MP4 の隣に置く、描いた設定の記録。"""
+    return Path(clip).with_name(Path(clip).name + ".json")
+
+
+def write_clip_stamp(clip, job: VideoJob, report: dict) -> None:
+    """描いた MP4 の設定と、実際に使った描き手 (render_video の結果 report から) を残す。"""
+    from mvcodec import mmd_render_gpu
+
+    used = report["renderer_used"]
+    stamp = {"fingerprint": job_fingerprint(job, used), "renderer_used": used}
+    if job.renderer == "gpu" and used == "cpu":
+        # GPU が無くて CPU で描いたのか、GPU はあるのに描けなかった (大きさの上限など) のか
+        stamp["gpu_was_available"] = mmd_render_gpu.unavailable_reason() is None
+    clip_stamp_path(clip).write_text(json.dumps(stamp, ensure_ascii=False), encoding="utf-8")
+
+
+def clip_is_current(clip, job: VideoJob) -> bool:
+    """描いた MP4 を、描き直さずに使ってよいか。
+
+    同じ設定でも、「GPU で描く」を頼んで GPU が使えずに CPU で描いたものは、GPU が使えるようになったら描き直す (前は頼んだ
+    描き手だけを残していたので、いつまでも使い回した)。GPU があるのに描けなかったものは、描き直しても同じなので使う。
+    v6.48.0 までの記録 (設定だけ) は、GPU を頼んだものなら、どちらで描いたか分からないので描き直す。"""
+    from mvcodec import mmd_render_gpu
+
+    try:
+        stamp = json.loads(clip_stamp_path(clip).read_text(encoding="utf-8")) if Path(clip).is_file() else None
+    except (OSError, ValueError):
+        return False
+    if not isinstance(stamp, dict):
+        return False
+    used, fingerprint = stamp.get("renderer_used"), stamp.get("fingerprint", stamp)
+    same = json.loads(json.dumps(job_fingerprint(job, used)))
+    if fingerprint != same or (job.renderer == "cpu" and used not in (None, "cpu")):
+        return False
+    if job.renderer != "gpu" or used == "gpu" or stamp.get("gpu_was_available"):
+        return True
+    return mmd_render_gpu.unavailable_reason() is not None
+
+
 _TIME_PATTERN = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
 _FRAME_PATTERN = re.compile(r"frame=\s*(\d+)")
 _DURATION_PATTERN = re.compile(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)")

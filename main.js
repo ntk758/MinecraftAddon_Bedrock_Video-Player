@@ -5000,7 +5000,8 @@ function screenCommandOn(ui, screenId, action, value) {
       return value !== "" && Number.isFinite(volume) ? ui.act(screenId, "volume", volume / 100) : screenFail("invalid_volume");
     }
     case "loop": {
-      const word = value.toLowerCase();
+      // screen の引数は数なので、1 をオン・0 をオフと読む (前は使い方が出るだけだった)
+      const word = { 1: "on", 0: "off" }[value] ?? value.toLowerCase();
       if (!["", "on", "off"].includes(word)) return null;
       return ui.act(screenId, "loop", word === "" ? !session.loop : word === "on");
     }

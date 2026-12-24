@@ -338,3 +338,15 @@ def test_the_usage_in_the_content_log_shows_the_new_commands(scene, tmp_path):
     assert out["errors"] == []
     usage = [w for w in out["warnings"] if "screen command" in w]
     assert usage and "screenset" in usage[0] and "listplay" in usage[0] and "near|all" not in usage[0]
+
+
+def test_loop_takes_1_and_0(scene, tmp_path):
+    """screen の引数は数なので、loop の後に 1 (オン)・0 (オフ) と打てる。前はどちらも使い方が出るだけだった。
+    同じ数を 2 回打っても切り替わらない。ほかの数は今までどおり使い方を出す。"""
+    path, _ = scene
+    steps = READY + [cmd("screen", "1", "loop", "1"), {"run": 2}, cmd("screen", "1", "loop", "1"), {"run": 2}, {"dp": "on"},
+                     cmd("screenall", "loop", "0"), {"run": 2}, {"dp": "off"}, cmd("screen", "1", "loop", "2"), {"run": 2}]
+    out = drive(tmp_path / "addon", {"a": path}, steps)
+    assert out["errors"] == []
+    assert screen_record(out, "on", "s1")["loop"] is True and screen_record(out, "off", "s1")["loop"] is False
+    assert len(messages_with(out, "bvp.screen.command_usage")) == 1
