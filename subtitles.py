@@ -17,7 +17,16 @@ SUBTITLE_SUFFIXES = (".srt", ".vtt")
 
 _TIME = r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})"
 _TIMING = re.compile(rf"^\s*{_TIME}\s*-->\s*{_TIME}")
-_TAG = re.compile(r"<[^>]*>|\{\\[^}]*\}")
+# 取るのは字幕のファイルで使うタグだけ。前は < と > の間を全部取っていて、「x < y and y > z」の真ん中が消えた。
+#   .srt と HTML: <i>・</i>・<br>・<font color=…>・<span class=…>
+#   .vtt: クラス付き (<c.yellow>)・話す人と言語 (<v 名前>・<lang en>)・カラオケの時刻 (<00:01.500>)
+#   {\\…} は ASS の指定 (位置など)
+_TAG = re.compile(
+    r"</?(?:i|b|u|s|c|ruby|rt|em|strong|br|p|div|span|font|v|lang)(?:\.[^\s<>]*)?\s*/?>"
+    r"|<(?:p|div|span|font|br)\s+[a-z-]+\s*=[^<>]*>"
+    r"|<(?:v|lang)(?:\.[^\s<>]*)?\s[^<>]*>"
+    r"|<(?:\d+:)?\d{1,2}:\d{2}\.\d{3}>"
+    r"|\{\\[^}]*\}", re.IGNORECASE)
 
 
 def _decode(data: bytes) -> str | None:

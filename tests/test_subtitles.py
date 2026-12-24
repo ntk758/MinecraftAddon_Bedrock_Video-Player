@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from subtitles import MAX_CUE_CHARS, MAX_CUES, find_subtitle_file, load_subtitles  # noqa: E402
@@ -117,3 +119,26 @@ def test_only_ass_style_overrides_in_braces_are_removed():
     text = NL.join(["00:00:01,000 --> 00:00:02,000", "{\\an8}上 {not a tag}"])
     cues, _ = load_subtitles(text.encode("utf-8"), "movie.srt")
     assert cues[0][2] == "上 {not a tag}"
+
+
+@pytest.mark.parametrize("name", ["a.srt", "a.vtt"])
+@pytest.mark.parametrize("text", ["x < y and y > z", "1<2 and 3>2", "I <3 you -> always", "<笑> ただいま <3", "a <- b -> c", "<Tokyo, 1999>"])
+def test_text_between_angle_brackets_stays(name, text):
+    """< と > の間を全部タグと見なして、「x < y and y > z」の真ん中が消えていた。"""
+    cues, _ = load_subtitles(NL.join(["00:00:01.000 --> 00:00:02.000", text]).encode(), name)
+    assert cues == [(1000, 2000, text)]
+
+
+@pytest.mark.parametrize("line, shown", [
+    ('<font color="#ffff00">黄色</font> <B>太字</B><br>', "黄色 太字"),
+    ("<font face=Arial size=12>x < y</font>", "x < y"),
+    ("<v Roger Bingham>やあ</v>", "やあ"), ("<v.loud Mary>Hi", "Hi"),
+    ("<c.yellow.bg_blue>色</c> <i.foo>斜め</i>", "色 斜め"),
+    ("<lang en-GB>Hello</lang>", "Hello"),
+    ("<00:00:01.500>カラ<00:01.750><c>オケ</c>", "カラオケ"),
+    ("<ruby>漢<rt>かん</rt></ruby>", "漢かん"),
+    ('<span class="a">あ</span><u>い</u><s>う</s>', "あいう"),
+])
+def test_real_tags_are_still_removed(line, shown):
+    cues, _ = load_subtitles(NL.join(["WEBVTT", "", "00:01.000 --> 00:02.000", line]).encode(), "a.vtt")
+    assert cues == [(1000, 2000, shown)]
