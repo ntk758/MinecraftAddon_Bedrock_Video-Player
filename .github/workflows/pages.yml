@@ -37,6 +37,7 @@ on:
       - 'convert_image_mode.py'
       - 'image_mode/**'
       - 'manifest.json'
+      - 'LICENSE'
       - 'scripts/build_web.py'
       - 'scripts/fetch_cutout.py'
       - 'scripts/fetch_pyodide.py'

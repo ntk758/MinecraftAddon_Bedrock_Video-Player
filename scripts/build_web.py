@@ -32,6 +32,8 @@ APP_FILES = [
     "subtitles.py", "mcworld.py",
     "codec.js", "screen_system.js", "screen_ui.js", "film_shots.js", "playback_tuning.js", "screen_events.js", "screen_effects.js",
     "screen_links.js", "block_colors.js", "world_area.js", "stage_runner.js", "stage_builder.js", "venue_shapes.js", "venue_cinema.js", "venue_live.js", "manifest.json",
+    # どのアドオンにも入れる LICENSE.txt の元 (pack_metadata.LICENSE_FILE)
+    "LICENSE",
     *[str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "mvcodec").glob("*.py"))],
     # 画像モード (別のアドオン)。image_main.js は出来たアドオンの中身に入る
     "convert_image_mode.py", "image_mode/image_main.js", "image_mode/image_clock.js", "image_mode/image_screens.js",

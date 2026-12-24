@@ -6,6 +6,7 @@
 import io
 import json
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -165,3 +166,35 @@ def test_refreshing_an_old_image_pack_adds_the_license():
         manifest.pop("metadata", None)
         old[name] = json.dumps(manifest).encode("utf-8")
     check_a_users_addon(convert_image_mode.refresh_image_files(old), 2)
+
+
+# ブラウザ版の worker.js と同じ呼び方で、サイトに置いたファイル (app/) だけからアドオンを作る
+BROWSER_BUILD = """
+import sys
+from pathlib import Path
+import numpy as np
+import convert_image_mode, pack_builder
+frames = 'export const FRAME_DATA = {"width": 8, "height": 4, "frame_count": 1};'
+video = {"id": "clip", "title": "Clip", "frames_js": frames, "thumbnail": None, "sounds": []}
+out = Path(sys.argv[1])
+(out / "block.mcaddon").write_bytes(pack_builder.build_addon_bytes([video], "My Movie", "movie"))
+def sources(width, height):
+    return [{"id": "clip", "title": "Clip", "fps": 10.0, "frames": iter([np.zeros((height, width, 3), np.uint8)]), "audio": lambda _s: []}]
+files, _ = convert_image_mode.build_tiered_files(sources, [(0, 32, 18)], methods=["a"], namespace="movie_img",
+                                                 pack_name="My Movie (Image)", log=lambda _t: None)
+(out / "image.mcaddon").write_bytes(convert_image_mode.zip_bytes(files))
+"""
+
+
+def test_the_browser_version_writes_the_same_license(tmp_path):
+    """サイトに LICENSE を置き忘れると、ブラウザ版では誰もアドオンを作れなくなる。"""
+    import build_web
+
+    site = build_web.build(tmp_path / "site")
+    subprocess.run([sys.executable, "-c", BROWSER_BUILD, str(tmp_path)], cwd=site / "app", check=True, timeout=120)
+    for name, windows in (("block", read(block_addon())), ("image", image_files())):
+        files = read(tmp_path / f"{name}.mcaddon")
+        check_a_users_addon(files, 2)
+        for folder, manifest in packs(files).items():
+            assert files[f"{folder}LICENSE.txt"] == windows[f"{folder}LICENSE.txt"]
+            assert manifest["metadata"] == packs(windows)[folder]["metadata"]

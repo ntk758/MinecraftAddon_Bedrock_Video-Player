@@ -25,6 +25,13 @@ def test_every_addon_script_is_bundled():
     assert pack_builder.MANIFEST.resolve() in bundled
 
 
+def test_the_license_is_bundled_where_the_packs_read_it():
+    """アドオンに入れる LICENSE.txt の元 (pack_metadata.LICENSE_FILE)。無いと、EXE ではどのアドオンも作れない。"""
+    import pack_metadata
+
+    assert (pack_metadata.LICENSE_FILE.resolve(), ".") in {(source.resolve(), target) for source, target in build_standalone.bundled_data()}
+
+
 def test_every_image_mode_script_is_bundled_where_the_converter_reads_it():
     """画像モードのアドオンに入れるスクリプト (image_main.js・film_shots.js・IMAGE_EXTRA_SCRIPTS) は、EXE の中の
     同じ場所に入る。image_clock.js・image_screens.js を足したとき一覧に足し忘れ、EXE の画面では画像モードの
