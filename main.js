@@ -51,7 +51,7 @@ import { PlaybackClock, QUALITY_MODES, TUNING_RANGE, TickGovernor, lowestTierOf,
 import { BLOCK_COLORS } from "./block_colors.js";
 import { averageColor, soundPoint } from "./screen_effects.js";
 import { parseCue } from "./screen_events.js";
-import { ScreenLinks } from "./screen_links.js";
+import { ScreenLinks, isAlreadyRegistered } from "./screen_links.js";
 import { StageRunner } from "./stage_runner.js";
 import { confirmProjection, showPersonalVolume, showScreenMenu } from "./screen_ui.js";
 import { SCAN_YIELD, addTickingAreas, boxIsLoaded, removeTickingAreasNamed, scanArea } from "./world_area.js";
@@ -273,6 +273,9 @@ const BLOCK_ID_ALIASES = {
 //   overlapsScreen(dimensionId, box)  コマンドで置く画面の箱と重なるスクリーンブロックの ID (無ければ null)
 //   onPlayerSpawn(player)  途中で入ってきた人に、スクリーンブロックの今の音を鳴らす
 let screenHooks = null;
+// 同じ接頭辞のほかのアドオンが先に読み込まれていて、コマンドかスクリーンのブロックを登録できなかった (startup で分かる)。
+// ワールドに入ったオペレーターに理由を出す。前はコンテンツログにしか出ず、何も起きないだけに見えた (実機 2026-12-08)
+let prefixTaken = false;
 // /<接頭辞>:screen の操作 (コマンドの登録はスクリーンの処理より先に走るので、ここに置く)
 const SCREEN_ACTIONS = ["play", "pause", "stop", "seek", "select", "loop", "volume", "onend", "info", "next", "prev", "list",
                         "cue", "cues", "cuedel", "cueclear", "redstone", "ambient", "particles", "spatial"];
@@ -3290,6 +3293,13 @@ world.afterEvents.playerSpawn.subscribe((event) => {
   const player = event.player;
   for (const vp of activePlayers.values()) vp.playCurrentChunkFor(player);
   screenHooks?.onPlayerSpawn(player);
+  if (prefixTaken) {
+    // コマンドが使えないので、使い方 (welcome) は出さない
+    whenTextsAreReady(player, () => {
+      if (isOperator(player)) notifyPlayer(player, "screen.prefix_taken", EVENT_NAMESPACE, LISTED_VIDEOS[0]?.title ?? "-");
+    });
+    return;
+  }
   try {
     if (world.getDynamicProperty(ANCHOR_KEY) || player.getDynamicProperty(WELCOMED_KEY)) return;
     player.setDynamicProperty(WELCOMED_KEY, true);
@@ -3669,6 +3679,7 @@ system.beforeEvents.startup.subscribe((event) => {
   try {
     registerCustomCommands(event.customCommandRegistry);
   } catch (e) {
+    prefixTaken ||= isAlreadyRegistered(e);
     console.warn(`[${EVENT_NAMESPACE}] custom commands were not registered: ${e}`);
   }
 });
@@ -5192,6 +5203,7 @@ system.beforeEvents.startup.subscribe((event) => {
       },
     });
   } catch (e) {
+    prefixTaken ||= isAlreadyRegistered(e);
     console.warn(`[${EVENT_NAMESPACE}] the screen block component was not registered: ${e}`);
   }
 });

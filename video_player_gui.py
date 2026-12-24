@@ -39,6 +39,7 @@ from pack_builder import (  # noqa: F401 (stable_pack_uuid などは以前から
     build_manifest_version,
     flat_pair_dither,
     frame_data_dims,
+    shares_default_prefix,
     stable_pack_uuid,
     vox_thumbnail_png,
 )
@@ -880,7 +881,8 @@ class PackBuilderApp(tk.Tk):
         self.building_exports: list[dict] = []
         self.wizard = None
         self._set_option_labels(DEFAULT_PALETTE, DEFAULT_DITHER, DEFAULT_DEVICE, DEFAULT_MODE)
-        self.namespace_var.trace_add("write", lambda *_: self._update_command_hint())
+        for variable in (self.namespace_var, self.pack_name_var):
+            variable.trace_add("write", lambda *_: self._update_command_hint())
         for variable in (self.width_var, self.height_var, self.depth_var, self.anamorphic_var,
                          self.stage_background_var):
             variable.trace_add("write", lambda *_: self._update_load_hint())
@@ -1073,7 +1075,7 @@ class PackBuilderApp(tk.Tk):
         ttk.Entry(pack_settings, textvariable=self.pack_name_var).grid(row=0, column=1, padx=(0, 10), pady=6, sticky="ew")
         ttk.Label(pack_settings, text=tr("pack.namespace")).grid(row=1, column=0, padx=(10, 4), pady=(0, 6), sticky="w")
         ttk.Entry(pack_settings, textvariable=self.namespace_var).grid(row=1, column=1, padx=(0, 10), pady=(0, 6), sticky="ew")
-        self.command_hint = ttk.Label(pack_settings, text="", foreground="#555555")
+        self.command_hint = ttk.Label(pack_settings, text="", foreground="#555555", wraplength=720, justify="left")
         self.command_hint.grid(row=2, column=0, columnspan=2, padx=10, pady=(0, 6), sticky="w")
         self._update_command_hint()
         # ゲーム内のメッセージ・リモコン画面の言語
@@ -1524,7 +1526,11 @@ class PackBuilderApp(tk.Tk):
         if not hasattr(self, "command_hint") or not self.command_hint.winfo_exists():
             return
         namespace = self.namespace_var.get().strip() or self.tr("pack.namespace_placeholder")
-        self.command_hint.configure(text=self.tr("pack.hint", ns=namespace))
+        text = self.tr("pack.hint", ns=namespace)
+        if shares_default_prefix(self.pack_name_var.get(), namespace):
+            # パック名だけを変えると、ほかのアドオンと同じワールドで片方が動かない
+            text += "\n" + self.tr("pack.shared_prefix", ns=namespace)
+        self.command_hint.configure(text=text)
 
     def _apply_quality_preset(self) -> None:
         self.preset_key = self._preset_labels().get(self.quality_var.get(), self.preset_key)

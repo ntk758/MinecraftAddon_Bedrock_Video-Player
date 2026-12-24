@@ -144,6 +144,21 @@ def test_namespaces_that_cannot_be_command_names_are_refused(app, tmp_path, name
     assert app.shown[-1][0] == "showerror"
 
 
+def test_the_command_hint_warns_when_only_the_pack_name_is_changed(app):
+    """名前だけ変えたアドオンは別のパックになるが、接頭辞が同じほかのアドオンと同じワールドでは動かない。"""
+    hint = lambda: app.command_hint.cget("text")  # noqa: E731
+    warning = app.tr("pack.shared_prefix", ns="badapple")
+    before = app.pack_name_var.get()
+    try:
+        assert warning not in hint()
+        app.pack_name_var.set("My Movie")
+        assert hint().endswith(warning) and "/badapple:setup" in hint()
+        app.namespace_var.set("movie")
+        assert hint() == app.tr("pack.hint", ns="movie")
+    finally:
+        app.pack_name_var.set(before)
+
+
 def test_a_too_long_namespace_is_refused_before_the_build_starts(app, tmp_path, monkeypatch):
     """接頭辞の長さは組み立て (check_names) と画像モードの変換でしか見ておらず、変換を全部終えてから止まっていた (#186)。"""
     started = []

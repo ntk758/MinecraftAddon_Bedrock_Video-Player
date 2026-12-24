@@ -24,6 +24,15 @@ const AIR_BLOCK = "minecraft:air";
 
 const cellKey = (p) => `${p.x},${p.y},${p.z}`;
 
+/**
+ * コマンド・ブロックの登録の失敗 error が「その名前はもう登録されている」(同じ接頭辞のほかのアドオンがある) か。
+ * ブロックは BlockCustomComponentAlreadyRegisteredError (実機のコンテンツログで確かめた)、コマンドは CustomCommandError の
+ * reason が "AlreadyRegistered" (API の説明による)。
+ */
+export function isAlreadyRegistered(error) {
+  return /already\s*registered/i.test(`${error?.name} ${error?.reason} ${error}`);
+}
+
 /** スクリーン 1 つ分の、保存しない状態。 */
 class LinkState {
   constructor(session) {

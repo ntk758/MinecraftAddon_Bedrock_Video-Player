@@ -19,7 +19,7 @@ import { filmDuration, filmPose } from "./film_shots.js";
 // 時計と音声のチャンクの計算 (スクリーンブロックの画面 image_screens.js と同じ決まり)
 import { advancePlayMs, alignToChunk, chunkToPlay, clampFrame, frameAt } from "./image_clock.js";
 // スクリーンブロック (<名前空間>:video_screen) の画面。そちらのエンティティ (タグ付き) は、ここの片付けで消さない
-import { isBlockScreenEntity, runStage } from "./image_screens.js";
+import { isBlockScreenEntity, noteRegistrationFailure, runStage } from "./image_screens.js";
 
 const TICKS_PER_SECOND = 20;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
@@ -1074,6 +1074,7 @@ system.beforeEvents.startup.subscribe((event) => {
       });
     }
   } catch (e) {
+    noteRegistrationFailure(e);
     console.warn(`[${NAMESPACE}] custom commands were not registered: ${e}`);
   }
 });
