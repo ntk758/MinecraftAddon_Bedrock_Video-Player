@@ -30,7 +30,7 @@ from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, resizable, rp_files, scale_script, visible_bounds
 from pack_builder import (IMAGE_BLOCK_KINDS, STAGE_SCRIPTS, _language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
                           with_spatial_sounds, write_file_atomic)
-from pack_metadata import license_files, manifest_metadata, version_text
+from pack_metadata import credited_description, is_credited, license_files, manifest_metadata, version_text
 
 APP_DIR = Path(__file__).resolve().parent
 IMAGE_MAIN_SCRIPT = APP_DIR / "image_mode" / "image_main.js"
@@ -295,11 +295,14 @@ def png_bytes(image: Image.Image, optimize: bool = False) -> bytes:
     return out.getvalue()
 
 
-def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
+def manifests(namespace: str, pack_name: str, credited: bool = False) -> tuple[dict, dict]:
+    """BP と RP の manifest。credited は、このプロジェクトが配布するショーケースのとき (説明と metadata に作者を書く)。"""
     # 作るたびに版を上げる (ブロックモードと同じ)。同じ名前で作り直すと UUID が同じなので、版が同じだと古いパックが使われる
     version = build_manifest_version()
     bp_uuid, rp_uuid = pack_uuid(namespace, pack_name, "bp"), pack_uuid(namespace, pack_name, "rp")
     description = f"Image mode: a video on a screen entity at 30 fps. Run /{namespace}:setup, then /{namespace}:start"
+    if credited:
+        description = credited_description(description)
     bp = {
         "format_version": 2,
         "header": {"name": f"{pack_name} v{version_text()}", "description": description, "uuid": bp_uuid,
@@ -310,7 +313,7 @@ def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
         "dependencies": [{"module_name": "@minecraft/server", "version": "2.6.0"},
                          {"module_name": "@minecraft/server-ui", "version": "2.0.0"},
                          {"uuid": rp_uuid, "version": version}],
-        "metadata": manifest_metadata(),
+        "metadata": manifest_metadata(credited),
     }
     rp = {
         "format_version": 2,
@@ -319,7 +322,7 @@ def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
         "modules": [{"description": "Resources", "type": "resources",
                      "uuid": pack_uuid(namespace, pack_name, "rp-resources"), "version": version}],
         "dependencies": [{"uuid": bp_uuid, "version": version}],
-        "metadata": manifest_metadata(),
+        "metadata": manifest_metadata(credited),
     }
     return bp, rp
 
@@ -558,17 +561,18 @@ def _add_scale(files: dict[str, bytes], namespace: str, videos: list[dict]) -> N
                 files[path] = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
+def refresh_image_files(files: dict[str, bytes], credited: bool | None = None) -> dict[str, bytes]:
     """前の版の画像モードのパック (BP/・RP/ の名前) の、アドオンの部分 (スクリプト・manifest・翻訳・LICENSE.txt) だけを今の版にする。
 
     データ (シート・人物・音・一覧・サブパック) は同じ bytes のまま。UUID・名前空間・パック名・RP の subpacks は前のまま
-    (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。"""
+    (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。
+    credited は作者 (by ntk758) を書くか。None なら前の版のまま。"""
     files = dict(files)
     namespace, videos = read_image_videos_js(files["BP/scripts/image_videos.js"].decode("utf-8"))
     old_bp = json.loads(files["BP/manifest.json"])
     old_rp = json.loads(files["RP/manifest.json"])
     pack_name = re.sub(r"\s+v\d+\.\d+\.\d+$", "", old_bp["header"]["name"])
-    bp, rp = manifests(namespace, pack_name)
+    bp, rp = manifests(namespace, pack_name, is_credited(old_bp) if credited is None else credited)
     # UUID は前のものを使う (同じ UUID なら、読み込むと前の版を置き換える)
     bp["header"]["uuid"], rp["header"]["uuid"] = old_bp["header"]["uuid"], old_rp["header"]["uuid"]
     for new, old in ((bp, old_bp), (rp, old_rp)):

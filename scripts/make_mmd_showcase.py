@@ -165,6 +165,7 @@ def build_showcase(base: Path, pmx: Path, motion: Path, output: Path, *, seconds
     - ブロックのパック: base の動画 + MMD のブロックの立体 (ID mmd)。パック名・名前空間は base と同じ (UUID も同じ)。
     - 画像モードのパック (BP_image/・RP_image/、名前空間 <base の名前空間>_img): 水槽の人物 (ID mmd) + 描いた見せ場 (mmd_video)。
     - BP/credits.txt・BP_image/credits.txt にクレジット。元の PMX・VMD・MP4 は入れない。
+    - どのパックの説明と metadata にも、作者 (by ntk758) を書く。
     戻り値: {"bytes", "block_ids", "image_ids"}。"""
     import gui_mmd
     import repack_addon
@@ -216,8 +217,9 @@ def build_showcase(base: Path, pmx: Path, motion: Path, output: Path, *, seconds
             video["title"] = MMD_TITLES["video" if video["id"].endswith("_video") else "figure"]
         image["BP/scripts/image_videos.js"] = convert_image_mode.image_videos_js(image_videos, image_namespace).encode("utf-8")
         image["BP/credits.txt"] = CREDITS.encode("utf-8")
+        image = convert_image_mode.refresh_image_files(image, credited=True)
         block_path = temp / "block.mcaddon"
-        build_addon(block_path, base_videos + mmd_videos, pack_name, namespace)
+        build_addon(block_path, base_videos + mmd_videos, pack_name, namespace, credited=True)
         with zipfile.ZipFile(block_path) as archive:
             files = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
     files["BP/credits.txt"] = CREDITS.encode("utf-8")
@@ -284,10 +286,18 @@ def main(argv=None) -> int:
             height = float(model.positions[:, 1].max())
             camera_vmd(temp / "camera.vmd", seconds, args.orbit_seconds, height * 0.6, height * 1.6)
             camera = ["--camera-motion", str(temp / "camera.vmd")]
-        return convert_image_mode.main([
+        code = convert_image_mode.main([
             args.pmx, "--motion", str(motion), "--face-motion", str(face), "--audio", str(song), "--case", *camera,
             "--figure-detail", args.detail, "--physics", args.physics, "--ids", args.id,
             "--namespace", args.namespace, "--pack-name", args.pack_name, "-o", args.output])
+    if code == 0:
+        from pack_builder import write_file_atomic
+
+        with zipfile.ZipFile(args.output) as archive:
+            files = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
+        write_file_atomic(Path(args.output), convert_image_mode.zip_bytes(
+            convert_image_mode.refresh_image_files(files, credited=True)))
+    return code
 
 
 if __name__ == "__main__":

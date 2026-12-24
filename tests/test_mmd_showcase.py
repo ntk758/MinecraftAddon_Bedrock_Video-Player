@@ -22,6 +22,7 @@ import repack_addon  # noqa: E402
 from image_mode import pack_check  # noqa: E402
 from mmd_fixture import write_doll  # noqa: E402
 from mvcodec import mmd_video  # noqa: E402
+from test_license_credit import check_credited  # noqa: E402
 from test_main_js import make_scene_frames, run_convert  # noqa: E402
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg が必要")
@@ -80,6 +81,25 @@ def test_the_showcase_keeps_the_old_pack_and_ships_no_source_files(showcase):
     assert CREDIT in files["BP/credits.txt"].decode("utf-8")
     assert CREDIT in files["BP_image/credits.txt"].decode("utf-8")
     assert pack_check.check_files(pack_check.image_part(files), max_side=convert_image_mode.MAX_SHEET_SIDE) == []
+
+
+@needs_ffmpeg
+def test_every_pack_of_the_showcase_names_its_author(showcase, tmp_path):
+    """素材から作ったショーケースも、それを次の版に作り直したものも、4 つのパックすべてに LICENSE.txt と作者。"""
+    _, out, _ = showcase
+    check_credited(read(out), 4)
+    again = tmp_path / "again.mcaddon"
+    repack_addon.repack(out, again)
+    check_credited(read(again), 4)
+
+
+@needs_ffmpeg
+def test_the_showcase_without_a_base_names_its_author(tmp_path):
+    pmx, vmd = write_doll(tmp_path, KEYS)
+    out = tmp_path / "figure.mcaddon"
+    assert make_mmd_showcase.main(["--pmx", str(pmx), "--bvh", str(vmd), "-o", str(out), "--seconds", "1",
+                                   "--detail", "standard", "--physics", "off", "--no-camera"]) == 0
+    check_credited(read(out), 2)
 
 
 @needs_ffmpeg

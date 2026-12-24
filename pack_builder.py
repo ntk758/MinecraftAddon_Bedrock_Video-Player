@@ -21,7 +21,8 @@ from block_models import KINDS, geometry, texture as block_texture
 from gui_i18n import FALLBACK_LANGUAGE, LOCALES, MINECRAFT_LOCALES, addon_lang_files
 from mvcodec.fileio import write_file_atomic  # noqa: F401 (前からこのモジュールにあった名前。GUI・画像モードが使う)
 from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, clean_title, pack_name_problem
-from pack_metadata import PACK_VERSION, changelog_markdown, license_files, manifest_description, manifest_metadata, version_text
+from pack_metadata import (CREDIT, PACK_VERSION, changelog_markdown, credited_description, license_files, manifest_description, manifest_metadata,
+                           version_text)
 
 APP_DIR = Path(__file__).resolve().parent
 MANIFEST = APP_DIR / "manifest.json"
@@ -457,9 +458,18 @@ def _language_of_lang_file(relative_path: str, addon_language) -> str:
     return next((language for language, codes in MINECRAFT_LOCALES.items() if code in codes), FALLBACK_LANGUAGE)
 
 
+def credited_lang(text: str) -> str:
+    """翻訳の .lang の、ワールドに入ったときの案内 (bvp.welcome) の製品名の後に作者を足す。ほかの行は変えない。"""
+    line = re.search(r"^bvp\.welcome=.*$", text, re.M)
+    if line is None or DEFAULT_PACK_NAME not in line.group():
+        raise ValueError(f"作者を足せません: bvp.welcome に {DEFAULT_PACK_NAME!r} がありません / no product name in bvp.welcome")
+    welcome = line.group().replace(DEFAULT_PACK_NAME, f"{DEFAULT_PACK_NAME} ({CREDIT})", 1)
+    return text[:line.start()] + welcome + text[line.end():]
+
+
 def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addon_language: str | None = None,
                 manifest_text: str | None = None, main_text: str | None = None, codec_text: str | None = None,
-                lang_transform=None) -> list[dict]:
+                lang_transform=None, credited: bool = False) -> list[dict]:
     """.mcaddon を output (パスか書き込みできるファイル) に書き、動画の一覧 (videos.js の VIDEO_LIST) を返す。
 
     videos の各要素:
@@ -476,6 +486,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
                     audio_from が背景の映像になるので、字幕の元ははっきり書く)
 
     lang_transform: 翻訳の .lang の文字列を書き換える関数 (ブラウザ版の旧版向けの出力。legacy_target.lang_text)
+    credited: このプロジェクトが配布するサンプルとショーケースのとき True。説明と、入ったときの案内に作者 (by ntk758) を出す。
+              利用者が作るアドオンでは使わない (動画の作者に見えるため)
     """
     manifest_text = manifest_text if manifest_text is not None else MANIFEST.read_text(encoding="utf-8")
     main_text = main_text if main_text is not None else MAIN_SCRIPT.read_text(encoding="utf-8")
@@ -560,6 +572,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         text = content
         if lang_transform is not None and relative_path.endswith(".lang"):
             text = lang_transform(text)
+        if credited and relative_path.endswith(".lang"):
+            text = credited_lang(text)
         if with_screen_block and relative_path.endswith(".lang"):
             text += screen_block_lang_line(namespace, _language_of_lang_file(relative_path, addon_language))
         put(f"RP/{relative_path}", text)
@@ -568,8 +582,9 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
     bp_uuid = stable_pack_uuid(namespace, pack_name, "bp")
     rp_uuid = stable_pack_uuid(namespace, pack_name, "rp")
     version = build_manifest_version()
+    description = credited_description(manifest_description(namespace)) if credited else manifest_description(namespace)
     bp_manifest = json.loads(manifest_text)
-    bp_manifest["header"].update({"name": f"{pack_name} v{version_text()}", "description": manifest_description(namespace),
+    bp_manifest["header"].update({"name": f"{pack_name} v{version_text()}", "description": description,
                                   "uuid": bp_uuid, "version": version})
     bp_manifest["modules"][0].update({"uuid": stable_pack_uuid(namespace, pack_name, "bp-script"), "version": version})
     if with_screen_block:
@@ -577,16 +592,16 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         bp_manifest["modules"].append({"description": "Screen block", "type": "data",
                                        "uuid": stable_pack_uuid(namespace, pack_name, "bp-data"), "version": version})
     bp_manifest.setdefault("dependencies", []).append({"uuid": rp_uuid, "version": version})
-    bp_manifest["metadata"] = manifest_metadata()
+    bp_manifest["metadata"] = manifest_metadata(credited)
     put("BP/manifest.json", json.dumps(bp_manifest, ensure_ascii=False, indent=2) + "\n")
     rp_manifest = {
         "format_version": 2,
-        "header": {"name": f"{pack_name} Res v{version_text()}", "description": manifest_description(namespace), "uuid": rp_uuid,
+        "header": {"name": f"{pack_name} Res v{version_text()}", "description": description, "uuid": rp_uuid,
                    "version": version, "min_engine_version": bp_manifest["header"]["min_engine_version"]},
         "modules": [{"description": "Resources", "type": "resources",
                      "uuid": stable_pack_uuid(namespace, pack_name, "rp-resources"), "version": version}],
         "dependencies": [{"uuid": bp_uuid, "version": version}],
-        "metadata": manifest_metadata(),
+        "metadata": manifest_metadata(credited),
     }
     put("RP/manifest.json", json.dumps(rp_manifest, ensure_ascii=False, indent=2) + "\n")
     # 再生速度は各動画データの fps から決まるので、main.js は接頭辞だけ差し替える

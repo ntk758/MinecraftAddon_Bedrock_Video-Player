@@ -198,3 +198,85 @@ def test_the_browser_version_writes_the_same_license(tmp_path):
         for folder, manifest in packs(files).items():
             assert files[f"{folder}LICENSE.txt"] == windows[f"{folder}LICENSE.txt"]
             assert manifest["metadata"] == packs(windows)[folder]["metadata"]
+
+
+# --- 配布するサンプルとショーケース (scripts/repack_addon.py --credit): by ntk758 を出す ---
+
+
+def check_credited(files: dict, count: int) -> None:
+    check_the_license(files, count)
+    for folder, manifest in packs(files).items():
+        assert manifest["metadata"]["authors"] == ["ntk758"], folder
+        assert manifest["header"]["description"].startswith("Add-on by ntk758. "), folder
+        assert manifest["header"]["description"].count("by ntk758") == 1, folder
+
+
+def lang_lines(files: dict) -> dict:
+    return {(name, line.split("=", 1)[0]): line for name, data in files.items() if name.endswith(".lang")
+            for line in data.decode("utf-8").splitlines() if line}
+
+
+def repacked(source: bytes | Path, folder: Path, *arguments) -> dict:
+    import repack_addon
+
+    old, new = folder / "old.mcaddon", folder / "new.mcaddon"
+    old.write_bytes(source if isinstance(source, bytes) else source.read_bytes())
+    assert repack_addon.main([str(old), str(new), *arguments]) == 0
+    return read(new)
+
+
+def without_the_license(data: bytes) -> bytes:
+    """v6.48.1 までのアドオン: LICENSE.txt も manifest の metadata も無い。"""
+    files = {name: content for name, content in read(data).items() if not name.endswith("LICENSE.txt")}
+    for folder, manifest in packs(files).items():
+        del manifest["metadata"]
+        files[f"{folder}manifest.json"] = json.dumps(manifest).encode("utf-8")
+    return convert_image_mode.zip_bytes(files)
+
+
+def test_a_released_sample_names_its_author(tmp_path):
+    before = read(block_addon())
+    files = repacked(without_the_license(block_addon()), tmp_path, "--credit")
+    check_credited(files, 2)
+    old, new = lang_lines(before), lang_lines(files)
+    changed = {key for key in old if old[key] != new[key]}
+    # 10 言語 (地域違いを入れて 14 個の .lang) の、入ったときの案内だけが変わる
+    assert old.keys() == new.keys() and len(changed) == 14 and {key for _name, key in changed} == {"bvp.welcome"}
+    for key in changed:
+        assert new[key] == old[key].replace("Block & Image Video Player", "Block & Image Video Player (by ntk758)", 1)
+        assert new[key].count("by ntk758") == 1
+
+
+def test_the_author_stays_when_a_sample_is_repacked_again(tmp_path):
+    """次のリリースでは、作者を書いたサンプルから作り直す。--credit を付け忘れても残り、2 重にもならない。"""
+    first = repacked(block_addon(), tmp_path, "--credit")
+    for arguments in ([], ["--credit"]):
+        again = repacked(convert_image_mode.zip_bytes(first), tmp_path, *arguments)
+        check_credited(again, 2)
+        assert lang_lines(again) == lang_lines(first)
+
+
+def test_a_users_addon_stays_the_users_when_it_is_repacked(tmp_path):
+    check_a_users_addon(repacked(block_addon(), tmp_path), 2)
+    check_a_users_addon(repacked(combined_addon(tmp_path), tmp_path), 4)
+
+
+def test_every_pack_of_the_showcase_names_its_author(tmp_path):
+    source = without_the_license(combined_addon(tmp_path).read_bytes())
+    before = read(source)
+    files = repacked(source, tmp_path, "--credit")
+    assert set(packs(files)) == {"BP/", "RP/", "BP_image/", "RP_image/"}
+    check_credited(files, 4)
+    for folder, manifest in packs(files).items():
+        assert manifest["header"]["uuid"] == packs(before)[folder]["header"]["uuid"], folder
+    data = [name for name in before if "/textures/bvp_image/" in name or "/sounds/" in name and name.endswith(".ogg")
+            or name.endswith(("frames_clip.js", "image_videos.js"))]
+    assert len(data) >= 5 and all(files[name] == before[name] for name in data)
+    # もう一度 (次のリリース)
+    check_credited(repacked(convert_image_mode.zip_bytes(files), tmp_path), 4)
+
+
+def test_a_welcome_without_the_product_name_is_an_error():
+    """翻訳を直して製品名が無くなったら、作者の無いサンプルを黙って配らずに止める。"""
+    with pytest.raises(ValueError, match="welcome"):
+        pack_builder.credited_lang("bvp.welcome=Hello\nbvp.other=Block & Image Video Player\n")

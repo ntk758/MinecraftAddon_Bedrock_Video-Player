@@ -97,6 +97,8 @@ def manifest_description(namespace: str = "badapple") -> str:
 
 
 AUTHOR = "ntk758"
+# このプロジェクトが配布するサンプルとショーケースだけに出す作者 (説明と、入ったときの案内)。利用者が作るアドオンには出さない
+CREDIT = f"by {AUTHOR}"
 REPOSITORY_URL = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player"
 # パックに入れる MIT の本文の元。EXE (build_standalone.bundled_data) とブラウザ版 (scripts/build_web.APP_FILES) にも入れる
 LICENSE_FILE = Path(__file__).resolve().parent / "LICENSE"
@@ -126,10 +128,21 @@ def license_files() -> dict[str, str]:
     return {"BP/LICENSE.txt": text, "RP/LICENSE.txt": text}
 
 
-def manifest_metadata() -> dict:
-    """manifest の metadata。中の動画は利用者のものなので、作者とライセンスはプレイヤーの部分だけのことだと書く。
+def credited_description(text: str) -> str:
+    """配布するサンプルとショーケースの、パックの一覧に出る説明。"""
+    return f"Add-on {CREDIT}. {text}"
+
+
+def is_credited(manifest: dict) -> bool:
+    """credited_description の付いたパックか (サンプルを次の版に作り直すとき、作者を残すため)。"""
+    return CREDIT in manifest["header"].get("description", "")
+
+
+def manifest_metadata(credited: bool = False) -> dict:
+    """manifest の metadata。利用者が作ったアドオンの中の動画は利用者のものなので、作者とライセンスはプレイヤーの部分だけの
+    ことだと書く。credited は、このプロジェクトが配布するサンプルとショーケース (パック全体の作者として書く)。
     キーと型は Microsoft Learn の Add-Ons Reference: manifest.json (2026-12-25 に確認)。"""
-    return {"authors": [f"{AUTHOR} (video player code)"], "license": "MIT (player code, see LICENSE.txt)",
+    return {"authors": [AUTHOR if credited else f"{AUTHOR} (video player code)"], "license": "MIT (player code, see LICENSE.txt)",
             "url": REPOSITORY_URL, "generated_with": {"block-image-video-player": [version_text()]}}
 
 
