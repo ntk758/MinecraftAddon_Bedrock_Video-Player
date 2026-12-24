@@ -16,15 +16,15 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
 
@@ -37,7 +37,7 @@ jobs:
           pip install -r requirements-dev.txt -r requirements-benchmark.txt
 
       # 映像 (CC-BY 3.0、Blender Foundation) は公式の配布元から取得し、一覧が変わるまでキャッシュする
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: bench_videos
           key: real-videos-${{ hashFiles('benchmark/datasets/real_videos.json') }}
@@ -53,7 +53,7 @@ jobs:
           echo "## Real-video benchmark (vs $BASELINE)" >> "$GITHUB_STEP_SUMMARY"
           cat bench_out/results_real.md >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: real-video-bench
           path: |

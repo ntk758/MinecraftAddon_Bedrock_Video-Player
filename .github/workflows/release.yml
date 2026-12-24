@@ -52,7 +52,7 @@ jobs:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check the version
         shell: bash
@@ -60,7 +60,7 @@ jobs:
           version=$(python -c "import pack_metadata; print('v' + pack_metadata.release_text())")
           if [ "$version" != "$TAG" ]; then echo "pack_metadata.py is $version but the release is $TAG"; exit 1; fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -125,7 +125,7 @@ jobs:
         # TAG はスクリプトに埋め込まず、環境変数として読む (前の段階で版と同じことを確かめてあるが、念のため)
         run: Compress-Archive -Path dist\BlockVideoPlayer -DestinationPath "BlockVideoPlayer-$($env:TAG)-windows-x64.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: exe
           path: BlockVideoPlayer-${{ env.TAG }}-windows-x64.zip
@@ -155,13 +155,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
 
@@ -197,7 +197,7 @@ jobs:
         shell: bash
         run: python -m image_mode.pack_check out/*.mcaddon
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: samples
           path: out/
@@ -208,9 +208,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           merge-multiple: true
@@ -251,7 +251,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Rewrite the notes of the release
         env:
