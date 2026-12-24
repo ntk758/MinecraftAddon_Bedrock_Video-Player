@@ -696,6 +696,9 @@ This list covers milestones up to v6.9. For the current plan see [TODO.md](TODO.
 2026-11-22 に出した機能案を、今のコード (v6.41.2) と照らし合わせて整理したものです。**まだ計画で、着手はしていません。** [TODO.md](TODO.md) の「進め方の決まり」(信頼性 → 実機での確認 → 使いやすさ → … → 独自機能 → 利用者を増やす) に従い、TODO.md の **P0 が片付いてから** 下の順に進めます。正式な優先度と状態は TODO.md に移してから管理します。
 Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the P0 items in TODO.md and will be moved there before work begins.
 
+2026-12-25 に、追加の案 (リアルタイム配信・自動の口パク・VR など) を見直し、できそうなものだけを足しました。見送ったものと理由は [TODO.md](TODO.md) の「2026-12-25 の追加案 (Phase 6〜10) の扱い」にあります。
+More ideas were reviewed on 2026-12-25; only the feasible ones were added here and in TODO.md.
+
 前提 (調べて分かったこと):
 - **ベータ API は使わない。** Realms では「試験的な機能」を有効にできないので、ベータ API を 1 つでも使うと Realms で動かなくなる。今と同じく安定版の `@minecraft/server` / `@minecraft/server-ui` だけで作る。
 - **ゲームの中からネットワークには出ない。** `@minecraft/server-net` は BDS 専用 (ゲーム本体・Realms では動かない)。外から映像を送るときは、ゲーム側の `/connect` (WebSocket) を使う。
@@ -716,10 +719,13 @@ Ideas from 2026-11-22, checked against v6.41.2. Not started; they come after the
 | | 音のビジュアライザ | 新規 | 変換ツールで音の大きさ・帯域を先に計算して映像にし、ゲーム内では普通の動画として流す (ゲーム内で音は解析しない) |
 | | 1 コマを建築として保存 | 新規 | 好きなフレームをピクセルアートの `.mcstructure` に |
 | | パレットの追加 | 一部 (ガラスはある) | サバイバルで手に入るブロックだけ・光るブロック中心 (夜でも見える) |
+| | 自動の口パク | 新規 (TODO P2-7) | 音声から MMD の人形の口の動きを作る (Windows 版) |
+| | 字幕の自動作成 | 新規 (TODO P2-8) | 手元の PC で音声を聞き取り、直せる `.srt` にする。音声は外に送らない (Windows 版) |
 | **D. 他に無いもの** | 分岐する動画 | 新規 | 再生の後にフォームで選び、選んだ動画へ進む。B のコマンドを使う |
 | | 複数人の同期 | 計画あり (スクリーンシステムの Phase 3) | 距離での音量の減衰・操作の権限・途中で入った人の音 |
 | | ビデオウォール | 新規 | 並べたスクリーンで 1 本の動画を分けて映す |
-| | ライブ (PC 限定・試験的) | 新規・**先に計測** | 外の PC アプリが WebSocket サーバーになり、`/connect` で入ったゲームにコマンドで映像を流す。チート・「暗号化された WebSocket を要求」の解除が要る。**1 秒に流せるコマンドの数を先に測り**、使える解像度と fps が出なければやめる |
+| | ライブ (PC 限定・試験的) | 新規・**先に計測** (TODO P3-11) | 外の PC アプリが WebSocket サーバーになり、`/connect` で入ったゲームにコマンドで映像を流す (音は流せない)。チート・「暗号化された WebSocket を要求」の解除が要る。**1 秒に流せるコマンドの数を先に測り**、使える解像度と fps が出なければやめる |
+| | 人形が見る人の方を向く | 新規 (TODO P3-12) | 画像モードの MMD の人形の頭を、見る人それぞれのカメラの方へ向ける |
 
 **URL からの取り込み** (スクリーンシステムの Phase 5): 動画のファイルを直接指す URL は、v6.46.0 から取り込めます (Windows 版・ブラウザ版。実際のサイトからは未確認)。**YouTube などの動画のページからの取り込みは入れません。** YouTube の利用規約は、明示的に許された場合を除いてダウンロードを禁じているためです。
 **Importing from URLs:** a URL that points straight to a video file works since v6.46.0 (Windows app and web converter; not tested with real sites yet). Downloading from YouTube pages stays out, because its Terms of Service forbid it.
