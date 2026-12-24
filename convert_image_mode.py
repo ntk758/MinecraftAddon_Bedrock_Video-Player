@@ -30,7 +30,7 @@ from gui_i18n import LOCALES, addon_lang_files
 from image_mode.rp import LIGHTING_MODES, resizable, rp_files, scale_script, visible_bounds
 from pack_builder import (IMAGE_BLOCK_KINDS, STAGE_SCRIPTS, _language_of_lang_file, build_manifest_version, screen_block_files, screen_block_lang_line,
                           with_spatial_sounds, write_file_atomic)
-from pack_metadata import version_text
+from pack_metadata import license_files, manifest_metadata, version_text
 
 APP_DIR = Path(__file__).resolve().parent
 IMAGE_MAIN_SCRIPT = APP_DIR / "image_mode" / "image_main.js"
@@ -310,6 +310,7 @@ def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
         "dependencies": [{"module_name": "@minecraft/server", "version": "2.6.0"},
                          {"module_name": "@minecraft/server-ui", "version": "2.0.0"},
                          {"uuid": rp_uuid, "version": version}],
+        "metadata": manifest_metadata(),
     }
     rp = {
         "format_version": 2,
@@ -318,6 +319,7 @@ def manifests(namespace: str, pack_name: str) -> tuple[dict, dict]:
         "modules": [{"description": "Resources", "type": "resources",
                      "uuid": pack_uuid(namespace, pack_name, "rp-resources"), "version": version}],
         "dependencies": [{"uuid": bp_uuid, "version": version}],
+        "metadata": manifest_metadata(),
     }
     return bp, rp
 
@@ -525,6 +527,8 @@ def _common_files(put, videos: list[dict], namespace: str, pack_name: str, icon:
     # スクリーンブロックとモニター (プロジェクターは画像モードにはまだ無い)
     for path, content in screen_block_files(namespace, pack_name, IMAGE_BLOCK_KINDS).items():
         put(path, content)
+    for path, content in license_files().items():
+        put(path, content)
     if icon is not None:
         put("RP/pack_icon.png", icon)
         put("BP/pack_icon.png", icon)
@@ -555,7 +559,7 @@ def _add_scale(files: dict[str, bytes], namespace: str, videos: list[dict]) -> N
 
 
 def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
-    """前の版の画像モードのパック (BP/・RP/ の名前) の、アドオンの部分 (スクリプト・manifest・翻訳) だけを今の版にする。
+    """前の版の画像モードのパック (BP/・RP/ の名前) の、アドオンの部分 (スクリプト・manifest・翻訳・LICENSE.txt) だけを今の版にする。
 
     データ (シート・人物・音・一覧・サブパック) は同じ bytes のまま。UUID・名前空間・パック名・RP の subpacks は前のまま
     (リリースの showcase を、変換をやり直さずに次の版にする。scripts/repack_addon.py)。"""
@@ -587,6 +591,8 @@ def refresh_image_files(files: dict[str, bytes]) -> dict[str, bytes]:
         files[path] = content.encode("utf-8") if isinstance(content, str) else content
     for relative, content in lang_files(namespace).items():
         files[f"RP/{relative}"] = content.encode("utf-8") if isinstance(content, str) else content
+    for path, content in license_files().items():
+        files[path] = content.encode("utf-8")
     _add_scale(files, namespace, videos)
     sounds = "RP/sounds/sound_definitions.json"
     if sounds in files:

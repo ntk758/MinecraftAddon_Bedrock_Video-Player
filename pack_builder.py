@@ -21,7 +21,7 @@ from block_models import KINDS, geometry, texture as block_texture
 from gui_i18n import FALLBACK_LANGUAGE, LOCALES, MINECRAFT_LOCALES, addon_lang_files
 from mvcodec.fileio import write_file_atomic  # noqa: F401 (前からこのモジュールにあった名前。GUI・画像モードが使う)
 from mvcodec.limits import MAX_ID_LENGTH, MAX_NAMESPACE_LENGTH, clean_title, pack_name_problem
-from pack_metadata import PACK_VERSION, changelog_markdown, manifest_description, version_text
+from pack_metadata import PACK_VERSION, changelog_markdown, license_files, manifest_description, manifest_metadata, version_text
 
 APP_DIR = Path(__file__).resolve().parent
 MANIFEST = APP_DIR / "manifest.json"
@@ -577,6 +577,7 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         bp_manifest["modules"].append({"description": "Screen block", "type": "data",
                                        "uuid": stable_pack_uuid(namespace, pack_name, "bp-data"), "version": version})
     bp_manifest.setdefault("dependencies", []).append({"uuid": rp_uuid, "version": version})
+    bp_manifest["metadata"] = manifest_metadata()
     put("BP/manifest.json", json.dumps(bp_manifest, ensure_ascii=False, indent=2) + "\n")
     rp_manifest = {
         "format_version": 2,
@@ -585,6 +586,7 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         "modules": [{"description": "Resources", "type": "resources",
                      "uuid": stable_pack_uuid(namespace, pack_name, "rp-resources"), "version": version}],
         "dependencies": [{"uuid": bp_uuid, "version": version}],
+        "metadata": manifest_metadata(),
     }
     put("RP/manifest.json", json.dumps(rp_manifest, ensure_ascii=False, indent=2) + "\n")
     # 再生速度は各動画データの fps から決まるので、main.js は接頭辞だけ差し替える
@@ -601,6 +603,8 @@ def build_addon(output, videos: list[dict], pack_name: str, namespace: str, addo
         put("BP/pack_icon.png", icon)
     put("BP/CHANGELOG.md", changelog_markdown(pack_name))
     put("RP/CHANGELOG.md", changelog_markdown(pack_name))
+    for path, content in license_files().items():
+        put(path, content)
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

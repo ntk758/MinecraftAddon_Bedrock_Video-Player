@@ -1,4 +1,5 @@
 """配布パックに埋め込むリリース情報の唯一の管理場所。"""
+from pathlib import Path
 
 PACK_VERSION = (6, 48, 1)
 # プレリリース (正式版の前に試してもらう版) のときだけ "beta.1" など。正式版では ""。変換ツールの表示・動作の報告と、
@@ -95,9 +96,46 @@ def manifest_description(namespace: str = "badapple") -> str:
             f"/{namespace}:start. The remote: /{namespace}:remote or a compass.")
 
 
+AUTHOR = "ntk758"
+REPOSITORY_URL = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player"
+# パックに入れる MIT の本文の元。EXE (build_standalone.bundled_data) とブラウザ版 (scripts/build_web.APP_FILES) にも入れる
+LICENSE_FILE = Path(__file__).resolve().parent / "LICENSE"
+# LICENSE.txt の前書き。MIT の本文だけだと、変換して入れた利用者の動画まで MIT に見えるので、何のライセンスかを先に書く
+LICENSE_SCOPE = f"""Block & Image Video Player
+{REPOSITORY_URL}
+
+The license below is for the player in this pack: the add-on's own scripts, blocks, models and texts.
+Videos, pictures, sounds and 3D models converted into this pack keep the terms set by their own authors.
+
+下のライセンスは、このパックのプレイヤー部分 (スクリプト・ブロック・モデル・文) のものです。
+変換して入れた動画・画像・音声・3D モデルは、それぞれの作者の条件のままです。
+
+----------------------------------------------------------------------
+
+"""
+
+
+def license_text() -> str:
+    """パックに入れる LICENSE.txt。本文はリポジトリの LICENSE のまま (改行は、どこで作っても LF)。"""
+    return LICENSE_SCOPE + LICENSE_FILE.read_text(encoding="utf-8")
+
+
+def license_files() -> dict[str, str]:
+    """BP と RP の両方に入れる (片方だけを取り出して配っても、ライセンスが付いてくる)。"""
+    text = license_text()
+    return {"BP/LICENSE.txt": text, "RP/LICENSE.txt": text}
+
+
+def manifest_metadata() -> dict:
+    """manifest の metadata。中の動画は利用者のものなので、作者とライセンスはプレイヤーの部分だけのことだと書く。
+    キーと型は Microsoft Learn の Add-Ons Reference: manifest.json (2026-12-25 に確認)。"""
+    return {"authors": [f"{AUTHOR} (video player code)"], "license": "MIT (player code, see LICENSE.txt)",
+            "url": REPOSITORY_URL, "generated_with": {"block-image-video-player": [version_text()]}}
+
+
 # パックに入れる変更の要約に載せる版の数と、すべての版の変更点の場所
 CHANGELOG_RECENT_VERSIONS = 10
-CHANGELOG_URL = "https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/blob/main/CHANGELOG.md"
+CHANGELOG_URL = f"{REPOSITORY_URL}/blob/main/CHANGELOG.md"
 
 
 def changelog_markdown(pack_name: str) -> str:
