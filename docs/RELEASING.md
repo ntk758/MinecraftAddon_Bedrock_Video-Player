@@ -12,7 +12,8 @@
   SHA-256 を確かめ、リリースに添付する (GPL。外部ライブラリのソースは添付せず、`ffmpeg-license/NOTICE.txt` で案内する)。
 - **サンプル**: 前のリリースの `sample`・`sample-3d`・`showcase` を、データ (変換した映像・音声・サムネイル) はそのままで、
   アドオンの部分 (main.js・codec.js・manifest・翻訳・版) だけを今の版にして作り直す (`scripts/repack_addon.py`)。
-  パック名が同じなので UUID も同じで、上書きで更新できる。**データの形式を変えた版では使えない** (そのときは手で作る)。
+  パック名と接頭辞が同じなので UUID も同じで、上書きで更新できる。`sample` の接頭辞は `bvpsample`、`sample-3d` は `bvpsample3d` (v6.48.1 から。
+  同じワールドに入れても両方動くように分けた)、`showcase` は `badapple`。**データの形式を変えた版では使えない** (そのときは手で作る)。
   - **showcase** はオールインワン (ブロックのパック + 画像モードのパック `BP_image/`・`RP_image/`。MMD の 3 つの見せ方入り)。
     MMD の素材 (モデル・ダンス) は CI に無いので、元は手元で作る:
     `python scripts/make_mmd_showcase.py --base <前の showcase> --pmx <Alicia_solid.pmx> --bvh <CMU の .bvh> -o BlockVideoPlayer-showcase-source.mcaddon`。

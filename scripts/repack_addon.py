@@ -4,7 +4,10 @@ codec.js・manifest・翻訳・版) だけを今の版にして組み立て直�
 データの形式が変わっていない版どうしで使う (変換をやり直さないので、前の版と同じ映像・音声になる)。パックの UUID は
 パック名と接頭辞から決まる (pack_builder.stable_pack_uuid) ので、前の版と同じパック名にすれば上書きで更新できる。
 
-    python scripts/repack_addon.py old.mcaddon new.mcaddon [--name "Block & Image Video Player Sample"]
+    python scripts/repack_addon.py old.mcaddon new.mcaddon [--name "Block & Image Video Player Sample"] [--namespace bvpsample]
+
+接頭辞 (--namespace) を変えると別のパックになり、前の版で置いたスクリーンは引き継げない。リリースの sample と sample-3d は、
+同じワールドに入れても両方動くように接頭辞を分けている (同じ名前のコマンドとブロックは 1 つのアドオンしか登録できない)。
 """
 import argparse
 import json
@@ -70,12 +73,15 @@ def pack_name_of(archive):
 KEPT_FILES = ("BP/credits.txt",)
 
 
-def repack(source, output, pack_name=None):
+def repack(source, output, pack_name=None, namespace=None):
     """ブロックのパックを今の版で組み直す。オールインワン (画像モードのパックが BP_image/・RP_image/ にある) なら、
-    画像モードのパックも convert_image_mode.refresh_image_files で今の版にして、1 つのファイルにまとめ直す。"""
+    画像モードのパックも convert_image_mode.refresh_image_files で今の版にして、1 つのファイルにまとめ直す。
+    namespace を渡すとブロックのパックの接頭辞を変える (画像モードのパックは変えられないので、オールインワンでは ValueError)。"""
     with zipfile.ZipFile(source) as archive:
         videos = videos_of(archive)
-        namespace = namespace_of(archive)
+        if namespace and any(n.startswith("BP_image/") for n in archive.namelist()):
+            raise ValueError("画像モードのパックが入ったアドオンの接頭辞は変えられません")
+        namespace = namespace or namespace_of(archive)
         pack_name = pack_name or pack_name_of(archive)
         files = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
     # ゲーム内の表示は全言語 (各プレイヤーのゲームの言語)。リリースのサンプルはすべてこれ
@@ -105,8 +111,10 @@ def main(argv=None):
     parser.add_argument("output")
     parser.add_argument("--name", default=None,
                         help="パック名 (既定は前の版と同じ。同じなら UUID が同じになり、上書きで更新できる)")
+    parser.add_argument("--namespace", default=None,
+                        help="コマンドの接頭辞 (既定は前の版と同じ。変えると別のパックになる)")
     args = parser.parse_args(argv)
-    entries = repack(args.source, args.output, args.name)
+    entries = repack(args.source, args.output, args.name, args.namespace)
     print(f"{args.output}: {len(entries)} videos ({', '.join(e['id'] for e in entries)})")
     return 0
 

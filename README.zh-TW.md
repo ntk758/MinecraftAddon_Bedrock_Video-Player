@@ -79,7 +79,7 @@
 3. 站在平坦、開闊的地面上（方塊螢幕會**取代所在位置的方塊**）。執行 `/badapple:setup wall`，再執行 `/badapple:play screen`。使用指南針即可開啟遙控器。
 4. MMD 舞蹈和其他示範請看下方的 [MMD 舞蹈](#-mmd-舞蹈)一節以及 [docs/curseforge/showcase.md](docs/curseforge/showcase.md)。
 
-發布頁面還有較小的範例：`BlockVideoPlayer-sample-vX.Y.Z.mcaddon`（平面）和 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`（3D 全像）。它們各有一個行為包和一個資源包，兩個都要啟用。
+發布頁面還有較小的範例：`BlockVideoPlayer-sample-vX.Y.Z.mcaddon`（平面）和 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`（3D 全像）。它們各有一個行為包和一個資源包，兩個都要啟用。從 v6.48.1 起，它們的指令分別以 `/bvpsample:` 和 `/bvpsample3d:` 開頭（例如 `/bvpsample:setup`、`/bvpsample3d:setup`），因此可以放在同一個世界裡。
 
 你也可以從創造模式物品欄（*物品*）放置一個**影片螢幕**方塊，不用指令就能用它選擇並播放影片。最多 16 個螢幕可以各自播放不同的影片（[螢幕系統](docs/SCREEN_SYSTEM.md)，日文）。
 
@@ -176,7 +176,7 @@ MMD 模型（`.pmx`）和舞蹈（`.vmd`，或動作捕捉的 `.bvh`）可以用
 
 ## ⌨ 指令
 
-管理員可以使用這些指令（在單人世界中就是你自己）。`badapple` 和 `badapple_img` 是範例和展示包的前綴；你自己製作的附加元件使用你在轉換器中設定的前綴。
+管理員可以使用這些指令（在單人世界中就是你自己）。`badapple` 和 `badapple_img` 是展示包的前綴，範例使用 `bvpsample` 和 `bvpsample3d`；你自己製作的附加元件使用你在轉換器中設定的前綴。
 
 **方塊模式**（`/badapple:`）
 

@@ -79,7 +79,7 @@
 3. Fique em um terreno plano e aberto (as telas de blocos **substituem os blocos onde são colocadas**). Execute `/badapple:setup wall` e depois `/badapple:play screen`. Use uma bússola para abrir o controle.
 4. A dança MMD e as outras demonstrações estão na seção [Dança MMD](#-dança-mmd) abaixo e em [docs/curseforge/showcase.md](docs/curseforge/showcase.md).
 
-A versão também traz amostras menores: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plana) e `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologramas 3D). Elas têm um pacote de comportamento e um pacote de recursos; ative os dois.
+A versão também traz amostras menores: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plana) e `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologramas 3D). Elas têm um pacote de comportamento e um pacote de recursos; ative os dois. Desde a v6.48.1, os comandos delas começam com `/bvpsample:` e `/bvpsample3d:` (por exemplo, `/bvpsample:setup`, `/bvpsample3d:setup`), para que as duas funcionem no mesmo mundo.
 
 Você também pode colocar um bloco **Tela de vídeo** pelo inventário do modo criativo (*Itens*) e usá-lo para escolher e reproduzir um vídeo sem comandos. Até 16 telas podem reproduzir cada uma o seu próprio vídeo ([Screen System](docs/SCREEN_SYSTEM.md), em japonês).
 
@@ -176,7 +176,7 @@ O som toca em trechos de 4 segundos, então, ao reabrir um mundo, pode ficar em 
 
 ## ⌨ Comandos
 
-Os operadores podem usar estes comandos (em um mundo de um jogador, é você). `badapple` e `badapple_img` são os prefixos das amostras e do showcase; os seus próprios add-ons usam o prefixo que você definir no conversor.
+Os operadores podem usar estes comandos (em um mundo de um jogador, é você). `badapple` e `badapple_img` são os prefixos do showcase; as amostras usam `bvpsample` e `bvpsample3d`; os seus próprios add-ons usam o prefixo que você definir no conversor.
 
 **Modo blocos** (`/badapple:`)
 

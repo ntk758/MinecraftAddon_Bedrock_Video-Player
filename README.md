@@ -85,7 +85,7 @@
 3. Stand on flat, open ground (block screens **replace the blocks where they go**). Run `/badapple:setup wall`, then `/badapple:play screen`. Use a compass to open the remote control.
 4. The MMD dance and the other demos are in the [MMD dance](#-mmd-dance) section below and in [docs/curseforge/showcase.md](docs/curseforge/showcase.md).
 
-The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (flat) and `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (3D holograms). They have one behavior pack and one resource pack; turn both on.
+The release also has smaller samples: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (flat) and `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (3D holograms). They have one behavior pack and one resource pack; turn both on. Since v6.48.1 their commands start with `/bvpsample:` and `/bvpsample3d:` (for example `/bvpsample:setup`, `/bvpsample3d:setup`), so both can be in one world.
 
 You can also place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes and 1 redstone dust on a crafting table), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md), Japanese).
 
@@ -182,7 +182,7 @@ Sound plays in 4-second chunks, so after reopening a world it can be silent unti
 
 ## ⌨ Commands
 
-Operators can use these commands (in a single-player world, that is you). `badapple` and `badapple_img` are the prefixes of the samples and the showcase; your own add-ons use the prefix you set in the converter.
+Operators can use these commands (in a single-player world, that is you). `badapple` and `badapple_img` are the prefixes of the showcase; the samples use `bvpsample` and `bvpsample3d`; your own add-ons use the prefix you set in the converter.
 
 **Block mode** (`/badapple:`)
 

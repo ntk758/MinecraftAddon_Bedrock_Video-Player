@@ -79,7 +79,7 @@
 3. Placez-vous sur un terrain plat et dégagé (les écrans en blocs **remplacent les blocs là où ils se placent**). Exécutez `/badapple:setup wall`, puis `/badapple:play screen`. Utilisez une boussole pour ouvrir la télécommande.
 4. La danse MMD et les autres démos se trouvent plus bas, dans la section [Danse MMD](#-danse-mmd), et dans [docs/curseforge/showcase.md](docs/curseforge/showcase.md).
 
-La version contient aussi des exemples plus petits : `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plat) et `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologrammes 3D). Ils ont un pack de comportement et un pack de ressources ; activez les deux.
+La version contient aussi des exemples plus petits : `BlockVideoPlayer-sample-vX.Y.Z.mcaddon` (plat) et `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon` (hologrammes 3D). Ils ont un pack de comportement et un pack de ressources ; activez les deux. Depuis la v6.48.1, leurs commandes commencent par `/bvpsample:` et `/bvpsample3d:` (par exemple `/bvpsample:setup`, `/bvpsample3d:setup`), pour que les deux fonctionnent dans un même monde.
 
 Vous pouvez aussi placer un bloc **Écran vidéo** depuis l'inventaire créatif (*Objets*) et vous en servir pour choisir et lire une vidéo sans commandes. Jusqu'à 16 écrans peuvent lire chacun leur propre vidéo ([système d'écrans](docs/SCREEN_SYSTEM.md), en japonais).
 
@@ -176,7 +176,7 @@ Le son est lu par morceaux de 4 secondes, donc après la réouverture d'un monde
 
 ## ⌨ Commandes
 
-Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous). `badapple` et `badapple_img` sont les préfixes des exemples et du showcase ; vos propres add-ons utilisent le préfixe que vous définissez dans le convertisseur.
+Les opérateurs peuvent utiliser ces commandes (dans un monde solo, c'est vous). `badapple` et `badapple_img` sont les préfixes du showcase ; les exemples utilisent `bvpsample` et `bvpsample3d` ; vos propres add-ons utilisent le préfixe que vous définissez dans le convertisseur.
 
 **Mode blocs** (`/badapple:`)
 

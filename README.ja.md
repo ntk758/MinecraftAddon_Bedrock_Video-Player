@@ -114,8 +114,8 @@ Download the sample add-on or the Windows app (no Python needed) from the [lates
    Download a sample `.mcaddon` from the [latest release](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player/releases/latest) and double-click it to import it into Minecraft Bedrock.
 2. 新しいワールドを作り、**ビヘイビアーパックとリソースパックの両方** を有効にします (スーパーフラットがおすすめ)。**チートは不要** です (v6.31.0 以前の版はチートが必要)。
    Create a world with **both** the Behavior Pack and the Resource Pack enabled (a superflat world works best). **Cheats are not needed** (versions up to v6.31.0 need cheats).
-3. 平らな場所でチャットに `/badapple:setup` → `/badapple:start`。コンパスを使うとリモコンが開きます (v6.31.0 以前の版は `/scriptevent badapple:setup` → `/scriptevent badapple:start`)。
-   Run `/badapple:setup` then `/badapple:start`. Use a compass to open the remote control (up to v6.31.0: `/scriptevent badapple:setup`).
+3. 平らな場所でチャットに、平面のサンプルは `/bvpsample:setup` → `/bvpsample:start`、3D のサンプルは `/bvpsample3d:setup` → `/bvpsample3d:start`。コンパスを使うとリモコンが開きます。v6.48.0 までのサンプルとショーケースは `/badapple:setup` → `/badapple:start` です (v6.31.0 以前の版は `/scriptevent badapple:setup` → `/scriptevent badapple:start`)。
+   Run `/bvpsample:setup` then `/bvpsample:start` (flat sample), or `/bvpsample3d:setup` then `/bvpsample3d:start` (3D sample). Use a compass to open the remote control. Samples up to v6.48.0 and the showcase use `/badapple:` instead (up to v6.31.0: `/scriptevent badapple:setup`).
 4. (v6.41.0 から・PC の実機で確認) クリエイティブのインベントリの「アイテム」から (v6.45.0 からは、サバイバルでも作業台で鉄インゴット 4・板ガラス 4・レッドストーン 1 から作って) **ビデオスクリーン** を置いて使うと、コマンド無しで動画を選んで再生できます。いくつでも (16 個まで) 置けて、それぞれ別の動画を流せます ([スクリーンシステム](docs/SCREEN_SYSTEM.md))
    (Since v6.41.0; checked in game on a Windows 11 PC — phones, consoles and multiplayer not yet) Place a **Video Screen** block from the creative inventory (*Items*), or, since v6.45.0, craft it in survival (4 iron ingots, 4 glass panes, 1 redstone dust), and use it to pick and play a video without commands. Up to 16 screens can each play their own video ([Screen System](docs/SCREEN_SYSTEM.md)).
 

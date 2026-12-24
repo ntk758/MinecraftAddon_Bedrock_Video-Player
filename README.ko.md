@@ -79,7 +79,7 @@
 3. 평평하고 트인 곳에 섭니다(블록 화면은 **설치되는 자리의 블록을 바꿔 버립니다**). `/badapple:setup wall`을 실행한 다음 `/badapple:play screen`을 실행합니다. 나침반을 사용하면 리모컨이 열립니다.
 4. MMD 댄스와 다른 데모는 아래 [MMD 댄스](#-mmd-댄스) 절과 [docs/curseforge/showcase.md](docs/curseforge/showcase.md)에 있습니다.
 
-릴리스에는 더 작은 샘플도 있습니다: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon`(평면)과 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`(3D 홀로그램). 행동 팩 1개와 리소스 팩 1개로 되어 있으니 둘 다 켜세요.
+릴리스에는 더 작은 샘플도 있습니다: `BlockVideoPlayer-sample-vX.Y.Z.mcaddon`(평면)과 `BlockVideoPlayer-sample-3d-vX.Y.Z.mcaddon`(3D 홀로그램). 행동 팩 1개와 리소스 팩 1개로 되어 있으니 둘 다 켜세요. v6.48.1부터 샘플의 명령어는 `/bvpsample:`과 `/bvpsample3d:`로 시작하므로(예: `/bvpsample:setup`, `/bvpsample3d:setup`) 한 월드에 둘 다 넣을 수 있습니다.
 
 크리에이티브 인벤토리(*아이템*)에서 **비디오 스크린** 블록을 놓으면 명령어 없이 동영상을 골라 재생할 수도 있습니다. 최대 16개의 화면이 각각 다른 동영상을 재생할 수 있습니다([스크린 시스템](docs/SCREEN_SYSTEM.md), 일본어).
 
@@ -176,7 +176,7 @@ MMD 모델(`.pmx`)과 댄스(`.vmd`, 또는 모션 캡처 `.bvh`)는 세 가지 
 
 ## ⌨ 명령어
 
-오퍼레이터는 다음 명령어를 쓸 수 있습니다(싱글 플레이 월드라면 당신입니다). `badapple`과 `badapple_img`는 샘플과 쇼케이스의 접두사이며, 직접 만든 애드온은 변환기에서 정한 접두사를 씁니다.
+오퍼레이터는 다음 명령어를 쓸 수 있습니다(싱글 플레이 월드라면 당신입니다). `badapple`과 `badapple_img`는 쇼케이스의 접두사이고 샘플은 `bvpsample`과 `bvpsample3d`를 쓰며, 직접 만든 애드온은 변환기에서 정한 접두사를 씁니다.
 
 **블록 모드** (`/badapple:`)
 
