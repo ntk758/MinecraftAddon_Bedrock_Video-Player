@@ -582,6 +582,38 @@ function secondsToFrame(videoData, seconds) {
   return Math.floor((seconds * TICKS_PER_SECOND) / ticksPerFrameOf(videoData));
 }
 
+let screenPaletteIdsCache = null;
+/**
+ * このアドオンの動画が画面に置くかもしれないブロックの ID (全部の動画のパレット)。スクリーンブロックの画面と、ワールドを
+ * 開き直した後の画面の片付けでは、これに当たるブロックだけを空気に戻す。置けないブロックの代わりに置く土 (resolvePermutation) も入れる。
+ */
+function screenPaletteIds() {
+  if (screenPaletteIdsCache) return screenPaletteIdsCache;
+  const ids = new Set(["minecraft:dirt"]);
+  const add = (spec) => {
+    if (!spec || typeof spec.block !== "string") return;
+    ids.add(spec.block);
+    ids.add(BLOCK_ID_ALIASES[spec.block] ?? spec.block);
+  };
+  for (const video of Object.values(VIDEOS)) {
+    if (!video || !Array.isArray(video.level_blocks)) continue;
+    if (video.adaptive_palette) for (const gop of video.level_blocks) (Array.isArray(gop) ? gop : []).forEach(add);
+    else video.level_blocks.forEach(add);
+  }
+  ids.delete("minecraft:air");
+  screenPaletteIdsCache = ids;
+  return ids;
+}
+
+/** loc のブロックの ID。読み込まれていなければ undefined。 */
+function blockTypeAt(dimension, loc) {
+  try {
+    return dimension.getBlock(loc)?.typeId;
+  } catch (e) {
+    return undefined;
+  }
+}
+
 class VideoPlayer {
   /**
    * hooks (スクリーンブロックの画面だけ。コマンドで置く画面は null で、以前と同じ動き):
@@ -2129,7 +2161,8 @@ class VideoPlayer {
 
   /**
    * 止めて、スクリーンを片付ける。keepBox (ワールドの箱) を渡すと、その中のマスは触らない (動画を切り替えたとき、新しい
-   * 動画の範囲を残して前の動画の分だけ消す)。toAir なら平面も空気に戻す (setup で別の場所に置き直したとき。
+   * 動画の範囲を残して前の動画の分だけ消す)。ワールドを開き直した後 (restored) は、前の画面の所に人が何か建てているかも
+   * しれないので、動画に使わないブロックは消さない。toAir なら平面も空気に戻す (setup で別の場所に置き直したとき。
    * ふだんの停止は、画面が消えたと分かるよう平面をパレットの先頭のブロックで塗る)。
    */
   stopAndClear(keepBox = null, announce = true, toAir = false, onDone = null) {
@@ -2171,6 +2204,7 @@ class VideoPlayer {
     // 大きなスクリーンを 1 tick で塗るとウォッチドッグに止められるため runJob で分割する
     const self = this;
     const cells = boardSizeOf(this.videoData);
+    const ownOnly = keepBox && this.restored ? screenPaletteIds() : null;
     this.currentJobId = system.runJob((function* () {
       const loc = { x: 0, y: 0, z: 0 };
       // 塗った内容が分かっているマスは盤面に記録する (次の再生で置き直すマスが最小になる)。
@@ -2191,6 +2225,7 @@ class VideoPlayer {
         cellToWorld(self.videoData, self.anchor, p, loc);
         if (keepBox && loc.x >= keepBox.x0 && loc.x <= keepBox.x1 && loc.y >= keepBox.y0 && loc.y <= keepBox.y1 &&
             loc.z >= keepBox.z0 && loc.z <= keepBox.z1) continue;
+        if (ownOnly && !ownOnly.has(blockTypeAt(self.dimension, loc))) continue;
         let placed = true;
         try {
           if (self.scale === 1) self.dimension.setBlockPermutation(loc, clearPermutation);
@@ -2837,6 +2872,10 @@ function drawPreviewOutline(dimension, box) {
 
 /** setup の確定: 向きを保存し、前の画面を片付けて、新しい位置にプレイヤー (再生役) を作る。 */
 function commitSetup(player, videoData, origin, layout) {
+  // ワールドを開き直した後は、前の画面がメモリに無い。向きを書き換える前に、保存した位置と描いた動画から作り直しておく
+  // (前は何も片付けず、前の画面がそのまま残っていた)
+  const previousAnchor = world.getDynamicProperty(ANCHOR_KEY);
+  if (activePlayers.size === 0 && previousAnchor) restoredPlayer(getAnchorKeyStr(previousAnchor), previousAnchor, player.dimension);
   world.setDynamicProperty(LAYOUT_KEY, JSON.stringify(layout));
   const facingName = tr(`facing_${FACING_NAMES[layout.facing]}`);
   if (layout.ceiling) notify("setup_ceiling", facingName);
@@ -2875,6 +2914,8 @@ function commitSetup(player, videoData, origin, layout) {
   const newBox = worldBoxOf(videoData, anchor);
   for (const old of activePlayers.values()) {
     old.cancelJob();
+    // 開き直した後は常時読み込みの区画も無い。片付ける間だけ、前の画面の範囲を読み込ませる (startPlayback と同じ)
+    if (old.restored) ensureTickingArea(old.dimension, old.anchor, old.videoData);
     pendingClears++;
     old.stopAndClear(newBox, false, true, clearFinished);
   }
@@ -3027,8 +3068,10 @@ function startPlayback(dimension) {
     // 前の動画のマスのうち、新しい動画の外になるものを片付ける (以前は残ったままで、停止しても消えなかった)
     if (previous) previous.stopAndClear(worldBoxOf(vp.videoData, vp.anchor), false, false, moveTicking);
     else moveTicking();
-    startMainLoop();
   }
+  // 開き直した後に作り直したプレイヤー (restoredPlayer) でも、毎 tick の描画を動かす (前は、開き直して同じ動画を再生すると
+  // 「再生を開始します」と出るだけで、画面が動かなかった)
+  startMainLoop();
   ensureTickingAreaForPlayback(vp);
 
   vp.restored = false;
@@ -3744,29 +3787,6 @@ function supportsScale(videoData) {
   const format = videoData.format;
   return !isVolume(videoData) && !isAnamorphic(videoData) && !!videoData.chunks && !!videoData.index
     && (format === FORMAT_V4 || format === FORMAT_V5 || format === FORMAT_V6);
-}
-
-let screenPaletteIdsCache = null;
-/**
- * このアドオンの動画が画面に置くかもしれないブロックの ID (全部の動画のパレット)。スクリーンの片付けでは、これに当たる
- * ブロックだけを空気に戻す。置けないブロックの代わりに置く土 (resolvePermutation) も入れる。
- */
-function screenPaletteIds() {
-  if (screenPaletteIdsCache) return screenPaletteIdsCache;
-  const ids = new Set(["minecraft:dirt"]);
-  const add = (spec) => {
-    if (!spec || typeof spec.block !== "string") return;
-    ids.add(spec.block);
-    ids.add(BLOCK_ID_ALIASES[spec.block] ?? spec.block);
-  };
-  for (const video of Object.values(VIDEOS)) {
-    if (!video || !Array.isArray(video.level_blocks)) continue;
-    if (video.adaptive_palette) for (const gop of video.level_blocks) (Array.isArray(gop) ? gop : []).forEach(add);
-    else video.level_blocks.forEach(add);
-  }
-  ids.delete("minecraft:air");
-  screenPaletteIdsCache = ids;
-  return ids;
 }
 
 /**

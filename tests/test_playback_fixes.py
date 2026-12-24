@@ -5,6 +5,7 @@ main.js をモックの Minecraft で動かす (tests/test_playback_control.py �
 プレイヤーと選択を消して (dynamic property は残して) まねる。
 """
 import json
+import re
 import shutil
 
 import numpy as np
@@ -184,3 +185,65 @@ def test_falling_behind_skips_frames_and_keeps_time(tmp_path):
     # 40 コマ・20 fps は 40 tick (読み込みの待ちを足して 50 前後)。全部のコマを置くと 1 コマ 2 tick 以上かかる (約 100)
     assert out["ticks"] < 75
     assert out["snaps"][0]["board"] == reference_frames(data)[-1]
+
+
+def left_near(out, limit=100):
+    """最初の画面のあたり (x < limit) に残っている、空気でないブロック。"""
+    return {pos: block for pos, block in placed(out).items() if pos[0] < limit and "air" not in block}
+
+
+REOPEN = [{"reload": True}, {"forgetTicking": True}]
+
+
+@pytest.mark.parametrize("first, second", [("", ""), ("wall", ""), ("", "wall")], ids=["floor", "wall_to_floor", "floor_to_wall"])
+def test_setup_elsewhere_after_reopening_clears_the_old_screen(clips, tmp_path, first, second):
+    """ワールドを開き直した後に別の場所で setup しても、前の画面は空気に戻る。前は、メモリに前の画面が無いので何も片付けず、
+    前の画面がそのまま残っていた。遠く (読み込みの外) からでも、前と違う向きの setup でも同じ。"""
+    steps = [{"tickingOnly": True}, {"event": "badapple:setup", "message": first}, {"event": "badapple:start"}, {"tick": 20},
+             {"world": "before"}, *REOPEN, {"x": 500, "z": 500}, {"event": "badapple:setup", "message": second}, {"tick": 100}]
+    out = drive(tmp_path / "w", {"a": clips["a"]}, steps, prepare=hooks)
+    assert out["errors"] == []
+    assert sum(b[0] < 100 and "air" not in b[3] for b in out["worlds"][0]["blocks"]) == W * H, "前の画面が描かれていない"
+    left = left_near(out)
+    assert left == {}, f"{len(left)} blocks of the old screen are left"
+    # 片付けの後で、常時読み込みは新しい画面に付け替わっている
+    assert re.match(r"tickingarea add (48|49|50|51)\d ", out["commands"][-1]), out["commands"][-3:]
+
+
+def test_clearing_after_reopening_keeps_what_players_built(clips, tmp_path):
+    """開き直した後は、前の画面の所に人が何か建てているかもしれない。動画に使わないブロックは消さない。"""
+    probe = drive(tmp_path / "p", {"a": clips["a"]}, [{"event": "badapple:setup"}, {"event": "badapple:start"}, {"tick": 20}])
+    corner = dict(zip("xyz", min(left_near(probe))))
+    built = {**corner, "id": "minecraft:chest"}
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:start"}, {"tick": 20}, *REOPEN, {"setBlock": built},
+             {"x": 500, "z": 500}, {"event": "badapple:setup"}, {"tick": 100}]
+    out = drive(tmp_path / "w", {"a": clips["a"]}, steps, prepare=hooks)
+    assert out["errors"] == []
+    assert left_near(out) == {tuple(corner.values()): "minecraft:chest"}
+    # 別の動画に切り替えたとき (開き直した後) の片付けも同じ
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:play", "message": "big"}, {"tick": 20}, *REOPEN,
+             {"setBlock": {**built, "x": built["x"] - 8}}, {"event": "badapple:play", "message": "a"}, {"tick": 60}]
+    out = drive(tmp_path / "s", {"big": clips["big"], "a": clips["a"]}, steps, prepare=hooks)
+    assert out["errors"] == []
+    assert "minecraft:chest" in placed(out).values()
+
+
+def test_setup_after_reopening_does_not_clear_a_screen_that_was_never_drawn(clips, tmp_path):
+    """置いただけで一度も再生していない画面の所は、触らない。"""
+    steps = [{"event": "badapple:setup"}, *REOPEN, {"setBlock": {"x": 0, "y": 64, "z": 90, "id": "minecraft:white_concrete"}},
+             {"x": 500, "z": 500}, {"event": "badapple:setup"}, {"tick": 100}]
+    out = drive(tmp_path / "w", {"a": clips["a"]}, steps, prepare=hooks)
+    assert out["errors"] == []
+    assert left_near(out) == {(0, 64, 90): "minecraft:white_concrete"}
+
+
+@pytest.mark.parametrize("command", ["start", "play"])
+def test_the_same_video_plays_after_reopening_the_world(clips, tmp_path, command):
+    """ワールドを開き直した後に同じ動画を再生すると、最後まで進む。v6.44.0 からは「再生を開始します」と出るだけで、
+    毎 tick の描画が動き出さず、画面が止まったままだった (スクリプトを読み込み直さないと再現しない)。"""
+    steps = [{"event": "badapple:setup"}, {"event": "badapple:start"}, {"tick": 20},
+             {"restart": True}, {"forgetTicking": True}, {"worldLoad": True},
+             {"event": f"badapple:{command}", "message": "a"}, {"tick": 200}]
+    out = drive(tmp_path / "w", {"a": clips["a"]}, steps)
+    assert out["errors"] == []
+    assert any("bvp.playback_finished" in m for m in out["messages"]), out["messages"][-3:]
