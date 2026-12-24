@@ -805,7 +805,7 @@
   "web.footer_releases": "Windows 版とリリース",
   "web.footer_changelog": "変更履歴",
   "web.footer_issues": "不具合を報告",
-  "web.footer_license": "MIT ライセンス",
+  "web.footer_license": "コード: MIT ライセンス",
   "web.footer_disclaimer": "Minecraft の公式製品ではありません。Mojang および Microsoft の承認を受けておらず、関係もありません。",
   "addon.setup_overlaps_screen": "§cビデオスクリーン %1 の画面と重なるため、置きませんでした。別の場所でもう一度 setup してください",
   "addon.screen.block_name": "ビデオスクリーン",

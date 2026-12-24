@@ -253,6 +253,8 @@ python build_standalone.py      # the Windows EXE
 ## 📜 致谢与许可证
 
 - MIT 许可证（[LICENSE](LICENSE)）。
+- 只要你有权使用该视频，就可以分享制作出的附加包。请保留其中的 `LICENSE.txt`。
+- 如果你发布播放器或转换工具的修改版，请使用不同于“Block & Image Video Player”的名称，以便大家区分。
 - Windows 应用包含 FFmpeg（GPLv3，gyan.dev 的构建）。许可证和源代码的获取方式在 EXE 旁边的 `ffmpeg-license/` 中；FFmpeg 的源代码附在发布页中。
 - 预览素材：[docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md)、[docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) 和 [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md)。
 - 展示包中的 MMD：Alicia Solid（ニコニ立体ちゃん，[使用条款](https://3d.nicovideo.jp/alicia/rule.html)）；附加包中只包含由模型制作出的内容，不包含模型文件本身。舞蹈：CMU Graphics Lab Motion Capture Database（mocap.cs.cmu.edu）。

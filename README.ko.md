@@ -253,6 +253,8 @@ python build_standalone.py      # the Windows EXE
 ## 📜 크레딧과 라이선스
 
 - MIT 라이선스([LICENSE](LICENSE)).
+- 사용할 권리가 있는 동영상이라면, 만든 애드온을 배포해도 됩니다. 안에 있는 `LICENSE.txt`는 그대로 두세요.
+- 플레이어나 변환기의 수정판을 공개할 때는 구별할 수 있도록 "Block & Image Video Player"가 아닌 다른 이름을 붙여 주세요.
 - Windows 앱에는 FFmpeg(GPLv3, gyan.dev 빌드)가 들어 있습니다. 라이선스와 소스를 받는 곳은 EXE 옆의 `ffmpeg-license/`에 있고, FFmpeg 소스는 릴리스에 첨부되어 있습니다.
 - 미리보기 영상: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md), [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - 쇼케이스의 MMD: Alicia Solid(ニコニ立体ちゃん, [이용 약관](https://3d.nicovideo.jp/alicia/rule.html)). 애드온에는 모델 파일이 아니라 모델로 만든 결과물만 들어 있습니다. 댄스: CMU Graphics Lab Motion Capture Database(mocap.cs.cmu.edu).

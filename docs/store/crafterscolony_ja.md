@@ -5,7 +5,7 @@ Block & Image Video Player【MMD対応】 (英語名: Block & Image Video Player
 ✅ MMD (.pmx + .vmd) に対応: MMD のモデルと踊りを、踊る人形にできます
 ✅ 実験的機能は不要: 「試験的な機能」をすべて切ったまま動きます (チートも不要)
 ✅ ブラウザで変換: Windows・Mac・Linux・Chromebook・スマホのブラウザで動き、インストール不要
-✅ オープンソース: MIT ライセンス。コードはすべて GitHub に公開 https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player
+✅ オープンソース: MIT ライセンス。コードはすべて GitHub に公開 https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player 作ったアドオンは、使う権利のある動画なら配布できます (中の LICENSE.txt は残してください)。プレイヤーや変換ツールの改変版を公開するときは、見分けがつくように「Block & Image Video Player」とは別の名前を付けてください。
 ✅ 動作を確認した版: Windows 11 の PC・Minecraft 統合版 1.26.71 (スマホ・ゲーム機は未確認)
 
 🎬 あなたの好きな動画が、マイクラのワールドに「ブロックで」そびえ立つ。

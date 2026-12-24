@@ -280,3 +280,40 @@ def test_a_welcome_without_the_product_name_is_an_error():
     """翻訳を直して製品名が無くなったら、作者の無いサンプルを黙って配らずに止める。"""
     with pytest.raises(ValueError, match="welcome"):
         pack_builder.credited_lang("bvp.welcome=Hello\nbvp.other=Block & Image Video Player\n")
+
+
+README_PAGES = sorted(path.name for path in ROOT.glob("README*.md"))
+STORE_TEXTS = ("curseforge.md", "crafterscolony_ja.md", "crafterscolony_article_ja.md")
+
+
+@pytest.mark.parametrize("page", README_PAGES)
+def test_every_readme_says_what_may_be_shared_and_asks_forks_for_another_name(page):
+    """MIT の行のすぐ下に、作ったアドオンの配布の行と、改変版の名前のお願いの行がある (10 言語)。"""
+    lines = [line for line in (ROOT / page).read_text(encoding="utf-8").splitlines() if line.strip()]
+    license_line = max(i for i, line in enumerate(lines) if "](LICENSE)" in line)
+    sharing, name = lines[license_line + 1:license_line + 3]
+    assert "MIT" in lines[license_line]
+    assert sharing.startswith("- ") and "`LICENSE.txt`" in sharing
+    assert name.startswith("- ") and "Block & Image Video Player" in name
+
+
+def test_there_is_a_readme_for_each_language():
+    assert len(README_PAGES) == len(list((ROOT / "locales").glob("*.json"))) == 10
+
+
+@pytest.mark.parametrize("name", STORE_TEXTS)
+def test_the_store_texts_say_what_may_be_shared(name):
+    text = (ROOT / "docs" / "store" / name).read_text(encoding="utf-8")
+    if name == "curseforge.md":
+        assert "You can share the add-ons you make, as long as you have the right to use the video." in text
+        assert 'please give it its own name instead of "Block & Image Video Player"' in text
+    else:
+        assert text.count("中の LICENSE.txt は残してください") == 1
+        assert text.count("「Block & Image Video Player」とは別の名前を付けてください") == 1
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "locales").glob("*.json")), ids=lambda path: path.stem)
+def test_the_footer_says_the_license_is_for_the_code(path):
+    label = json.loads(path.read_text(encoding="utf-8"))["web.footer_license"]
+    code, license_name = re.split(r" ?[:：] ?", label)
+    assert code in ("Code", "Código", "コード", "코드", "Код", "代码", "程式碼") and "MIT" in license_name

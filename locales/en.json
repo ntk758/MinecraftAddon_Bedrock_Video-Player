@@ -805,7 +805,7 @@
   "web.footer_releases": "Windows app and releases",
   "web.footer_changelog": "Changelog",
   "web.footer_issues": "Report a problem",
-  "web.footer_license": "MIT License",
+  "web.footer_license": "Code: MIT License",
   "web.footer_disclaimer": "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   "addon.setup_overlaps_screen": "§cThis would overlap video screen %1, so it was not placed. Run setup again somewhere else",
   "addon.screen.block_name": "Video Screen",

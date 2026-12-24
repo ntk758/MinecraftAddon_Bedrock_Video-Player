@@ -253,6 +253,8 @@ python build_standalone.py      # the Windows EXE
 ## 📜 Авторы и лицензия
 
 - Лицензия MIT ([LICENSE](LICENSE)).
+- Созданными аддонами можно делиться, если у вас есть право использовать видео. Оставьте в них файлы `LICENSE.txt`.
+- Если вы публикуете изменённую версию плеера или конвертера, дайте ей, пожалуйста, собственное название вместо «Block & Image Video Player», чтобы их можно было отличить.
 - Приложение для Windows содержит FFmpeg (GPLv3, сборка gyan.dev). Лицензия и где взять исходный код — в `ffmpeg-license/` рядом с EXE; исходный код FFmpeg приложен к релизу.
 - Видео для превью: [docs/images/v6.48/CREDITS.md](docs/images/v6.48/CREDITS.md), [docs/images/genres/CREDITS.md](docs/images/genres/CREDITS.md) и [docs/images/curseforge/CREDITS.md](docs/images/curseforge/CREDITS.md).
 - MMD в демо-наборе: Alicia Solid (ニコニ立体ちゃん, [условия](https://3d.nicovideo.jp/alicia/rule.html)); в аддоне есть только то, что сделано из модели, а не сам файл модели. Танец: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu).

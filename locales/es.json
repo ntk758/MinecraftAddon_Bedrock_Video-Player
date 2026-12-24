@@ -805,7 +805,7 @@
   "web.footer_releases": "App de Windows y versiones",
   "web.footer_changelog": "Registro de cambios",
   "web.footer_issues": "Informar de un problema",
-  "web.footer_license": "Licencia MIT",
+  "web.footer_license": "Código: licencia MIT",
   "web.footer_disclaimer": "No es un producto oficial de Minecraft. No está aprobado por Mojang ni Microsoft ni asociado con ellos.",
   "addon.setup_overlaps_screen": "§cSe superpondría a la pantalla de vídeo %1, así que no se colocó. Ejecuta setup en otro lugar",
   "addon.screen.block_name": "Pantalla de vídeo",

@@ -225,4 +225,4 @@ _Smooth MMD figure (Windows app, not in the showcase): in v6.48, skirts, hair an
 
 ## 🔓 Open source
 
-MIT License. The converter, the in-game player, documentation and benchmarks are on **[GitHub](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player)**. Bug reports and ideas are welcome in the comments or on GitHub Issues. Designed and built with help from AI
+The code is under the MIT License: the converter, the in-game player, documentation and benchmarks are on **[GitHub](https://github.com/ntk758/MinecraftAddon_Bedrock_Video-Player)**. You can share the add-ons you make, as long as you have the right to use the video. If you publish a modified version of the player or the converter, please give it its own name instead of "Block & Image Video Player", so people can tell them apart. The MMD model, the dance data and the preview footage keep their own terms (see the credits above). Bug reports and ideas are welcome in the comments or on GitHub Issues. Designed and built with help from AI

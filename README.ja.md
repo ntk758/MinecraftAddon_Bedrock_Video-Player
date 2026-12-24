@@ -738,6 +738,9 @@ Feel free to open an Issue or submit a Pull Request! The [issue templates](https
 ## 📜 ライセンス (License)
 This project is licensed under the [MIT License](LICENSE).
 
+- 作ったアドオンは、使う権利のある動画なら配布できます。中の `LICENSE.txt` は残してください。
+- プレイヤーや変換ツールの改変版を公開するときは、見分けがつくように「Block & Image Video Player」とは別の名前を付けてください。
+
 ---
 
 ## 🏷 Releases
