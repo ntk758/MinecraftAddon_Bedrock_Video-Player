@@ -688,6 +688,7 @@ def test_a_clip_that_is_used_again_leaves_no_time_in_the_history(app, monkeypatc
         progress("pose", 3, 3)
         progress("frames", 5, 5)
         Path(job.output).write_bytes(b"mp4")
+        return {"renderer_used": "cpu"}   # 本物の render_video と同じく、使った描き手を返す
 
     monkeypatch.setattr(mmd_video, "render_video", render)
     model = tmp_path / "doll.pmx"
